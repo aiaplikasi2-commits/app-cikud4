@@ -119,6 +119,7 @@ export async function deleteTeacher(id: string): Promise<void> {
     'Gagal menghapus data guru.'
   );
   await deleteTeacherFromCloud(id);
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
 }
 
 export async function linkTeacherAccount(

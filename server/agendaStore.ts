@@ -510,7 +510,7 @@ export function createAgendaStore(storageDir: string) {
       ...validated,
       createdByUserId: user.id,
       createdByName: user.fullName,
-      createdByRole: user.role,
+      createdByRole: user.role === 'GURU' ? 'GURU' : 'OPERATOR',
       updatedByName: user.fullName,
       createdAt: nowIso,
       updatedAt: nowIso,

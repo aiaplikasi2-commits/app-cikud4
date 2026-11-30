@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw, Share, Smartphone, Sparkles, X } from 'lucide-react';
 import { useRegisterSW } from 'virtual:pwa-register/react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { ModalShell } from './ModalShell';
 
 const INSTALL_DISMISSED_KEY = 'pwa_install_banner_dismissed';
 
@@ -190,47 +191,41 @@ export const PWAPromptBanner: React.FC = () => {
       )}
 
       {/* Panduan Install Khusus iOS Safari */}
-      {showIOSGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-sm rounded-2xl bg-white border border-slate-200 p-5 shadow-2xl">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-extrabold text-[#17325C]">
-                Install di iPhone / iPad
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <ol className="mt-3 space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed list-decimal pl-4">
-              <li>
-                Ketuk tombol{' '}
-                <span className="inline-flex items-center gap-1 font-bold text-[#17325C]">
-                  <Share className="w-3.5 h-3.5" /> Bagikan (Share)
-                </span>{' '}
-                pada bilah Safari.
-              </li>
-              <li>
-                Gulir ke bawah lalu pilih{' '}
-                <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.
-              </li>
-              <li>
-                Ketuk <strong>Tambah</strong> di sudut kanan atas.
-              </li>
-            </ol>
-            <button
-              type="button"
-              onClick={() => setShowIOSGuide(false)}
-              className="mt-4 w-full rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
-            >
-              Mengerti
-            </button>
-          </div>
-        </div>
-      )}
+      <ModalShell
+        isOpen={showIOSGuide}
+        onClose={() => setShowIOSGuide(false)}
+        title="Install di iPhone / iPad"
+        titleId="pwa-ios-guide-title"
+        maxWidthClass="max-w-sm"
+        closeOnBackdropClick
+        overlayClassName="print:hidden"
+        footer={
+          <button
+            type="button"
+            onClick={() => setShowIOSGuide(false)}
+            className="w-full min-h-[42px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
+          >
+            Mengerti
+          </button>
+        }
+      >
+        <ol className="space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed list-decimal pl-4">
+          <li>
+            Ketuk tombol{' '}
+            <span className="inline-flex items-center gap-1 font-bold text-[#17325C]">
+              <Share className="w-3.5 h-3.5" /> Bagikan (Share)
+            </span>{' '}
+            pada bilah Safari.
+          </li>
+          <li>
+            Gulir ke bawah lalu pilih{' '}
+            <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.
+          </li>
+          <li>
+            Ketuk <strong>Tambah</strong> di sudut kanan atas.
+          </li>
+        </ol>
+      </ModalShell>
     </div>
   );
 };

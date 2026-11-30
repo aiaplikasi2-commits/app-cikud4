@@ -19,6 +19,7 @@ import { LettersPage } from './components/LettersPage';
 import { AttendancePage } from './components/AttendancePage';
 import { AgendaHarianPage } from './components/AgendaHarianPage';
 import { AdminNotificationsPage } from './components/AdminNotificationsPage';
+import { InformationDashboard } from './components/InformationDashboard';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -279,10 +280,17 @@ export default function App() {
         return;
       }
 
+      if (currentUser.role === 'DASHBOARD_INFO') {
+        if (cleanPath !== '/dashboard-informasi') {
+          navigateUrl('/dashboard-informasi', true);
+        }
+        return;
+      }
+
       if (currentUser.role === 'GURU') {
-        if (isProtectedOperatorPath(pathname)) {
+        if (isProtectedOperatorPath(pathname) || cleanPath === '/dashboard-informasi') {
           setAccessDeniedNote(
-            'Akses ditolak. Halaman ini hanya dapat diakses oleh Operator.'
+            'Akses ditolak. Halaman ini tidak tersedia untuk akun Guru.'
           );
           setGuruView('beranda');
           navigateUrl('/', true);
@@ -298,7 +306,7 @@ export default function App() {
       }
 
       // OPERATOR
-      if (pathname === '/login') {
+      if (pathname === '/login' || cleanPath === '/dashboard-informasi') {
         setOperatorView('beranda');
         navigateUrl('/', true);
       } else {
@@ -371,7 +379,7 @@ export default function App() {
     setActiveTab('beranda');
     setOperatorView('beranda');
     setGuruView('beranda');
-    navigateUrl('/', true);
+    navigateUrl(user.role === 'DASHBOARD_INFO' ? '/dashboard-informasi' : '/', true);
     void refreshAuth(true);
   };
 
@@ -536,6 +544,17 @@ export default function App() {
           loggingOut={loggingOut}
         />
       </>
+    );
+  }
+
+  if (currentUser.role === 'DASHBOARD_INFO') {
+    return (
+      <InformationDashboard
+        user={currentUser}
+        publicSchool={publicSchool}
+        onLogout={handleLogout}
+        loggingOut={loggingOut}
+      />
     );
   }
 
@@ -730,6 +749,7 @@ export default function App() {
           <TeacherDataPage
             userRole="OPERATOR"
             mode="guru"
+            settings={settings}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -742,6 +762,7 @@ export default function App() {
           <TeacherDataPage
             userRole="OPERATOR"
             mode="tendik"
+            settings={settings}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');

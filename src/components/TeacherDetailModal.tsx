@@ -1,7 +1,8 @@
-import React from 'react';
-import { Link2, Pencil, ShieldCheck, User, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { FileClock, Link2, Pencil, ShieldCheck, User } from 'lucide-react';
 import type { UserRole } from '../types/auth';
 import type { TeacherRecord } from '../types/teacher';
+import { ModalShell } from './ModalShell';
 
 interface TeacherDetailModalProps {
   teacher: TeacherRecord;
@@ -9,7 +10,17 @@ interface TeacherDetailModalProps {
   onClose: () => void;
   onEdit?: () => void;
   onOpenLinkModal?: () => void;
+  onOpenKgbProfile?: () => void;
 }
+
+type TeacherTabId = 'ringkasan' | 'identitas' | 'kepegawaian' | 'administrasi';
+
+const TABS: Array<{ id: TeacherTabId; label: string }> = [
+  { id: 'ringkasan', label: 'Ringkasan' },
+  { id: 'identitas', label: 'Identitas & Kontak' },
+  { id: 'kepegawaian', label: 'Kepegawaian' },
+  { id: 'administrasi', label: 'Administrasi & Bank' },
+];
 
 function formatDateId(value: string): string {
   if (!value) return '—';
@@ -33,30 +44,52 @@ function formatTimestamp(iso: string): string {
   }
 }
 
-const InfoItem: React.FC<{ label: string; value?: string }> = ({ label, value }) => (
-  <div className="bg-slate-50/70 rounded-xl px-3 py-2 border border-slate-100">
-    <span className="block text-[11px] font-medium text-slate-500">{label}</span>
-    <span className="mt-0.5 block text-xs sm:text-sm font-semibold text-slate-900 break-words">
-      {value && value.trim() ? value : '—'}
-    </span>
-  </div>
-);
+function genderLabel(jk: string): string {
+  if (jk === 'L') return 'Laki-laki (L)';
+  if (jk === 'P') return 'Perempuan (P)';
+  return jk || '—';
+}
 
-const SectionBlock: React.FC<{
-  badge: string;
+const FieldCell: React.FC<{
+  label: string;
+  value?: string;
+  mono?: boolean;
+  fullWidth?: boolean;
+}> = ({ label, value, mono = false, fullWidth = false }) => {
+  const hasValue = Boolean(value && value.trim());
+  return (
+    <div
+      className={`px-3.5 py-2.5 ${fullWidth ? 'sm:col-span-2 lg:col-span-3' : ''}`}
+    >
+      <dt className="text-[11px] font-medium text-slate-500 leading-tight">
+        {label}
+      </dt>
+      <dd
+        className={`mt-0.5 text-xs sm:text-sm break-words ${
+          hasValue
+            ? 'font-semibold text-slate-900'
+            : 'font-normal text-slate-400'
+        } ${mono ? 'font-mono tabular-nums' : ''}`}
+      >
+        {hasValue ? value : '—'}
+      </dd>
+    </div>
+  );
+};
+
+const DetailGroup: React.FC<{
   title: string;
   children: React.ReactNode;
-}> = ({ badge, title, children }) => (
-  <section className="rounded-2xl border border-slate-200/90 bg-white p-4 space-y-3">
-    <h3 className="text-xs sm:text-sm font-extrabold text-[#17325C] flex items-center gap-2">
-      <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-blue-50 border border-blue-200 text-[11px] font-extrabold text-[#1D63D8]">
-        {badge}
-      </span>
-      {title}
-    </h3>
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-      {children}
+}> = ({ title, children }) => (
+  <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <div className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-200">
+      <h3 className="text-xs font-extrabold text-[#17325C] tracking-tight">
+        {title}
+      </h3>
     </div>
+    <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 divide-y divide-slate-100 sm:divide-y-0 sm:gap-px sm:bg-slate-100 [&>div]:bg-white">
+      {children}
+    </dl>
   </section>
 );
 
@@ -66,220 +99,271 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
   onClose,
   onEdit,
   onOpenLinkModal,
+  onOpenKgbProfile,
 }) => {
+  const [activeTab, setActiveTab] = useState<TeacherTabId>('ringkasan');
   const isOperator = userRole === 'OPERATOR';
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="teacher-detail-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-5"
-    >
-      <div className="w-full max-w-4xl rounded-2xl bg-[#F4F7FC] shadow-2xl border border-slate-200 overflow-hidden max-h-[93dvh] flex flex-col">
-        {/* Header Profil */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 bg-white border-b border-slate-200 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center shrink-0">
-              <User className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="teacher-detail-title"
-                className="text-base sm:text-lg font-extrabold text-[#17325C] truncate"
-              >
-                {teacher.nama}
-              </h2>
-              <p className="text-xs text-slate-600">
-                NIP: <strong>{teacher.nip || '—'}</strong> · NUPTK:{' '}
-                <strong>{teacher.nuptk || '—'}</strong> ·{' '}
-                <strong>{teacher.jenisPtk || 'Guru'}</strong>
-              </p>
-            </div>
-          </div>
+  const birthInfo = [
+    teacher.tempatLahir,
+    teacher.tanggalLahir ? formatDateId(teacher.tanggalLahir) : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
-          <div className="flex flex-wrap items-center gap-2">
-            {isOperator && onOpenLinkModal && (
-              <button
-                type="button"
-                onClick={onOpenLinkModal}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-2 text-xs font-bold text-blue-700 cursor-pointer"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                {teacher.linkedAccountId ? 'Ubah Tautan Akun' : 'Hubungkan Akun Login'}
-              </button>
-            )}
-            {isOperator && onEdit && (
-              <button
-                type="button"
-                onClick={onEdit}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
-              >
-                <Pencil className="w-3.5 h-3.5" />
-                Edit Data
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-              aria-label="Tutup detail guru"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
+  const rtRw = [teacher.rt, teacher.rw].filter(Boolean).join('/');
+  const fullAddress = [
+    teacher.alamatJalan,
+    rtRw ? `RT/RW ${rtRw}` : '',
+    teacher.namaDusun,
+    teacher.desaKelurahan,
+    teacher.kecamatan,
+    teacher.kodePos,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
-        {/* Body 4 Grup */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3.5">
-          {/* Status Tautan Akun Login */}
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#1D63D8]" />
-              <span className="font-semibold text-slate-700">
-                Status Akun Login Guru:
-              </span>
-              {teacher.linkedAccountId ? (
-                <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700">
-                  Terhubung ({teacher.linkedAccountUsername || 'Aktif'})
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-100 px-2 py-0.5 font-semibold text-slate-600">
-                  Belum Dihubungkan ke Akun Login
-                </span>
-              )}
-            </div>
-            <span className="text-slate-500">
-              Terakhir diperbarui: {formatTimestamp(teacher.updatedAt)}
-            </span>
-          </div>
+  const subHeaderTabs = (
+    <div className="flex items-center gap-1.5 overflow-x-auto px-4 sm:px-5 py-2 bg-slate-50/80">
+      {TABS.map((tab) => {
+        const active = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              active
+                ? 'bg-[#1D63D8] text-white shadow-xs'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
 
-          {!isOperator && (
-            <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
-              Demi perlindungan data pribadi PTK, kolom sensitif (NIK, No KK, NPWP,
-              Nomor Rekening Bank, NIP Suami/Istri, Karpeg, Karis/Karsu) disamarkan
-              untuk peran Guru.
-            </div>
-          )}
-
-          <SectionBlock badge="A" title="Identitas Guru">
-            <InfoItem label="No" value={teacher.no} />
-            <InfoItem label="Nama Lengkap" value={teacher.nama} />
-            <InfoItem label="NUPTK" value={teacher.nuptk} />
-            <InfoItem
-              label="Jenis Kelamin (JK)"
-              value={
-                teacher.jk === 'L'
-                  ? 'L (Laki-laki)'
-                  : teacher.jk === 'P'
-                    ? 'P (Perempuan)'
-                    : teacher.jk
-              }
-            />
-            <InfoItem label="Tempat Lahir" value={teacher.tempatLahir} />
-            <InfoItem
-              label="Tanggal Lahir"
-              value={formatDateId(teacher.tanggalLahir)}
-            />
-            <InfoItem label="NIP" value={teacher.nip} />
-            <InfoItem
-              label="Status Kepegawaian"
-              value={teacher.statusKepegawaian}
-            />
-            <InfoItem label="Jenis PTK" value={teacher.jenisPtk} />
-            <InfoItem label="Agama" value={teacher.agama} />
-            <InfoItem label="Kelas yang Dipegang" value={teacher.assignedClass} />
-          </SectionBlock>
-
-          <SectionBlock badge="B" title="Alamat dan Kontak">
-            <InfoItem label="Alamat Jalan" value={teacher.alamatJalan} />
-            <InfoItem label="RT" value={teacher.rt} />
-            <InfoItem label="RW" value={teacher.rw} />
-            <InfoItem label="Nama Dusun" value={teacher.namaDusun} />
-            <InfoItem label="Desa / Kelurahan" value={teacher.desaKelurahan} />
-            <InfoItem label="Kecamatan" value={teacher.kecamatan} />
-            <InfoItem label="Kode Pos" value={teacher.kodePos} />
-            <InfoItem label="Telepon" value={teacher.telepon} />
-            <InfoItem label="HP" value={teacher.hp} />
-            <InfoItem label="Email" value={teacher.email} />
-          </SectionBlock>
-
-          <SectionBlock badge="C" title="Data Kepegawaian">
-            <InfoItem label="Tugas Tambahan" value={teacher.tugasTambahan} />
-            <InfoItem label="SK CPNS" value={teacher.skCpns} />
-            <InfoItem
-              label="Tanggal CPNS"
-              value={formatDateId(teacher.tanggalCpns)}
-            />
-            <InfoItem label="SK Pengangkatan" value={teacher.skPengangkatan} />
-            <InfoItem
-              label="TMT Pengangkatan"
-              value={formatDateId(teacher.tmtPengangkatan)}
-            />
-            <InfoItem
-              label="Lembaga Pengangkatan"
-              value={teacher.lembagaPengangkatan}
-            />
-            <InfoItem label="Pangkat Golongan" value={teacher.pangkatGolongan} />
-            <InfoItem label="Sumber Gaji" value={teacher.sumberGaji} />
-            <InfoItem label="TMT PNS" value={formatDateId(teacher.tmtPns)} />
-          </SectionBlock>
-
-          <SectionBlock badge="D" title="Data Administrasi Tambahan">
-            <InfoItem label="Nama Ibu Kandung" value={teacher.namaIbuKandung} />
-            <InfoItem
-              label="Status Perkawinan"
-              value={teacher.statusPerkawinan}
-            />
-            <InfoItem label="Nama Suami / Istri" value={teacher.namaSuamiIstri} />
-            <InfoItem label="NIP Suami / Istri" value={teacher.nipSuamiIstri} />
-            <InfoItem
-              label="Pekerjaan Suami / Istri"
-              value={teacher.pekerjaanSuamiIstri}
-            />
-            <InfoItem label="Sudah Lisensi" value={teacher.sudahLisensi} />
-            <InfoItem label="Kepala Sekolah" value={teacher.kepalaSekolah} />
-            <InfoItem
-              label="Pernah Diklat Kepengawasan"
-              value={teacher.pernahDiklatKepengawasan}
-            />
-            <InfoItem label="Keahlian Braille" value={teacher.keahlianBraille} />
-            <InfoItem
-              label="Keahlian Bahasa Isyarat"
-              value={teacher.keahlianBahasaIsyarat}
-            />
-            <InfoItem label="NPWP" value={teacher.npwp} />
-            <InfoItem label="Nama Wajib Pajak" value={teacher.namaWajibPajak} />
-            <InfoItem label="Kewarganegaraan" value={teacher.kewarganegaraan} />
-            <InfoItem label="Bank" value={teacher.bank} />
-            <InfoItem
-              label="Nomor Rekening Bank"
-              value={teacher.nomorRekeningBank}
-            />
-            <InfoItem
-              label="Rekening Atas Nama"
-              value={teacher.rekeningAtasNama}
-            />
-            <InfoItem label="NIK" value={teacher.nik} />
-            <InfoItem label="No KK" value={teacher.noKk} />
-            <InfoItem label="Karpeg" value={teacher.karpeg} />
-            <InfoItem label="Karis / Karsu" value={teacher.karisKarsu} />
-            <InfoItem label="Lintang" value={teacher.lintang} />
-            <InfoItem label="Bujur" value={teacher.bujur} />
-            <InfoItem label="NUKS" value={teacher.nuks} />
-          </SectionBlock>
-        </div>
-
-        <div className="px-5 py-3.5 bg-white border-t border-slate-200 flex justify-end shrink-0">
+  const footerActions = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {isOperator && onOpenKgbProfile && (
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-5 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+            onClick={onOpenKgbProfile}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap min-h-[40px]"
           >
-            Tutup
+            <FileClock className="w-3.5 h-3.5" />
+            Riwayat SK KGB
           </button>
-        </div>
+        )}
+        {isOperator && onOpenLinkModal && (
+          <button
+            type="button"
+            onClick={onOpenLinkModal}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-2 text-xs font-bold text-blue-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            {teacher.linkedAccountId ? 'Ubah Tautan Akun' : 'Hubungkan Akun'}
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+        {isOperator && onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap min-h-[40px]"
+          >
+            <Pencil className="w-3.5 h-3.5" />
+            Edit Data
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onClose}
+          className="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+        >
+          Tutup
+        </button>
       </div>
     </div>
+  );
+
+  return (
+    <ModalShell
+      onClose={onClose}
+      title={teacher.nama}
+      titleId="teacher-detail-title"
+      closeLabel="Tutup detail guru"
+      maxWidthClass="max-w-3xl"
+      surfaceClass="bg-[#F4F7FC]"
+      bodyClassName="p-3.5 sm:p-5 space-y-3"
+      headerIcon={
+        <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center">
+          <User className="w-5 h-5" />
+        </div>
+      }
+      subtitle={
+        <span>
+          NIP <strong className="font-mono">{teacher.nip || '—'}</strong> · NUPTK{' '}
+          <strong className="font-mono">{teacher.nuptk || '—'}</strong> ·{' '}
+          <strong>{teacher.jabatan || teacher.jenisPtk || 'Guru'}</strong>
+        </span>
+      }
+      subHeader={subHeaderTabs}
+      footer={footerActions}
+    >
+      {/* Status Tautan Akun Login */}
+      <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-[#1D63D8] shrink-0" />
+          <span className="font-semibold text-slate-700">Akun Login:</span>
+          {teacher.linkedAccountId ? (
+            <span className="font-bold text-emerald-700">
+              Terhubung ({teacher.linkedAccountUsername || 'Aktif'})
+            </span>
+          ) : (
+            <span className="font-semibold text-slate-500">
+              Belum Dihubungkan
+            </span>
+          )}
+        </div>
+        <span className="text-[11px] text-slate-500 tabular-nums">
+          Diperbarui: {formatTimestamp(teacher.updatedAt)}
+        </span>
+      </div>
+
+      {!isOperator && (
+        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900">
+          Demi perlindungan data pribadi PTK, kolom sensitif (NIK, No KK, NPWP,
+          Nomor Rekening Bank, NIP Suami/Istri, Karpeg, Karis/Karsu) disamarkan
+          untuk peran Guru.
+        </div>
+      )}
+
+      {activeTab === 'ringkasan' && (
+        <>
+          <DetailGroup title="Ringkasan Identitas & Kepegawaian">
+            <FieldCell label="Nama Lengkap" value={teacher.nama} />
+            <FieldCell label="Jabatan / PTK" value={teacher.jabatan || teacher.jenisPtk} />
+            <FieldCell label="Status Kepegawaian" value={teacher.statusKepegawaian} />
+            <FieldCell label="NIP" value={teacher.nip} mono />
+            <FieldCell label="NUPTK" value={teacher.nuptk} mono />
+            <FieldCell label="Pangkat / Golongan" value={teacher.pangkatGolongan} />
+            <FieldCell label="Jenis Kelamin" value={genderLabel(teacher.jk)} />
+            <FieldCell label="Tempat, Tanggal Lahir" value={birthInfo} />
+            <FieldCell label="Pendidikan Terakhir" value={teacher.pendidikanTerakhir} />
+            <FieldCell label="Unit Kerja / Sekolah" value={teacher.unitKerja} />
+            <FieldCell
+              label="TMT Bekerja"
+              value={formatDateId(teacher.tmtBekerja || '')}
+              mono
+            />
+            <FieldCell label="Kelas yang Dipegang" value={teacher.assignedClass} />
+          </DetailGroup>
+
+          <DetailGroup title="Kontak & Catatan">
+            <FieldCell label="No. HP / Telepon" value={teacher.hp || teacher.telepon} mono />
+            <FieldCell label="Email" value={teacher.email} />
+            <FieldCell label="Tugas Tambahan" value={teacher.tugasTambahan} />
+            <FieldCell label="Alamat Lengkap" value={fullAddress} fullWidth />
+            {teacher.catatan && (
+              <FieldCell label="Catatan Tambahan" value={teacher.catatan} fullWidth />
+            )}
+          </DetailGroup>
+        </>
+      )}
+
+      {activeTab === 'identitas' && (
+        <>
+          <DetailGroup title="A. Identitas Guru">
+            <FieldCell label="No" value={teacher.no} mono />
+            <FieldCell label="Nama Lengkap" value={teacher.nama} />
+            <FieldCell label="NUPTK" value={teacher.nuptk} mono />
+            <FieldCell label="NIP" value={teacher.nip} mono />
+            <FieldCell label="Jenis Kelamin" value={genderLabel(teacher.jk)} />
+            <FieldCell label="Tempat Lahir" value={teacher.tempatLahir} />
+            <FieldCell label="Tanggal Lahir" value={formatDateId(teacher.tanggalLahir)} mono />
+            <FieldCell label="Status Kepegawaian" value={teacher.statusKepegawaian} />
+            <FieldCell label="Jenis PTK" value={teacher.jenisPtk} />
+            <FieldCell label="Jabatan" value={teacher.jabatan || teacher.jenisPtk} />
+            <FieldCell label="Pendidikan Terakhir" value={teacher.pendidikanTerakhir} />
+            <FieldCell label="Agama" value={teacher.agama} />
+            <FieldCell label="Kelas yang Dipegang" value={teacher.assignedClass} />
+          </DetailGroup>
+
+          <DetailGroup title="B. Alamat dan Kontak">
+            <FieldCell label="Alamat Jalan" value={teacher.alamatJalan} fullWidth />
+            <FieldCell label="RT" value={teacher.rt} mono />
+            <FieldCell label="RW" value={teacher.rw} mono />
+            <FieldCell label="Nama Dusun" value={teacher.namaDusun} />
+            <FieldCell label="Desa / Kelurahan" value={teacher.desaKelurahan} />
+            <FieldCell label="Kecamatan" value={teacher.kecamatan} />
+            <FieldCell label="Kode Pos" value={teacher.kodePos} mono />
+            <FieldCell label="Telepon" value={teacher.telepon} mono />
+            <FieldCell label="HP" value={teacher.hp} mono />
+            <FieldCell label="Email" value={teacher.email} />
+          </DetailGroup>
+        </>
+      )}
+
+      {activeTab === 'kepegawaian' && (
+        <DetailGroup title="C. Data Kepegawaian">
+          <FieldCell label="Status Kepegawaian" value={teacher.statusKepegawaian} />
+          <FieldCell label="Pangkat / Golongan" value={teacher.pangkatGolongan} />
+          <FieldCell label="Jabatan" value={teacher.jabatan || teacher.jenisPtk} />
+          <FieldCell label="Unit Kerja / Sekolah" value={teacher.unitKerja} />
+          <FieldCell label="TMT Bekerja" value={formatDateId(teacher.tmtBekerja || '')} mono />
+          <FieldCell label="Tugas Tambahan" value={teacher.tugasTambahan} />
+          <FieldCell label="SK CPNS" value={teacher.skCpns} mono />
+          <FieldCell label="Tanggal CPNS" value={formatDateId(teacher.tanggalCpns)} mono />
+          <FieldCell label="SK Pengangkatan" value={teacher.skPengangkatan} mono />
+          <FieldCell label="TMT Pengangkatan" value={formatDateId(teacher.tmtPengangkatan)} mono />
+          <FieldCell label="Lembaga Pengangkatan" value={teacher.lembagaPengangkatan} />
+          <FieldCell label="Sumber Gaji" value={teacher.sumberGaji} />
+          <FieldCell label="TMT PNS" value={formatDateId(teacher.tmtPns)} mono />
+        </DetailGroup>
+      )}
+
+      {activeTab === 'administrasi' && (
+        <>
+          <DetailGroup title="D1. Keluarga & Sertifikasi">
+            <FieldCell label="Nama Ibu Kandung" value={teacher.namaIbuKandung} />
+            <FieldCell label="Status Perkawinan" value={teacher.statusPerkawinan} />
+            <FieldCell label="Nama Suami / Istri" value={teacher.namaSuamiIstri} />
+            <FieldCell label="NIP Suami / Istri" value={teacher.nipSuamiIstri} mono />
+            <FieldCell label="Pekerjaan Suami / Istri" value={teacher.pekerjaanSuamiIstri} />
+            <FieldCell label="Sudah Lisensi" value={teacher.sudahLisensi} />
+            <FieldCell label="Kepala Sekolah" value={teacher.kepalaSekolah} />
+            <FieldCell
+              label="Diklat Kepengawasan"
+              value={teacher.pernahDiklatKepengawasan}
+            />
+            <FieldCell label="Keahlian Braille" value={teacher.keahlianBraille} />
+            <FieldCell label="Bahasa Isyarat" value={teacher.keahlianBahasaIsyarat} />
+          </DetailGroup>
+
+          <DetailGroup title="D2. Identitas Pajak, Bank & Catatan">
+            <FieldCell label="NIK" value={teacher.nik} mono />
+            <FieldCell label="No KK" value={teacher.noKk} mono />
+            <FieldCell label="NPWP" value={teacher.npwp} mono />
+            <FieldCell label="Nama Wajib Pajak" value={teacher.namaWajibPajak} />
+            <FieldCell label="Kewarganegaraan" value={teacher.kewarganegaraan} />
+            <FieldCell label="Bank" value={teacher.bank} />
+            <FieldCell label="No. Rekening Bank" value={teacher.nomorRekeningBank} mono />
+            <FieldCell label="Rekening Atas Nama" value={teacher.rekeningAtasNama} />
+            <FieldCell label="Karpeg" value={teacher.karpeg} mono />
+            <FieldCell label="Karis / Karsu" value={teacher.karisKarsu} mono />
+            <FieldCell label="NUKS" value={teacher.nuks} mono />
+            <FieldCell label="Lintang" value={teacher.lintang} mono />
+            <FieldCell label="Bujur" value={teacher.bujur} mono />
+            <FieldCell label="Catatan Tambahan" value={teacher.catatan} fullWidth />
+          </DetailGroup>
+        </>
+      )}
+    </ModalShell>
   );
 };

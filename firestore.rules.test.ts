@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 9, 'Harus ada 9 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 11, 'Harus ada 11 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -38,6 +38,14 @@ assert.ok(
 assert.ok(
   rulesText.includes('match /notifications/{notificationId}'),
   'Match block match /notifications/{notificationId} wajib ada di firestore.rules'
+);
+assert.ok(
+  rulesText.includes('match /kgb/{kgbId}'),
+  'Match block match /kgb/{kgbId} wajib ada di firestore.rules'
+);
+assert.ok(
+  rulesText.includes('match /kgbFiles/{chunkId}'),
+  'Match block match /kgbFiles/{chunkId} wajib ada di firestore.rules'
 );
 
 // 2. Pastikan Global Catch-All Deny & Email Verified Gate aktif
@@ -73,6 +81,9 @@ const dirtyPayloads = [
   { name: 'Invalid Agenda Status Enum', agendaStatus: 'INVALID_STATUS' },
   { name: 'Invalid Notification Type Enum', notificationType: 'RANDOM_EVENT' },
   { name: 'Oversized Notification Title', notificationTitle: 'T'.repeat(201) },
+  { name: 'Invalid KGB Kind Enum', kgbKind: 'FAKE_KGB_KIND' },
+  { name: 'Negative KGB Base Salary', kgbSalary: -500000 },
+  { name: 'Invalid KGB File MIME Type', kgbMimeType: 'application/x-msdownload' },
 ];
 
 for (const payload of dirtyPayloads) {
@@ -131,6 +142,25 @@ for (const payload of dirtyPayloads) {
     assert.ok(
       payload.notificationTitle.length > 200,
       `${payload.name} melebihi maxLength 200`
+    );
+  }
+  if ('kgbKind' in payload && payload.kgbKind) {
+    assert.strictEqual(
+      ['KGB_RECORD', 'KGB_CONFIG'].includes(payload.kgbKind),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('kgbSalary' in payload && typeof payload.kgbSalary === 'number') {
+    assert.ok(payload.kgbSalary < 0, `${payload.name} harus ditolak`);
+  }
+  if ('kgbMimeType' in payload && payload.kgbMimeType) {
+    assert.strictEqual(
+      ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(
+        payload.kgbMimeType
+      ),
+      false,
+      `${payload.name} harus ditolak`
     );
   }
 }

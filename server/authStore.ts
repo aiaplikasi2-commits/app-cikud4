@@ -51,6 +51,13 @@ interface LoginAttemptRecord {
 }
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours
+const DASHBOARD_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days for TV signage
+const DASHBOARD_RENEW_THRESHOLD_MS = 1000 * 60 * 60 * 24 * 15; // 15 days
+const DASHBOARD_INFO_USER_ID = 'dashboard-info-system';
+const DEFAULT_DASHBOARD_USERNAME = 'Dashboard123';
+const DEFAULT_DASHBOARD_PASSWORD_SALT = 'c9620924fa459c06ac54f6513f904868';
+const DEFAULT_DASHBOARD_PASSWORD_HASH =
+  '7d3071cf1610572ce43106ba44b0e037c7a598125d41a88f1904250e5b92ad26ed61afc6a936fa9db89e2ff00d7a1ac6abcd72f4ca92aa422cc4dd6596c457f5';
 const RESET_TOKEN_TTL_MS = 1000 * 60 * 30; // 30 minutes
 const MAX_LOGIN_ATTEMPTS = 5;
 const ATTEMPT_WINDOW_MS = 1000 * 60 * 15; // 15 minutes
@@ -140,6 +147,45 @@ export function toPublicUser(record: StoredUserRecord): AuthUser {
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
+}
+
+function getDashboardUsername(): string {
+  return process.env.DASHBOARD_USERNAME?.trim() || DEFAULT_DASHBOARD_USERNAME;
+}
+
+function getDashboardAuthUser(): AuthUser {
+  const nowIso = '2026-01-01T00:00:00.000Z';
+  return {
+    id: DASHBOARD_INFO_USER_ID,
+    fullName: 'Dashboard Informasi Sekolah',
+    nip: '',
+    username: getDashboardUsername(),
+    email: '',
+    role: 'DASHBOARD_INFO',
+    status: 'ACTIVE',
+    mustChangePassword: false,
+    teacherRecordId: null,
+    assignedClass: '',
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+}
+
+function verifyDashboardPassword(candidate: string): boolean {
+  const envPassword = process.env.DASHBOARD_PASSWORD;
+  if (typeof envPassword === 'string' && envPassword.length > 0) {
+    const candidateBuf = Buffer.from(candidate, 'utf8');
+    const expectedBuf = Buffer.from(envPassword, 'utf8');
+    if (candidateBuf.length !== expectedBuf.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(candidateBuf, expectedBuf);
+  }
+  return verifyPassword(
+    candidate,
+    DEFAULT_DASHBOARD_PASSWORD_SALT,
+    DEFAULT_DASHBOARD_PASSWORD_HASH
+  );
 }
 
 export function toTeacherAccount(record: StoredUserRecord): TeacherAccount {
@@ -290,7 +336,7 @@ export function createAuthStore(storageDir: string) {
     return !users.some((u) => u.role === 'OPERATOR');
   }
 
-  function createSessionForUser(userId: string): string {
+  function createSessionForUser(userId: string, ttlMs = SESSION_TTL_MS): string {
     const sessions = readSessions();
     const sessionId = crypto.randomUUID();
     const now = Date.now();
@@ -298,7 +344,7 @@ export function createAuthStore(storageDir: string) {
       id: sessionId,
       userId,
       createdAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + SESSION_TTL_MS).toISOString(),
+      expiresAt: new Date(now + ttlMs).toISOString(),
     };
     sessions.push(record);
     writeSessions(sessions);
@@ -325,8 +371,21 @@ export function createAuthStore(storageDir: string) {
     if (!sessionId) return null;
 
     const sessions = readSessions();
-    const session = sessions.find((s) => s.id === sessionId);
-    if (!session) return null;
+    const sessionIdx = sessions.findIndex((s) => s.id === sessionId);
+    if (sessionIdx === -1) return null;
+    const session = sessions[sessionIdx];
+
+    if (session.userId === DASHBOARD_INFO_USER_ID) {
+      const remainingMs = Date.parse(session.expiresAt) - Date.now();
+      if (remainingMs < DASHBOARD_RENEW_THRESHOLD_MS) {
+        sessions[sessionIdx] = {
+          ...session,
+          expiresAt: new Date(Date.now() + DASHBOARD_SESSION_TTL_MS).toISOString(),
+        };
+        writeSessions(sessions);
+      }
+      return getDashboardAuthUser();
+    }
 
     const users = readUsers();
     const user = users.find((u) => u.id === session.userId);
@@ -419,6 +478,10 @@ export function createAuthStore(storageDir: string) {
       throw new AuthError(400, usernameError);
     }
 
+    if (normalizeUsername(usernameRaw) === normalizeUsername(getDashboardUsername())) {
+      throw new AuthError(409, 'Username tersebut dicadangkan untuk akun Dashboard Informasi.');
+    }
+
     const emailError = validateEmailFormat(emailRaw);
     if (emailError) {
       throw new AuthError(400, emailError);
@@ -474,6 +537,19 @@ export function createAuthStore(storageDir: string) {
     checkRateLimit(input.ip, identifier);
 
     const normalized = identifier.toLowerCase();
+    if (normalized === normalizeUsername(getDashboardUsername())) {
+      if (!verifyDashboardPassword(password)) {
+        recordFailedAttempt(input.ip, identifier);
+        throw new AuthError(401, 'Username/email atau password tidak sesuai.');
+      }
+      clearFailedAttempts(input.ip, identifier);
+      const token = createSessionForUser(
+        DASHBOARD_INFO_USER_ID,
+        DASHBOARD_SESSION_TTL_MS
+      );
+      return { user: getDashboardAuthUser(), token };
+    }
+
     const users = readUsers();
     const matched = users.find(
       (u) =>
@@ -556,7 +632,10 @@ export function createAuthStore(storageDir: string) {
 
     const users = readUsers();
 
-    if (users.some((u) => normalizeUsername(u.username) === normalizeUsername(usernameRaw))) {
+    if (
+      normalizeUsername(usernameRaw) === normalizeUsername(getDashboardUsername()) ||
+      users.some((u) => normalizeUsername(u.username) === normalizeUsername(usernameRaw))
+    ) {
       throw new AuthError(409, 'Username sudah digunakan oleh akun lain.');
     }
 
@@ -635,6 +714,7 @@ export function createAuthStore(storageDir: string) {
     }
 
     if (
+      normalizeUsername(usernameRaw) === normalizeUsername(getDashboardUsername()) ||
       users.some(
         (u) =>
           u.id !== id &&

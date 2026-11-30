@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, X } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import type {
   ParentGuardianInfo,
   StudentInputPayload,
@@ -7,6 +7,7 @@ import type {
 } from '../types/student';
 import type { UserRole } from '../types/auth';
 import { createStudent, updateStudent } from '../lib/studentApi';
+import { ModalShell } from './ModalShell';
 
 interface StudentFormModalProps {
   existingStudent?: StudentRecord | null;
@@ -218,33 +219,21 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="student-form-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-5"
-    >
-      <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden max-h-[92dvh] flex flex-col">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
-          <h2
-            id="student-form-title"
-            className="text-base sm:text-lg font-extrabold text-[#17325C]"
-          >
-            {isEdit ? `Edit Data Siswa: ${existingStudent?.nama}` : 'Tambah Data Siswa'}
-          </h2>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-            aria-label="Tutup modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Tab Bagian Formulir */}
-        <div className="px-5 py-2.5 border-b border-slate-100 bg-white overflow-x-auto shrink-0">
+    <ModalShell
+      onClose={onClose}
+      disableClose={submitting}
+      title={isEdit ? `Edit Siswa: ${existingStudent?.nama}` : 'Tambah Data Siswa'}
+      subtitle="Lengkapi atau perbarui data peserta didik sesuai Dapodik."
+      titleId="student-form-title"
+      closeLabel="Tutup modal"
+      maxWidthClass="max-w-3xl"
+      headerClassName="bg-slate-50/80 border-b border-slate-200"
+      bodyClassName="p-4 sm:p-5 space-y-4"
+      footerClassName="bg-slate-50/80 border-t border-slate-200"
+      onSubmit={handleSubmit}
+      noValidate
+      subHeader={
+        <div className="px-4 sm:px-5 py-2 overflow-x-auto bg-white">
           <div className="flex items-center gap-1.5 min-w-max">
             {SECTIONS.map((sec) => {
               const active = activeSection === sec.id;
@@ -253,7 +242,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                   key={sec.id}
                   type="button"
                   onClick={() => setActiveSection(sec.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                     active
                       ? 'bg-[#1D63D8] text-white'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -265,9 +254,31 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
             })}
           </div>
         </div>
-
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col min-h-0" noValidate>
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+      }
+      footer={
+        <div className="flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="min-h-[40px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-5 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+          >
+            {submitting
+              ? 'Menyimpan...'
+              : isEdit
+                ? 'Simpan Perubahan'
+                : 'Simpan Data Siswa'}
+          </button>
+        </div>
+      }
+    >
             {errorMsg && (
               <div
                 role="alert"
@@ -642,31 +653,6 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                 />
               </div>
             )}
-          </div>
-
-          <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onClose}
-              className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-5 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
-            >
-              {submitting
-                ? 'Menyimpan...'
-                : isEdit
-                  ? 'Simpan Perubahan'
-                  : 'Simpan Data Siswa'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

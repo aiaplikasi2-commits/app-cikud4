@@ -1,4 +1,4 @@
-export type UserRole = 'OPERATOR' | 'GURU';
+export type UserRole = 'OPERATOR' | 'GURU' | 'DASHBOARD_INFO';
 
 export type AccountStatus = 'ACTIVE' | 'INACTIVE';
 

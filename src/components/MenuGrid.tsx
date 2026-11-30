@@ -57,8 +57,8 @@ export const BASE_MENU_ITEMS: MenuItem[] = [
   },
   {
     id: 'guru',
-    title: 'Guru',
-    description: 'Data Guru',
+    title: 'Data Guru',
+    description: 'Guru & Riwayat KGB',
     cardClass:
       'bg-gradient-to-br from-[#35D57C] via-[#11A353] to-[#087338] border-[#6DE7A3]/75 shadow-[0_10px_24px_-6px_rgba(8,115,56,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(8,115,56,0.58)]',
     titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(3,42,20,0.4)]',

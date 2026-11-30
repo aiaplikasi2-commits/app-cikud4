@@ -89,6 +89,11 @@ function sanitizeTeacherPayload(
     bujur: cleanStr(input.bujur),
     nuks: cleanStr(input.nuks),
     assignedClass: cleanStr(input.assignedClass),
+    jabatan: cleanStr(input.jabatan),
+    unitKerja: cleanStr(input.unitKerja),
+    tmtBekerja: cleanStr(input.tmtBekerja),
+    pendidikanTerakhir: cleanStr(input.pendidikanTerakhir),
+    catatan: cleanStr(input.catatan),
   };
 }
 
@@ -182,6 +187,7 @@ function diffTeacherFields(
   check('Karis/Karsu', existing.karisKarsu, next.karisKarsu);
   check('Lintang', existing.lintang, next.lintang);
   check('Bujur', existing.bujur, next.bujur);
+  check('Pendidikan Terakhir', existing.pendidikanTerakhir || '', next.pendidikanTerakhir || '');
 
   return changed;
 }
@@ -289,7 +295,10 @@ export function createTeacherStore(storageDir: string) {
           t.nama.toLowerCase().includes(search) ||
           t.nip.toLowerCase().includes(search) ||
           t.nuptk.toLowerCase().includes(search) ||
-          t.email.toLowerCase().includes(search)
+          t.email.toLowerCase().includes(search) ||
+          cleanStr(t.jabatan).toLowerCase().includes(search) ||
+          cleanStr(t.jenisPtk).toLowerCase().includes(search) ||
+          cleanStr(t.pangkatGolongan).toLowerCase().includes(search)
         );
       })
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
@@ -306,6 +315,11 @@ export function createTeacherStore(storageDir: string) {
           tanggalLahir: t.tanggalLahir,
           statusKepegawaian: t.statusKepegawaian,
           jenisPtk: t.jenisPtk,
+          jabatan: cleanStr(t.jabatan) || cleanStr(t.jenisPtk),
+          pangkatGolongan: cleanStr(t.pangkatGolongan),
+          unitKerja: cleanStr(t.unitKerja),
+          tmtBekerja: cleanStr(t.tmtBekerja),
+          pendidikanTerakhir: cleanStr(t.pendidikanTerakhir),
           email: t.email,
           hp: t.hp,
           tugasTambahan: t.tugasTambahan,
@@ -513,6 +527,14 @@ export function createTeacherStore(storageDir: string) {
       keahlianBahasaIsyarat: existing.keahlianBahasaIsyarat,
       nuks: existing.nuks,
       assignedClass: existing.assignedClass,
+      jabatan: existing.jabatan ?? '',
+      unitKerja: existing.unitKerja ?? '',
+      tmtBekerja: existing.tmtBekerja ?? '',
+      pendidikanTerakhir:
+        input.pendidikanTerakhir !== undefined
+          ? input.pendidikanTerakhir
+          : existing.pendidikanTerakhir ?? '',
+      catatan: existing.catatan ?? '',
     };
 
     const sanitized = sanitizeTeacherPayload(mergedRaw);

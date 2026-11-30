@@ -75,6 +75,13 @@ export interface TeacherInputPayload {
   bujur: string;
   nuks: string;
   assignedClass?: string;
+
+  // E. Identitas Jabatan & Administrasi KGB
+  jabatan?: string;
+  unitKerja?: string;
+  tmtBekerja?: string;
+  pendidikanTerakhir?: string;
+  catatan?: string;
 }
 
 export interface TeacherRecord extends TeacherInputPayload {
@@ -98,6 +105,11 @@ export interface TeacherListItem {
   tanggalLahir: string;
   statusKepegawaian: string;
   jenisPtk: string;
+  jabatan: string;
+  pangkatGolongan: string;
+  unitKerja: string;
+  tmtBekerja: string;
+  pendidikanTerakhir: string;
   email: string;
   hp: string;
   tugasTambahan: string;

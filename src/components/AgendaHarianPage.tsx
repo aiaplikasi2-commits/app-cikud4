@@ -44,6 +44,7 @@ import {
   updateAgendaConfig,
 } from '../lib/agendaApi';
 import { AgendaHarianIcon } from './MenuIcons';
+import { ModalShell } from './ModalShell';
 import {
   AGENDA_STATUS_META,
   formatAgendaDateLong,
@@ -1501,802 +1502,766 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
       {/* =================================================================== */}
       {/* ADD / EDIT AGENDA MODAL                                             */}
       {/* =================================================================== */}
-      {formOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="agenda-form-title"
-        >
-          <div className="w-full sm:max-w-2xl max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
-              <h2
-                id="agenda-form-title"
-                className="text-base sm:text-lg font-extrabold text-[#17325C]"
-              >
-                {editingAgenda ? 'Edit Agenda Kegiatan' : 'Tambah Agenda Baru'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setFormOpen(false)}
-                aria-label="Tutup form agenda"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleSubmitForm}
-              className="flex-1 overflow-y-auto p-5 space-y-4"
+      <ModalShell
+        isOpen={formOpen}
+        onClose={() => setFormOpen(false)}
+        disableClose={formSubmitting}
+        title={editingAgenda ? 'Edit Agenda Kegiatan' : 'Tambah Agenda Baru'}
+        titleId="agenda-form-title"
+        maxWidthClass="max-w-2xl"
+        headerClassName="bg-slate-50/70 border-b border-slate-200"
+        onSubmit={handleSubmitForm}
+        bodyClassName="p-4 sm:p-5 space-y-4"
+        footerClassName="bg-slate-50/80 border-t border-slate-200"
+        footer={
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              disabled={formSubmitting}
+              className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer min-h-[42px] disabled:opacity-50"
             >
-              {formError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-800 font-medium"
-                >
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                  <span>{formError}</span>
-                </div>
-              )}
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={formSubmitting}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white px-5 py-2 text-xs sm:text-sm font-bold shadow-sm cursor-pointer min-h-[42px]"
+            >
+              {formSubmitting
+                ? 'Menyimpan...'
+                : editingAgenda
+                  ? 'Simpan Perubahan'
+                  : 'Simpan Agenda'}
+            </button>
+          </div>
+        }
+      >
+        {formError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-800 font-medium"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>{formError}</span>
+          </div>
+        )}
 
-              {/* Judul Kegiatan */}
-              <div>
-                <label
-                  htmlFor="agenda-title"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
-                  Judul Kegiatan <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  id="agenda-title"
-                  type="text"
-                  required
-                  maxLength={200}
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
-                  placeholder="Contoh: Rapat Dewan Guru Persiapan PTS"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
+        {/* Judul Kegiatan */}
+        <div>
+          <label
+            htmlFor="agenda-title"
+            className="block text-xs font-bold text-slate-700 mb-1"
+          >
+            Judul Kegiatan <span className="text-rose-600">*</span>
+          </label>
+          <input
+            id="agenda-title"
+            type="text"
+            required
+            maxLength={200}
+            value={formTitle}
+            onChange={(e) => setFormTitle(e.target.value)}
+            placeholder="Contoh: Rapat Dewan Guru Persiapan PTS"
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
 
-              {/* Tanggal + Jam Mulai + Jam Selesai */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label
-                    htmlFor="agenda-date"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Tanggal Kegiatan <span className="text-rose-600">*</span>
-                  </label>
-                  <input
-                    id="agenda-date"
-                    type="date"
-                    required
-                    value={formDate}
-                    onChange={(e) => setFormDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="agenda-start-time"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Waktu Mulai
-                  </label>
-                  <input
-                    id="agenda-start-time"
-                    type="time"
-                    value={formStartTime}
-                    onChange={(e) => setFormStartTime(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="agenda-end-time"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Waktu Selesai
-                  </label>
-                  <input
-                    id="agenda-end-time"
-                    type="time"
-                    value={formEndTime}
-                    onChange={(e) => setFormEndTime(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-              </div>
-
-              {/* Kategori + Status */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="agenda-category"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Kategori Kegiatan <span className="text-rose-600">*</span>
-                  </label>
-                  <select
-                    id="agenda-category"
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  >
-                    {Array.from(
-                      new Set([
-                        ...config.categories,
-                        ...(formCategory ? [formCategory] : []),
-                      ])
-                    ).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="agenda-status"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Status Kegiatan
-                  </label>
-                  <select
-                    id="agenda-status"
-                    value={formStatus}
-                    onChange={(e) =>
-                      setFormStatus(e.target.value as AgendaStatus)
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  >
-                    <option value="DIRENCANAKAN">Direncanakan</option>
-                    <option value="BERLANGSUNG">Sedang berlangsung</option>
-                    <option value="SELESAI">Selesai</option>
-                    <option value="DIBATALKAN">Dibatalkan</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Penanggung Jawab (Integrated with Guru & Tendik) */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="agenda-pic"
-                    className="text-xs font-bold text-slate-700"
-                  >
-                    Penanggung Jawab
-                  </label>
-                  {people.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setFormPicMode((m) =>
-                          m === 'LIST' ? 'MANUAL' : 'LIST'
-                        )
-                      }
-                      className="text-[11px] font-bold text-teal-700 hover:underline cursor-pointer"
-                    >
-                      {formPicMode === 'LIST'
-                        ? 'Ketik manual pihak lain'
-                        : 'Pilih dari Data Guru & Tendik'}
-                    </button>
-                  )}
-                </div>
-
-                {formPicMode === 'LIST' && people.length > 0 ? (
-                  <select
-                    id="agenda-pic"
-                    value={formPicId}
-                    onChange={(e) => setFormPicId(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  >
-                    <option value="">-- Pilih Guru / Tendik --</option>
-                    {people.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.nama}
-                        {person.jenisPtk ? ` (${person.jenisPtk})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    id="agenda-pic"
-                    type="text"
-                    maxLength={150}
-                    value={formPicManual}
-                    onChange={(e) => setFormPicManual(e.target.value)}
-                    placeholder="Nama penanggung jawab kegiatan"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                )}
-              </div>
-
-              {/* Lokasi & Visibilitas */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="agenda-location"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Lokasi Kegiatan
-                  </label>
-                  <input
-                    id="agenda-location"
-                    type="text"
-                    maxLength={180}
-                    value={formLocation}
-                    onChange={(e) => setFormLocation(e.target.value)}
-                    placeholder="Contoh: Ruang Guru / Halaman Sekolah"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="agenda-visibility"
-                    className="block text-xs font-bold text-slate-700 mb-1"
-                  >
-                    Cakupan Tampil Agenda
-                  </label>
-                  <select
-                    id="agenda-visibility"
-                    value={formVisibility}
-                    onChange={(e) =>
-                      setFormVisibility(e.target.value as AgendaVisibility)
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  >
-                    <option value="SCHOOL">
-                      Agenda Sekolah (Tampil untuk Operator &amp; Guru)
-                    </option>
-                    <option value="PERSONAL">
-                      Agenda Pribadi / Terkait Pihak Tertentu
-                    </option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Peserta atau Pihak Terkait */}
-              <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-slate-700">
-                    Peserta / Pihak Terkait ({formParticipantIds.length}{' '}
-                    dipilih)
-                  </label>
-                  {people.length > 0 && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setFormParticipantIds(people.map((p) => p.id))
-                        }
-                        className="text-[11px] font-bold text-teal-700 hover:underline cursor-pointer"
-                      >
-                        Pilih Semua
-                      </button>
-                      <span className="text-slate-300">|</span>
-                      <button
-                        type="button"
-                        onClick={() => setFormParticipantIds([])}
-                        className="text-[11px] font-bold text-slate-600 hover:underline cursor-pointer"
-                      >
-                        Bersihkan
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {people.length > 0 && (
-                  <>
-                    <input
-                      type="text"
-                      value={formParticipantFilter}
-                      onChange={(e) => setFormParticipantFilter(e.target.value)}
-                      placeholder="Filter nama guru atau tendik..."
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                    />
-                    <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-0.5">
-                      {filteredModalPeople.map((person) => {
-                        const checked = formParticipantIds.includes(person.id);
-                        return (
-                          <label
-                            key={person.id}
-                            className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
-                              checked
-                                ? 'border-teal-300 bg-teal-50 text-teal-950 font-semibold'
-                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                handleToggleParticipant(person.id)
-                              }
-                              className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                            />
-                            <span className="truncate">{person.nama}</span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={formExtraParticipants}
-                  onChange={(e) => setFormExtraParticipants(e.target.value)}
-                  placeholder="Pihak terkait lainnya (opsional, misal: Siswa Kelas 6, Komite, Pengawas)"
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              {/* Deskripsi Kegiatan */}
-              <div>
-                <label
-                  htmlFor="agenda-description"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
-                  Deskripsi Kegiatan
-                </label>
-                <textarea
-                  id="agenda-description"
-                  rows={3}
-                  maxLength={1500}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  placeholder="Uraian singkat maksud dan susunan kegiatan..."
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              {/* Catatan Tambahan */}
-              <div>
-                <label
-                  htmlFor="agenda-notes"
-                  className="block text-xs font-bold text-slate-700 mb-1"
-                >
-                  Catatan Tambahan
-                </label>
-                <textarea
-                  id="agenda-notes"
-                  rows={2}
-                  maxLength={800}
-                  value={formNotes}
-                  onChange={(e) => setFormNotes(e.target.value)}
-                  placeholder="Perlengkapan yang perlu disiapkan atau tindak lanjut..."
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div className="pt-2 flex flex-wrap items-center justify-end gap-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setFormOpen(false)}
-                  disabled={formSubmitting}
-                  className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-700 cursor-pointer min-h-[44px]"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={formSubmitting}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white px-5 py-2.5 text-xs sm:text-sm font-bold shadow-sm cursor-pointer min-h-[44px]"
-                >
-                  {formSubmitting
-                    ? 'Menyimpan...'
-                    : editingAgenda
-                      ? 'Simpan Perubahan'
-                      : 'Simpan Agenda'}
-                </button>
-              </div>
-            </form>
+        {/* Tanggal + Jam Mulai + Jam Selesai */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label
+              htmlFor="agenda-date"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Tanggal Kegiatan <span className="text-rose-600">*</span>
+            </label>
+            <input
+              id="agenda-date"
+              type="date"
+              required
+              value={formDate}
+              onChange={(e) => setFormDate(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="agenda-start-time"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Waktu Mulai
+            </label>
+            <input
+              id="agenda-start-time"
+              type="time"
+              value={formStartTime}
+              onChange={(e) => setFormStartTime(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="agenda-end-time"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Waktu Selesai
+            </label>
+            <input
+              id="agenda-end-time"
+              type="time"
+              value={formEndTime}
+              onChange={(e) => setFormEndTime(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
           </div>
         </div>
-      )}
 
-      {/* =================================================================== */}
-      {/* AGENDA DETAIL MODAL                                                 */}
-      {/* =================================================================== */}
-      {detailAgenda && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="agenda-detail-title"
-        >
-          <div className="w-full sm:max-w-lg max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
-              <div className="space-y-1">
-                <span
-                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold ${
-                    getCategoryVisual(detailAgenda.category).badgeClass
-                  }`}
-                >
-                  {detailAgenda.category}
-                </span>
-                <h2
-                  id="agenda-detail-title"
-                  className="text-base sm:text-lg font-extrabold text-[#17325C]"
-                >
-                  {detailAgenda.title}
-                </h2>
-              </div>
+        {/* Kategori + Status */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor="agenda-category"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Kategori Kegiatan <span className="text-rose-600">*</span>
+            </label>
+            <select
+              id="agenda-category"
+              value={formCategory}
+              onChange={(e) => setFormCategory(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              {Array.from(
+                new Set([
+                  ...config.categories,
+                  ...(formCategory ? [formCategory] : []),
+                ])
+              ).map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="agenda-status"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Status Kegiatan
+            </label>
+            <select
+              id="agenda-status"
+              value={formStatus}
+              onChange={(e) =>
+                setFormStatus(e.target.value as AgendaStatus)
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              <option value="DIRENCANAKAN">Direncanakan</option>
+              <option value="BERLANGSUNG">Sedang berlangsung</option>
+              <option value="SELESAI">Selesai</option>
+              <option value="DIBATALKAN">Dibatalkan</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Penanggung Jawab (Integrated with Guru & Tendik) */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="agenda-pic"
+              className="text-xs font-bold text-slate-700"
+            >
+              Penanggung Jawab
+            </label>
+            {people.length > 0 && (
               <button
                 type="button"
-                onClick={() => setDetailAgenda(null)}
-                aria-label="Tutup detail agenda"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs sm:text-sm text-slate-700">
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${
-                    AGENDA_STATUS_META[detailAgenda.status].chipClass
-                  }`}
-                >
-                  {AGENDA_STATUS_META[detailAgenda.status].label}
-                </span>
-                {detailAgenda.visibility === 'PERSONAL' && (
-                  <span className="inline-flex items-center rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-800">
-                    Agenda Pribadi
-                  </span>
-                )}
-              </div>
-
-              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                <div>
-                  <dt className="text-[11px] font-semibold text-slate-500">
-                    Tanggal Kegiatan
-                  </dt>
-                  <dd className="font-bold text-slate-900">
-                    {formatAgendaDateLong(detailAgenda.date)}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-semibold text-slate-500">
-                    Waktu
-                  </dt>
-                  <dd className="font-bold text-slate-900 tabular-nums">
-                    {formatAgendaTimeRange(
-                      detailAgenda.startTime,
-                      detailAgenda.endTime
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-semibold text-slate-500">
-                    Penanggung Jawab
-                  </dt>
-                  <dd className="font-bold text-slate-900">
-                    {detailAgenda.picName}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-semibold text-slate-500">
-                    Lokasi
-                  </dt>
-                  <dd className="font-bold text-slate-900">
-                    {detailAgenda.location || '-'}
-                  </dd>
-                </div>
-              </dl>
-
-              {(detailAgenda.participantNames.length > 0 ||
-                detailAgenda.extraParticipants) && (
-                <div>
-                  <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">
-                    Peserta / Pihak Terkait
-                  </h3>
-                  <p className="text-slate-800 leading-relaxed">
-                    {[
-                      ...detailAgenda.participantNames,
-                      ...(detailAgenda.extraParticipants
-                        ? [detailAgenda.extraParticipants]
-                        : []),
-                    ].join(', ')}
-                  </p>
-                </div>
-              )}
-
-              {detailAgenda.description && (
-                <div>
-                  <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">
-                    Deskripsi Kegiatan
-                  </h3>
-                  <p className="text-slate-800 whitespace-pre-line leading-relaxed">
-                    {detailAgenda.description}
-                  </p>
-                </div>
-              )}
-
-              {detailAgenda.notes && (
-                <div>
-                  <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">
-                    Catatan Tambahan
-                  </h3>
-                  <p className="text-slate-800 whitespace-pre-line leading-relaxed">
-                    {detailAgenda.notes}
-                  </p>
-                </div>
-              )}
-
-              <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-0.5">
-                <p>
-                  Dibuat oleh: <strong>{detailAgenda.createdByName}</strong> (
-                  {detailAgenda.createdByRole === 'OPERATOR'
-                    ? 'Operator'
-                    : 'Guru'}
+                onClick={() =>
+                  setFormPicMode((m) =>
+                    m === 'LIST' ? 'MANUAL' : 'LIST'
                   )
-                </p>
-                {detailAgenda.updatedByName && (
-                  <p>Terakhir diperbarui oleh: {detailAgenda.updatedByName}</p>
-                )}
-              </div>
-            </div>
+                }
+                className="text-[11px] font-bold text-teal-700 hover:underline cursor-pointer"
+              >
+                {formPicMode === 'LIST'
+                  ? 'Ketik manual pihak lain'
+                  : 'Pilih dari Data Guru & Tendik'}
+              </button>
+            )}
+          </div>
 
-            {canModifyRecord(detailAgenda) && (
-              <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+          {formPicMode === 'LIST' && people.length > 0 ? (
+            <select
+              id="agenda-pic"
+              value={formPicId}
+              onChange={(e) => setFormPicId(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              <option value="">-- Pilih Guru / Tendik --</option>
+              {people.map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.nama}
+                  {person.jenisPtk ? ` (${person.jenisPtk})` : ''}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id="agenda-pic"
+              type="text"
+              maxLength={150}
+              value={formPicManual}
+              onChange={(e) => setFormPicManual(e.target.value)}
+              placeholder="Nama penanggung jawab kegiatan"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          )}
+        </div>
+
+        {/* Lokasi & Visibilitas */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label
+              htmlFor="agenda-location"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Lokasi Kegiatan
+            </label>
+            <input
+              id="agenda-location"
+              type="text"
+              maxLength={180}
+              value={formLocation}
+              onChange={(e) => setFormLocation(e.target.value)}
+              placeholder="Contoh: Ruang Guru / Halaman Sekolah"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="agenda-visibility"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Cakupan Tampil Agenda
+            </label>
+            <select
+              id="agenda-visibility"
+              value={formVisibility}
+              onChange={(e) =>
+                setFormVisibility(e.target.value as AgendaVisibility)
+              }
+              className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              <option value="SCHOOL">
+                Agenda Sekolah (Tampil untuk Operator &amp; Guru)
+              </option>
+              <option value="PERSONAL">
+                Agenda Pribadi / Terkait Pihak Tertentu
+              </option>
+            </select>
+          </div>
+        </div>
+
+        {/* Peserta atau Pihak Terkait */}
+        <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-bold text-slate-700">
+              Peserta / Pihak Terkait ({formParticipantIds.length}{' '}
+              dipilih)
+            </label>
+            {people.length > 0 && (
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    const target = detailAgenda;
-                    setDetailAgenda(null);
-                    setDeleteError(null);
-                    setDeleteTarget(target);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+                  onClick={() =>
+                    setFormParticipantIds(people.map((p) => p.id))
+                  }
+                  className="text-[11px] font-bold text-teal-700 hover:underline cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Hapus</span>
+                  Pilih Semua
                 </button>
+                <span className="text-slate-300">|</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    const target = detailAgenda;
-                    setDetailAgenda(null);
-                    openEditModal(target);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17325C] hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+                  onClick={() => setFormParticipantIds([])}
+                  className="text-[11px] font-bold text-slate-600 hover:underline cursor-pointer"
                 >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Edit Agenda</span>
+                  Bersihkan
                 </button>
               </div>
             )}
           </div>
+
+          {people.length > 0 && (
+            <>
+              <input
+                type="text"
+                value={formParticipantFilter}
+                onChange={(e) => setFormParticipantFilter(e.target.value)}
+                placeholder="Filter nama guru atau tendik..."
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+              <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-0.5">
+                {filteredModalPeople.map((person) => {
+                  const checked = formParticipantIds.includes(person.id);
+                  return (
+                    <label
+                      key={person.id}
+                      className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
+                        checked
+                          ? 'border-teal-300 bg-teal-50 text-teal-950 font-semibold'
+                          : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          handleToggleParticipant(person.id)
+                        }
+                        className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                      />
+                      <span className="truncate">{person.nama}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          <input
+            type="text"
+            maxLength={300}
+            value={formExtraParticipants}
+            onChange={(e) => setFormExtraParticipants(e.target.value)}
+            placeholder="Pihak terkait lainnya (opsional, misal: Siswa Kelas 6, Komite, Pengawas)"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
         </div>
-      )}
+
+        {/* Deskripsi Kegiatan */}
+        <div>
+          <label
+            htmlFor="agenda-description"
+            className="block text-xs font-bold text-slate-700 mb-1"
+          >
+            Deskripsi Kegiatan
+          </label>
+          <textarea
+            id="agenda-description"
+            rows={3}
+            maxLength={1500}
+            value={formDescription}
+            onChange={(e) => setFormDescription(e.target.value)}
+            placeholder="Uraian singkat maksud dan susunan kegiatan..."
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+
+        {/* Catatan Tambahan */}
+        <div>
+          <label
+            htmlFor="agenda-notes"
+            className="block text-xs font-bold text-slate-700 mb-1"
+          >
+            Catatan Tambahan
+          </label>
+          <textarea
+            id="agenda-notes"
+            rows={2}
+            maxLength={800}
+            value={formNotes}
+            onChange={(e) => setFormNotes(e.target.value)}
+            placeholder="Perlengkapan yang perlu disiapkan atau tindak lanjut..."
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+          />
+        </div>
+      </ModalShell>
+
+      {/* =================================================================== */}
+      {/* AGENDA DETAIL MODAL                                                 */}
+      {/* =================================================================== */}
+      <ModalShell
+        isOpen={Boolean(detailAgenda)}
+        onClose={() => setDetailAgenda(null)}
+        title={detailAgenda?.title ?? 'Detail Agenda'}
+        subtitle={
+          detailAgenda
+            ? `${detailAgenda.category} · ${AGENDA_STATUS_META[detailAgenda.status].label}${
+                detailAgenda.visibility === 'PERSONAL' ? ' · Agenda Pribadi' : ''
+              }`
+            : undefined
+        }
+        titleId="agenda-detail-title"
+        maxWidthClass="max-w-lg"
+        headerClassName="bg-slate-50/70 border-b border-slate-200"
+        bodyClassName="p-4 sm:p-5 space-y-4 text-xs sm:text-sm text-slate-700"
+        footerClassName="bg-slate-50 border-t border-slate-200"
+        closeOnBackdropClick
+        footer={
+          detailAgenda && (
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {canModifyRecord(detailAgenda) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailAgenda;
+                      setDetailAgenda(null);
+                      setDeleteError(null);
+                      setDeleteTarget(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = detailAgenda;
+                      setDetailAgenda(null);
+                      openEditModal(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17325C] hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Agenda</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setDetailAgenda(null)}
+                className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer min-h-[40px]"
+              >
+                Tutup
+              </button>
+            </div>
+          )
+        }
+      >
+        {detailAgenda && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                  getCategoryVisual(detailAgenda.category).badgeClass
+                }`}
+              >
+                {detailAgenda.category}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                  AGENDA_STATUS_META[detailAgenda.status].chipClass
+                }`}
+              >
+                {AGENDA_STATUS_META[detailAgenda.status].label}
+              </span>
+              {detailAgenda.visibility === 'PERSONAL' && (
+                <span className="inline-flex items-center rounded-md border border-purple-200 bg-purple-50 px-2 py-0.5 text-[11px] font-bold text-purple-800">
+                  Agenda Pribadi
+                </span>
+              )}
+            </div>
+
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div>
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  Tanggal Kegiatan
+                </dt>
+                <dd className="font-bold text-slate-900">
+                  {formatAgendaDateLong(detailAgenda.date)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  Waktu
+                </dt>
+                <dd className="font-bold text-slate-900 tabular-nums">
+                  {formatAgendaTimeRange(
+                    detailAgenda.startTime,
+                    detailAgenda.endTime
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  Penanggung Jawab
+                </dt>
+                <dd className="font-bold text-slate-900">
+                  {detailAgenda.picName}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  Lokasi
+                </dt>
+                <dd className="font-bold text-slate-900">
+                  {detailAgenda.location || '-'}
+                </dd>
+              </div>
+            </dl>
+
+            {(detailAgenda.participantNames.length > 0 ||
+              detailAgenda.extraParticipants) && (
+              <div>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">
+                  Peserta / Pihak Terkait
+                </h3>
+                <p className="text-slate-800 leading-relaxed">
+                  {[
+                    ...detailAgenda.participantNames,
+                    ...(detailAgenda.extraParticipants
+                      ? [detailAgenda.extraParticipants]
+                      : []),
+                  ].join(', ')}
+                </p>
+              </div>
+            )}
+
+            {detailAgenda.description && (
+              <div>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">
+                  Deskripsi Kegiatan
+                </h3>
+                <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+                  {detailAgenda.description}
+                </p>
+              </div>
+            )}
+
+            {detailAgenda.notes && (
+              <div>
+                <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-1">
+                  Catatan Tambahan
+                </h3>
+                <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+                  {detailAgenda.notes}
+                </p>
+              </div>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-0.5">
+              <p>
+                Dibuat oleh: <strong>{detailAgenda.createdByName}</strong> (
+                {detailAgenda.createdByRole === 'OPERATOR'
+                  ? 'Operator'
+                  : 'Guru'}
+                )
+              </p>
+              {detailAgenda.updatedByName && (
+                <p>Terakhir diperbarui oleh: {detailAgenda.updatedByName}</p>
+              )}
+            </div>
+          </>
+        )}
+      </ModalShell>
 
       {/* =================================================================== */}
       {/* DELETE CONFIRMATION MODAL                                           */}
       {/* =================================================================== */}
-      {deleteTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="agenda-delete-title"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-5 space-y-4">
-            <div className="space-y-1.5">
-              <h2
-                id="agenda-delete-title"
-                className="text-base font-extrabold text-slate-900"
-              >
-                Hapus Agenda Kegiatan?
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Agenda <strong>{deleteTarget.title}</strong> tanggal{' '}
-                <strong>{formatAgendaDateShort(deleteTarget.date)}</strong> akan
-                dihapus permanen dari server dan database online.
-              </p>
-            </div>
-
+      <ModalShell
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        disableClose={deleteSubmitting}
+        title="Hapus Agenda Kegiatan?"
+        titleId="agenda-delete-title"
+        maxWidthClass="max-w-md"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+            <Trash2 className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deleteSubmitting}
+              className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer min-h-[40px] disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmDelete}
+              disabled={deleteSubmitting}
+              className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+            >
+              {deleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+            </button>
+          </div>
+        }
+      >
+        {deleteTarget && (
+          <div className="space-y-3">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              Agenda <strong>{deleteTarget.title}</strong> tanggal{' '}
+              <strong>{formatAgendaDateShort(deleteTarget.date)}</strong> akan
+              dihapus permanen dari server dan database online.
+            </p>
             {deleteError && (
               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
                 {deleteError}
               </div>
             )}
-
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                disabled={deleteSubmitting}
-                className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer min-h-[40px]"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={deleteSubmitting}
-                className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
-              >
-                {deleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
       {/* =================================================================== */}
       {/* OPERATOR SETTINGS MODAL (CATEGORIES & GURU ACCESS)                  */}
       {/* =================================================================== */}
-      {settingsOpen && isOperator && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="agenda-settings-title"
-        >
-          <div className="w-full sm:max-w-lg max-h-[90dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 bg-slate-50/70">
-              <h2
-                id="agenda-settings-title"
-                className="text-base font-extrabold text-[#17325C]"
-              >
-                Pengaturan Kategori &amp; Hak Akses Agenda
-              </h2>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                aria-label="Tutup pengaturan agenda"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleSaveOperatorSettings}
-              className="flex-1 overflow-y-auto p-5 space-y-5"
+      <ModalShell
+        isOpen={Boolean(settingsOpen && isOperator)}
+        onClose={() => setSettingsOpen(false)}
+        disableClose={cfgSubmitting}
+        title="Pengaturan Kategori & Hak Akses Agenda"
+        titleId="agenda-settings-title"
+        maxWidthClass="max-w-lg"
+        headerClassName="bg-slate-50/70 border-b border-slate-200"
+        onSubmit={handleSaveOperatorSettings}
+        bodyClassName="p-4 sm:p-5 space-y-5"
+        footerClassName="bg-slate-50/80 border-t border-slate-200"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              disabled={cfgSubmitting}
+              className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer min-h-[40px] disabled:opacity-50"
             >
-              {cfgError && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
-                  {cfgError}
-                </div>
-              )}
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={cfgSubmitting}
+              className="rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+            >
+              {cfgSubmitting ? 'Menyimpan...' : 'Simpan Pengaturan'}
+            </button>
+          </div>
+        }
+      >
+        {cfgError && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800">
+            {cfgError}
+          </div>
+        )}
 
-              {/* Access Controls */}
-              <div className="space-y-2.5">
-                <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-600">
-                  Hak Akses Guru
-                </h3>
+        {/* Access Controls */}
+        <div className="space-y-2.5">
+          <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-600">
+            Hak Akses Guru
+          </h3>
 
-                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={cfgAllowGuruCreate}
-                    onChange={(e) => setCfgAllowGuruCreate(e.target.checked)}
-                    className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  <div className="text-xs">
-                    <p className="font-bold text-slate-900">
-                      Izinkan Guru menambah &amp; mengelola agenda sendiri
-                    </p>
-                    <p className="text-slate-500 mt-0.5">
-                      Guru dapat membuat agenda pribadi/terkait guru, namun
-                      tidak dapat mengubah atau menghapus agenda milik Operator
-                      maupun pengguna lain.
-                    </p>
-                  </div>
-                </label>
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={cfgAllowGuruCreate}
+              onChange={(e) => setCfgAllowGuruCreate(e.target.checked)}
+              className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+            />
+            <div className="text-xs">
+              <p className="font-bold text-slate-900">
+                Izinkan Guru menambah &amp; mengelola agenda sendiri
+              </p>
+              <p className="text-slate-500 mt-0.5">
+                Guru dapat membuat agenda pribadi/terkait guru, namun
+                tidak dapat mengubah atau menghapus agenda milik Operator
+                maupun pengguna lain.
+              </p>
+            </div>
+          </label>
 
-                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    checked={cfgAllowOpViewPersonal}
-                    onChange={(e) =>
-                      setCfgAllowOpViewPersonal(e.target.checked)
-                    }
-                    className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
-                  />
-                  <div className="text-xs">
-                    <p className="font-bold text-slate-900">
-                      Tampilkan agenda pribadi Guru di daftar Operator
-                    </p>
-                    <p className="text-slate-500 mt-0.5">
-                      Memungkinkan Operator memantau seluruh agenda kegiatan
-                      yang dibuat oleh Guru.
-                    </p>
-                  </div>
-                </label>
-              </div>
+          <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 p-3 cursor-pointer hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={cfgAllowOpViewPersonal}
+              onChange={(e) =>
+                setCfgAllowOpViewPersonal(e.target.checked)
+              }
+              className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+            />
+            <div className="text-xs">
+              <p className="font-bold text-slate-900">
+                Tampilkan agenda pribadi Guru di daftar Operator
+              </p>
+              <p className="text-slate-500 mt-0.5">
+                Memungkinkan Operator memantau seluruh agenda kegiatan
+                yang dibuat oleh Guru.
+              </p>
+            </div>
+          </label>
+        </div>
 
-              {/* Custom Categories Management */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-600">
-                    Daftar Kategori Kegiatan ({cfgCategories.length})
-                  </h3>
+        {/* Custom Categories Management */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-extrabold uppercase tracking-wide text-slate-600">
+              Daftar Kategori Kegiatan ({cfgCategories.length})
+            </h3>
+            <button
+              type="button"
+              onClick={() =>
+                setCfgCategories([...DEFAULT_AGENDA_CATEGORIES])
+              }
+              className="text-[11px] font-bold text-teal-700 hover:underline cursor-pointer"
+            >
+              Kembalikan Bawaan
+            </button>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              type="text"
+              maxLength={80}
+              value={cfgNewCategory}
+              onChange={(e) => setCfgNewCategory(e.target.value)}
+              placeholder="Tambah kategori baru..."
+              className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
+            />
+            <button
+              type="button"
+              onClick={handleAddCategoryToDraft}
+              className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              Tambah
+            </button>
+          </div>
+
+          <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {cfgCategories.map((cat) => (
+              <div
+                key={cat}
+                className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+              >
+                <span className="font-semibold text-slate-800">{cat}</span>
+                {cfgCategories.length > 1 && (
                   <button
                     type="button"
                     onClick={() =>
-                      setCfgCategories([...DEFAULT_AGENDA_CATEGORIES])
+                      setCfgCategories((prev) =>
+                        prev.filter((c) => c !== cat)
+                      )
                     }
-                    className="text-[11px] font-bold text-teal-700 hover:underline cursor-pointer"
+                    aria-label={`Hapus kategori ${cat}`}
+                    className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
                   >
-                    Kembalikan Bawaan
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
-                </div>
-
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    maxLength={80}
-                    value={cfgNewCategory}
-                    onChange={(e) => setCfgNewCategory(e.target.value)}
-                    placeholder="Tambah kategori baru..."
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCategoryToDraft}
-                    className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 text-xs font-bold cursor-pointer whitespace-nowrap"
-                  >
-                    Tambah
-                  </button>
-                </div>
-
-                <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
-                  {cfgCategories.map((cat) => (
-                    <div
-                      key={cat}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
-                    >
-                      <span className="font-semibold text-slate-800">{cat}</span>
-                      {cfgCategories.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCfgCategories((prev) =>
-                              prev.filter((c) => c !== cat)
-                            )
-                          }
-                          aria-label={`Hapus kategori ${cat}`}
-                          className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                )}
               </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(false)}
-                  disabled={cfgSubmitting}
-                  className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer min-h-[40px]"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={cfgSubmitting}
-                  className="rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white px-4 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
-                >
-                  {cfgSubmitting ? 'Menyimpan...' : 'Simpan Pengaturan'}
-                </button>
-              </div>
-            </form>
+            ))}
           </div>
         </div>
-      )}
+      </ModalShell>
     </div>
   );
 };

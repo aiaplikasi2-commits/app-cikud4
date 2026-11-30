@@ -7,7 +7,6 @@ import {
   FileSpreadsheet,
   Loader2,
   Upload,
-  X,
 } from 'lucide-react';
 import type {
   DapodikImportCommitResult,
@@ -22,6 +21,7 @@ import {
   previewDapodikExcel,
   validateExcelFileSelection,
 } from '../lib/studentApi';
+import { ModalShell } from './ModalShell';
 
 interface DapodikImportModalProps {
   onClose: () => void;
@@ -174,54 +174,121 @@ export const DapodikImportModal: React.FC<DapodikImportModalProps> = ({
   const busy = checking || committing;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="dapodik-import-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-5"
-    >
-      <div className="w-full max-w-5xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden max-h-[94dvh] flex flex-col">
-        {/* Header Modal */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
-              <FileSpreadsheet className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="dapodik-import-title"
-                className="text-base sm:text-lg font-extrabold text-[#17325C] truncate"
-              >
-                Import Data Dapodik
-              </h2>
-              <p className="text-xs text-slate-500 truncate">
-                {step === 'UPLOAD' && 'Unggah file Excel hasil ekspor Dapodik (Sheet1, A–BN)'}
-                {step === 'PREVIEW' &&
-                  `Preview ${previewData?.filename ?? ''} · Sheet: ${previewData?.sheetName ?? 'Sheet1'}`}
-                {step === 'RESULT' && 'Ringkasan Hasil Import Data Siswa'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              if (step === 'RESULT') {
-                onImportCompleted();
-              } else {
-                onClose();
-              }
-            }}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
-            aria-label="Tutup jendela import"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <ModalShell
+      onClose={() => {
+        if (step === 'RESULT') {
+          onImportCompleted();
+        } else {
+          onClose();
+        }
+      }}
+      disableClose={busy}
+      title="Import Data Dapodik"
+      subtitle={
+        step === 'UPLOAD'
+          ? 'Unggah file Excel hasil ekspor Dapodik (Sheet1, A–BN)'
+          : step === 'PREVIEW'
+            ? `Preview ${previewData?.filename ?? ''} · Sheet: ${previewData?.sheetName ?? 'Sheet1'}`
+            : 'Ringkasan Hasil Import Data Siswa'
+      }
+      titleId="dapodik-import-title"
+      closeLabel="Tutup jendela import"
+      maxWidthClass="max-w-5xl"
+      headerIcon={
+        <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
+          <FileSpreadsheet className="w-5 h-5" />
         </div>
+      }
+      headerClassName="bg-slate-50/80 border-b border-slate-200"
+      bodyClassName="p-4 sm:p-5 space-y-4"
+      footerClassName="bg-slate-50/80 border-t border-slate-200"
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          {step === 'UPLOAD' && (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onClose}
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!selectedFile || busy}
+                onClick={handleInspectFile}
+                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+              >
+                {checking ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Memeriksa Data...
+                  </>
+                ) : (
+                  'Periksa Data'
+                )}
+              </button>
+            </>
+          )}
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {step === 'PREVIEW' && (
+            <>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setStep('UPLOAD');
+                  }}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  Kembali
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onClose}
+                  className="min-h-[40px] rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-700 cursor-pointer"
+                >
+                  Batal Import
+                </button>
+              </div>
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleCommitImport}
+                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs cursor-pointer"
+              >
+                {committing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Mengimpor...
+                  </>
+                ) : (
+                  'Lanjutkan Import'
+                )}
+              </button>
+            </>
+          )}
+
+          {step === 'RESULT' && (
+            <div className="w-full flex justify-end">
+              <button
+                type="button"
+                onClick={onImportCompleted}
+                className="min-h-[40px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-5 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+              >
+                Selesai & Lihat Data Siswa
+              </button>
+            </div>
+          )}
+        </div>
+      }
+    >
           {errorMsg && (
             <div
               role="alert"
@@ -682,94 +749,6 @@ export const DapodikImportModal: React.FC<DapodikImportModalProps> = ({
               )}
             </div>
           )}
-        </div>
-
-        {/* Footer Tombol Aksi */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 shrink-0">
-          {step === 'UPLOAD' && (
-            <>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={onClose}
-                className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={!selectedFile || busy}
-                onClick={handleInspectFile}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
-              >
-                {checking ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Memeriksa Data...
-                  </>
-                ) : (
-                  'Periksa Data'
-                )}
-              </button>
-            </>
-          )}
-
-          {step === 'PREVIEW' && (
-            <>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setErrorMsg(null);
-                    setStep('UPLOAD');
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  Kembali
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={onClose}
-                  className="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-700 cursor-pointer"
-                >
-                  Batal Import
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleCommitImport}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs cursor-pointer"
-              >
-                {committing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Mengimpor...
-                  </>
-                ) : (
-                  'Lanjutkan Import'
-                )}
-              </button>
-            </>
-          )}
-
-          {step === 'RESULT' && (
-            <div className="w-full flex justify-end">
-              <button
-                type="button"
-                onClick={onImportCompleted}
-                className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-5 py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
-              >
-                Selesai & Lihat Data Siswa
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

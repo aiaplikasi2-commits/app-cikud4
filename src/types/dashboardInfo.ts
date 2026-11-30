@@ -1,0 +1,103 @@
+import type { PublicSchoolInfo } from './auth';
+import type { AgendaStatus } from './agenda';
+
+export type DinasReportStatus =
+  | 'BELUM_DIKERJAKAN'
+  | 'SEDANG_DIKERJAKAN'
+  | 'SUDAH_SELESAI'
+  | 'SUDAH_DIKIRIM';
+
+export interface DinasReportRecord {
+  id: string;
+  documentName: string;
+  deadlineDate: string; // YYYY-MM-DD or ''
+  status: DinasReportStatus;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DinasReportInputPayload {
+  documentName: string;
+  deadlineDate?: string;
+  status?: DinasReportStatus;
+  notes?: string;
+}
+
+export interface DashboardAgendaItem {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  category: string;
+  location: string;
+  picName: string;
+  description: string;
+  notes: string;
+  status: AgendaStatus;
+}
+
+export type DashboardMutasiType = 'MASUK' | 'KELUAR';
+
+export interface DashboardMutasiItem {
+  id: string;
+  studentId: string | null;
+  studentName: string;
+  className: string;
+  mutationType: DashboardMutasiType;
+  mutationDate: string; // YYYY-MM-DD or raw
+  originOrDestinationSchool: string;
+  reasonOrNote: string;
+  letterNumber: string;
+  updatedAt: string;
+}
+
+export type DashboardDinasSourceType = 'MANUAL_DINAS' | 'AGENDA' | 'SURAT' | 'KGB';
+
+export interface DashboardDinasItem {
+  id: string;
+  documentName: string;
+  deadlineDate: string; // YYYY-MM-DD or ''
+  status: DinasReportStatus;
+  notes: string;
+  sourceType: DashboardDinasSourceType;
+  isNotStarted: boolean;
+  isUnsent: boolean;
+  isOverdue: boolean;
+  isApproachingDeadline: boolean;
+  daysRemaining: number | null;
+  updatedAt: string;
+}
+
+export interface DashboardDinasWarningSummary {
+  hasWarnings: boolean;
+  notStartedCount: number;
+  inProgressCount: number;
+  unsentCount: number;
+  approachingDeadlineCount: number;
+  overdueCount: number;
+  urgentItems: DashboardDinasItem[];
+}
+
+export interface DashboardInfoStats {
+  agendaTodayCount: number;
+  agendaOngoingCount: number;
+  mutasiTotalCount: number;
+  mutasiMasukCount: number;
+  mutasiKeluarCount: number;
+  dinasTotalCount: number;
+  dinasPendingCount: number;
+  dinasSentCount: number;
+}
+
+export interface DashboardInfoPayload {
+  school: PublicSchoolInfo;
+  todayDate: string; // YYYY-MM-DD (Asia/Jakarta)
+  serverTimeIso: string;
+  agendasToday: DashboardAgendaItem[];
+  mutasiStudents: DashboardMutasiItem[];
+  dinasReports: DashboardDinasItem[];
+  warnings: DashboardDinasWarningSummary;
+  stats: DashboardInfoStats;
+}

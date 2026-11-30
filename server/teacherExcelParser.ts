@@ -95,6 +95,11 @@ export function createEmptyTeacherPayload(): TeacherInputPayload {
     bujur: '',
     nuks: '',
     assignedClass: '',
+    jabatan: '',
+    unitKerja: '',
+    tmtBekerja: '',
+    pendidikanTerakhir: '',
+    catatan: '',
   };
 }
 
@@ -159,6 +164,11 @@ export const TEACHER_EXCEL_COLUMNS: Array<{
   { field: 'lintang', header: 'Lintang', isIdentifier: true },
   { field: 'bujur', header: 'Bujur', isIdentifier: true },
   { field: 'nuks', header: 'NUKS', isIdentifier: true },
+  { field: 'jabatan', header: 'Jabatan' },
+  { field: 'unitKerja', header: 'Unit Kerja' },
+  { field: 'tmtBekerja', header: 'TMT Bekerja', isDate: true },
+  { field: 'pendidikanTerakhir', header: 'Pendidikan Terakhir' },
+  { field: 'catatan', header: 'Catatan Tambahan' },
 ];
 
 const HEADER_ALIASES: Record<string, keyof TeacherInputPayload> = {
@@ -243,6 +253,16 @@ const HEADER_ALIASES: Record<string, keyof TeacherInputPayload> = {
   lintang: 'lintang',
   bujur: 'bujur',
   nuks: 'nuks',
+  jabatan: 'jabatan',
+  'unit kerja': 'unitKerja',
+  'unit kerja/sekolah': 'unitKerja',
+  sekolah: 'unitKerja',
+  'tmt bekerja': 'tmtBekerja',
+  'tmt mulai bekerja': 'tmtBekerja',
+  'pendidikan terakhir': 'pendidikanTerakhir',
+  pendidikan: 'pendidikanTerakhir',
+  'catatan tambahan': 'catatan',
+  catatan: 'catatan',
 };
 
 const FIELD_META_MAP = new Map(

@@ -194,7 +194,7 @@ service cloud.firestore {
         && data.statusData in ['LENGKAP', 'PERLU_PERIKSA']
         && isValidStr(data.linkedAccountId, 128)
         && isValidStr(data.assignedClass, 80)
-        && data.details is map && data.details.size() <= 50
+        && data.details is map && data.details.size() <= 55
         && data.details.keys().hasOnly([
           'agama', 'alamatJalan', 'rt', 'rw', 'namaDusun', 'desaKelurahan',
           'kecamatan', 'kodePos', 'telepon', 'hp', 'tugasTambahan', 'skCpns',
@@ -205,7 +205,8 @@ service cloud.firestore {
           'pernahDiklatKepengawasan', 'keahlianBraille', 'keahlianBahasaIsyarat',
           'npwp', 'namaWajibPajak', 'kewarganegaraan', 'bank',
           'nomorRekeningBank', 'rekeningAtasNama', 'nik', 'noKk',
-          'karpeg', 'karisKarsu', 'lintang', 'bujur', 'nuks'
+          'karpeg', 'karisKarsu', 'lintang', 'bujur', 'nuks',
+          'jabatan', 'unitKerja', 'tmtBekerja', 'pendidikanTerakhir', 'catatan'
         ])
         && isValidStr(data.clientCreatedAt, 64)
         && isValidStr(data.clientUpdatedAt, 64)
@@ -358,6 +359,84 @@ service cloud.firestore {
         && isValidStr(data.eventDate, 40)
         && isValidStr(data.readAt, 64)
         && isValidStr(data.clientCreatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKgbEntry(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'kind', 'teacherId', 'nomorSk', 'tanggalSk', 'tmtKgb',
+          'masaKerjaTahun', 'masaKerjaBulan', 'golonganSebelum', 'golonganSesudah',
+          'gajiPokokSebelum', 'gajiPokokSesudah', 'totalGajiSebelum', 'totalGajiSesudah',
+          'persentaseKenaikan', 'pejabatPenetap', 'fileId', 'fileName', 'fileOriginalName',
+          'fileMimeType', 'fileSize', 'fileUploadedAt', 'catatan',
+          'cycleMonths', 'reminderDaysBefore', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'kind', 'teacherId', 'nomorSk', 'tanggalSk', 'tmtKgb',
+          'masaKerjaTahun', 'masaKerjaBulan', 'golonganSebelum', 'golonganSesudah',
+          'gajiPokokSebelum', 'gajiPokokSesudah', 'totalGajiSebelum', 'totalGajiSesudah',
+          'persentaseKenaikan', 'pejabatPenetap', 'fileId', 'fileName', 'fileOriginalName',
+          'fileMimeType', 'fileSize', 'fileUploadedAt', 'catatan',
+          'cycleMonths', 'reminderDaysBefore', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.kind in ['KGB_RECORD', 'KGB_CONFIG']
+        && isValidStr(data.teacherId, 128)
+        && isValidStr(data.nomorSk, 120)
+        && isValidStr(data.tanggalSk, 20)
+        && isValidStr(data.tmtKgb, 20)
+        && data.masaKerjaTahun is number && data.masaKerjaTahun >= 0 && data.masaKerjaTahun <= 60
+        && data.masaKerjaBulan is number && data.masaKerjaBulan >= 0 && data.masaKerjaBulan <= 11
+        && isValidStr(data.golonganSebelum, 60)
+        && isValidStr(data.golonganSesudah, 60)
+        && data.gajiPokokSebelum is number && data.gajiPokokSebelum >= 0 && data.gajiPokokSebelum <= 1000000000
+        && data.gajiPokokSesudah is number && data.gajiPokokSesudah >= 0 && data.gajiPokokSesudah <= 1000000000
+        && data.totalGajiSebelum is number && data.totalGajiSebelum >= -1 && data.totalGajiSebelum <= 1000000000
+        && data.totalGajiSesudah is number && data.totalGajiSesudah >= -1 && data.totalGajiSesudah <= 1000000000
+        && data.persentaseKenaikan is number && data.persentaseKenaikan >= -100 && data.persentaseKenaikan <= 10000
+        && isValidStr(data.pejabatPenetap, 150)
+        && isValidStr(data.fileId, 128)
+        && isValidStr(data.fileName, 200)
+        && isValidStr(data.fileOriginalName, 200)
+        && isValidStr(data.fileMimeType, 80)
+        && data.fileSize is number && data.fileSize >= 0 && data.fileSize <= 10485760
+        && isValidStr(data.fileUploadedAt, 64)
+        && isValidStr(data.catatan, 600)
+        && data.cycleMonths is number && data.cycleMonths >= 6 && data.cycleMonths <= 120
+        && data.reminderDaysBefore is number && data.reminderDaysBefore >= 1 && data.reminderDaysBefore <= 365
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidKgbFileChunk(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'fileId', 'kgbId', 'chunkIndex', 'totalChunks',
+          'filename', 'originalName', 'mimeType', 'size', 'dataUrlChunk',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'fileId', 'kgbId', 'chunkIndex', 'totalChunks',
+          'filename', 'originalName', 'mimeType', 'size', 'dataUrlChunk',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidId(data.fileId)
+        && isValidId(data.kgbId)
+        && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 32
+        && data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 32
+        && isValidStr(data.filename, 200) && data.filename.size() >= 1
+        && isValidStr(data.originalName, 200)
+        && data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp']
+        && data.size is number && data.size >= 0 && data.size <= 10485760
+        && isValidStr(data.dataUrlChunk, 750000) && data.dataUrlChunk.size() >= 1
+        && isValidStr(data.clientUpdatedAt, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -578,6 +657,59 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(notificationId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /kgb/{kgbId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(kgbId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(kgbId) && isValidKgbEntry(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == kgbId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(kgbId) && isValidKgbEntry(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'kind', 'teacherId', 'nomorSk', 'tanggalSk', 'tmtKgb',
+              'masaKerjaTahun', 'masaKerjaBulan', 'golonganSebelum', 'golonganSesudah',
+              'gajiPokokSebelum', 'gajiPokokSesudah', 'totalGajiSebelum', 'totalGajiSesudah',
+              'persentaseKenaikan', 'pejabatPenetap', 'fileId', 'fileName', 'fileOriginalName',
+              'fileMimeType', 'fileSize', 'fileUploadedAt', 'catatan',
+              'cycleMonths', 'reminderDaysBefore', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(kgbId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /kgbFiles/{chunkId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && isValidKgbFileChunk(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == chunkId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && isValidKgbFileChunk(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileId', 'kgbId', 'chunkIndex', 'totalChunks', 'filename',
+              'originalName', 'mimeType', 'size', 'dataUrlChunk',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

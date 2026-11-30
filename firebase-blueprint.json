@@ -386,6 +386,116 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "KgbEntry": {
+      "title": "KgbEntry",
+      "description": "Riwayat SK Kenaikan Gaji Berkala (KGB) guru serta konfigurasi pengingat KGB",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["KGB_RECORD", "KGB_CONFIG"], "maxLength": 30 },
+        "teacherId": { "type": "string", "maxLength": 128 },
+        "nomorSk": { "type": "string", "maxLength": 120 },
+        "tanggalSk": { "type": "string", "maxLength": 20 },
+        "tmtKgb": { "type": "string", "maxLength": 20 },
+        "masaKerjaTahun": { "type": "number" },
+        "masaKerjaBulan": { "type": "number" },
+        "golonganSebelum": { "type": "string", "maxLength": 60 },
+        "golonganSesudah": { "type": "string", "maxLength": 60 },
+        "gajiPokokSebelum": { "type": "number" },
+        "gajiPokokSesudah": { "type": "number" },
+        "totalGajiSebelum": { "type": "number" },
+        "totalGajiSesudah": { "type": "number" },
+        "persentaseKenaikan": { "type": "number" },
+        "pejabatPenetap": { "type": "string", "maxLength": 150 },
+        "fileId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "fileOriginalName": { "type": "string", "maxLength": 200 },
+        "fileMimeType": { "type": "string", "maxLength": 80 },
+        "fileSize": { "type": "number" },
+        "fileUploadedAt": { "type": "string", "maxLength": 64 },
+        "catatan": { "type": "string", "maxLength": 600 },
+        "cycleMonths": { "type": "number" },
+        "reminderDaysBefore": { "type": "number" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "kind",
+        "teacherId",
+        "nomorSk",
+        "tanggalSk",
+        "tmtKgb",
+        "masaKerjaTahun",
+        "masaKerjaBulan",
+        "golonganSebelum",
+        "golonganSesudah",
+        "gajiPokokSebelum",
+        "gajiPokokSesudah",
+        "totalGajiSebelum",
+        "totalGajiSesudah",
+        "persentaseKenaikan",
+        "pejabatPenetap",
+        "fileId",
+        "fileName",
+        "fileOriginalName",
+        "fileMimeType",
+        "fileSize",
+        "fileUploadedAt",
+        "catatan",
+        "cycleMonths",
+        "reminderDaysBefore",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "KgbFileChunk": {
+      "title": "KgbFileChunk",
+      "description": "Potongan dokumen SK Kenaikan Gaji Berkala (PDF atau foto) untuk sinkronisasi lintas perangkat",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileId": { "type": "string", "maxLength": 128 },
+        "kgbId": { "type": "string", "maxLength": 128 },
+        "chunkIndex": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "filename": { "type": "string", "maxLength": 200 },
+        "originalName": { "type": "string", "maxLength": 200 },
+        "mimeType": {
+          "type": "string",
+          "enum": ["application/pdf", "image/png", "image/jpeg", "image/jpg", "image/webp"],
+          "maxLength": 80
+        },
+        "size": { "type": "number" },
+        "dataUrlChunk": { "type": "string", "maxLength": 750000 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "fileId",
+        "kgbId",
+        "chunkIndex",
+        "totalChunks",
+        "filename",
+        "originalName",
+        "mimeType",
+        "size",
+        "dataUrlChunk",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -424,6 +534,14 @@
     "/schools/{schoolId}/notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/AdminNotification" },
       "description": "Koleksi notifikasi aktivitas guru untuk pusat pemberitahuan Admin"
+    },
+    "/schools/{schoolId}/kgb/{kgbId}": {
+      "schema": { "$ref": "#/entities/KgbEntry" },
+      "description": "Koleksi permanen riwayat SK Kenaikan Gaji Berkala (KGB) guru serta pengaturan pengingat KGB"
+    },
+    "/schools/{schoolId}/kgbFiles/{chunkId}": {
+      "schema": { "$ref": "#/entities/KgbFileChunk" },
+      "description": "Koleksi arsip dokumen SK KGB (PDF atau foto) yang terenkode aman untuk sinkronisasi online"
     }
   }
 }

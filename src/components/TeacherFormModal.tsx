@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, X } from 'lucide-react';
+import { AlertCircle } from 'lucide-react';
 import type { ClassOptionItem } from '../types/auth';
 import type { TeacherInputPayload, TeacherRecord } from '../types/teacher';
 import { fetchClassOptions } from '../lib/authApi';
 import { createTeacher, updateTeacher } from '../lib/teacherApi';
+import { ModalShell } from './ModalShell';
 
 interface TeacherFormModalProps {
   existingTeacher?: TeacherRecord | null;
+  zIndexClass?: string;
   onClose: () => void;
   onSaved: (teacher: TeacherRecord) => void;
 }
@@ -76,6 +78,11 @@ function buildInitialPayload(teacher?: TeacherRecord | null): TeacherInputPayloa
       bujur: '',
       nuks: '',
       assignedClass: '',
+      jabatan: '',
+      unitKerja: '',
+      tmtBekerja: '',
+      pendidikanTerakhir: '',
+      catatan: '',
     };
   }
   const {
@@ -88,7 +95,14 @@ function buildInitialPayload(teacher?: TeacherRecord | null): TeacherInputPayloa
     updatedAt: _u,
     ...rest
   } = teacher;
-  return rest;
+  return {
+    ...rest,
+    jabatan: rest.jabatan || '',
+    unitKerja: rest.unitKerja || '',
+    tmtBekerja: rest.tmtBekerja || '',
+    pendidikanTerakhir: rest.pendidikanTerakhir || '',
+    catatan: rest.catatan || '',
+  };
 }
 
 const Field: React.FC<{
@@ -116,6 +130,7 @@ const Field: React.FC<{
 
 export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
   existingTeacher,
+  zIndexClass = 'z-50',
   onClose,
   onSaved,
 }) => {
@@ -170,44 +185,27 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="teacher-form-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-5"
-    >
-      <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden max-h-[93dvh] flex flex-col">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
-          <div>
-            <h2
-              id="teacher-form-title"
-              className="text-base sm:text-lg font-extrabold text-[#17325C]"
-            >
-              {isEdit ? 'Edit Data Guru' : 'Tambah Data Guru'}
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Lengkapi identitas guru sesuai struktur data resmi sekolah.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={submitting}
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-            aria-label="Tutup form guru"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Tab Navigasi 4 Grup */}
-        <div className="flex items-center gap-1.5 overflow-x-auto px-5 py-2.5 bg-slate-50 border-b border-slate-200 shrink-0">
+    <ModalShell
+      onClose={onClose}
+      disableClose={submitting}
+      zIndexClass={zIndexClass}
+      title={isEdit ? 'Edit Data Guru' : 'Tambah Data Guru'}
+      subtitle="Lengkapi identitas guru sesuai struktur data resmi sekolah."
+      titleId="teacher-form-title"
+      closeLabel="Tutup form guru"
+      maxWidthClass="max-w-3xl"
+      headerClassName="bg-slate-50/80 border-b border-slate-200"
+      bodyClassName="p-4 sm:p-5 space-y-4"
+      footerClassName="bg-slate-50/80 border-t border-slate-200"
+      onSubmit={handleSubmit}
+      subHeader={
+        <div className="flex items-center gap-1.5 overflow-x-auto px-4 sm:px-5 py-2 bg-slate-50">
           {SECTIONS.map((s) => (
             <button
               key={s.id}
               type="button"
               onClick={() => setSection(s.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 section === s.id
                   ? 'bg-[#1D63D8] text-white'
                   : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
@@ -217,8 +215,27 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
             </button>
           ))}
         </div>
-
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+      }
+      footer={
+        <div className="flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={onClose}
+            className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="min-h-[40px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-5 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+          >
+            {submitting ? 'Menyimpan...' : 'Simpan Data Guru'}
+          </button>
+        </div>
+      }
+    >
           {errorMsg && (
             <div
               role="alert"
@@ -294,6 +311,18 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
                 value={form.jenisPtk}
                 onChange={(v) => setField('jenisPtk', v)}
                 placeholder="Guru Kelas / Guru Mapel / Kepala Sekolah"
+              />
+              <Field
+                label="Jabatan"
+                value={form.jabatan || ''}
+                onChange={(v) => setField('jabatan', v)}
+                placeholder="Guru Kelas / Guru PJOK / Kepala Sekolah"
+              />
+              <Field
+                label="Pendidikan Terakhir"
+                value={form.pendidikanTerakhir || ''}
+                onChange={(v) => setField('pendidikanTerakhir', v)}
+                placeholder="Contoh: S1 PGSD / S2 Pendidikan"
               />
               <Field
                 label="Agama"
@@ -450,10 +479,22 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
                 onChange={(v) => setField('lembagaPengangkatan', v)}
               />
               <Field
-                label="Pangkat Golongan"
+                label="Pangkat / Golongan"
                 value={form.pangkatGolongan}
                 onChange={(v) => setField('pangkatGolongan', v)}
-                placeholder="III/a, IX, ..."
+                placeholder="III/a, III/b, IX, ..."
+              />
+              <Field
+                label="Unit Kerja / Sekolah"
+                value={form.unitKerja || ''}
+                onChange={(v) => setField('unitKerja', v)}
+                placeholder="SDN Ciketingudik 4"
+              />
+              <Field
+                label="TMT Bekerja"
+                type="date"
+                value={form.tmtBekerja || ''}
+                onChange={(v) => setField('tmtBekerja', v)}
               />
               <Field
                 label="Sumber Gaji"
@@ -590,28 +631,20 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
                 value={form.nuks}
                 onChange={(v) => setField('nuks', v)}
               />
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Catatan Tambahan
+                </label>
+                <textarea
+                  rows={2}
+                  value={form.catatan || ''}
+                  onChange={(e) => setField('catatan', e.target.value)}
+                  placeholder="Catatan kepegawaian atau administrasi guru (opsional)"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              </div>
             </div>
           )}
-
-          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onClose}
-              className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-5 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
-            >
-              {submitting ? 'Menyimpan...' : 'Simpan Data Guru'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    </ModalShell>
   );
 };

@@ -38,6 +38,7 @@ import {
 } from '../lib/authApi';
 import { listTeachersForAccountCreation } from '../lib/teacherApi';
 import { ManajemenAkunIcon } from './MenuIcons';
+import { ModalShell } from './ModalShell';
 
 interface TeacherAccountManagementProps {
   onBack?: () => void;
@@ -1059,804 +1060,740 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
       )}
 
       {/* Modal Tambah Akun Guru */}
-      {createOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-create-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        >
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden max-h-[92dvh] flex flex-col">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-              <div>
-                <h2
-                  id="modal-create-title"
-                  className="text-base font-extrabold text-[#17325C]"
-                >
-                  Tambah Akun Guru
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => !createSubmitting && setCreateOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                aria-label="Tutup modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleCreateSubmit}
-              className="p-5 space-y-3.5 overflow-y-auto"
-              noValidate
+      <ModalShell
+        isOpen={createOpen}
+        onClose={() => setCreateOpen(false)}
+        disableClose={createSubmitting}
+        title="Tambah Akun Guru"
+        titleId="modal-create-title"
+        maxWidthClass="max-w-lg"
+        onSubmit={handleCreateSubmit}
+        noValidate
+        bodyClassName="p-4 sm:p-5 space-y-3.5"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={createSubmitting}
+              onClick={() => setCreateOpen(false)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
             >
-              {createError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                  <span>{createError}</span>
-                </div>
-              )}
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={createSubmitting}
+              className="min-h-[40px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              {createSubmitting ? 'Menyimpan...' : 'Simpan'}
+            </button>
+          </div>
+        }
+      >
+        {createError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+            <span>{createError}</span>
+          </div>
+        )}
 
-              {/* Dropdown Ambil dari Data Guru */}
-              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 space-y-2">
-                <label
-                  htmlFor="select-teacher-from-master"
-                  className="block text-xs font-bold text-[#17325C]"
-                >
-                  Ambil dari Data Guru
-                </label>
-                <select
-                  id="select-teacher-from-master"
-                  value={selectedTeacherId}
-                  disabled={teacherOptionsLoading}
-                  onChange={(e) => handleSelectTeacherOption(e.target.value)}
-                  className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                >
-                  <option value="">
-                    {teacherOptionsLoading
-                      ? 'Memuat daftar guru...'
-                      : teacherOptions.length === 0
-                        ? '-- Belum ada Data Guru --'
-                        : '-- Pilih Guru (atau isi manual) --'}
-                  </option>
-                  {teacherOptions.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.nama}
-                      {t.nip ? ` · NIP: ${t.nip}` : t.nik ? ` · NIK: ${t.nik}` : ''}
-                      {t.alreadyHasAccount
-                        ? ` (Sudah punya akun: ${t.linkedUsername || 'Aktif'})`
-                        : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
+        {/* Dropdown Ambil dari Data Guru */}
+        <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 space-y-2">
+          <label
+            htmlFor="select-teacher-from-master"
+            className="block text-xs font-bold text-[#17325C]"
+          >
+            Ambil dari Data Guru
+          </label>
+          <select
+            id="select-teacher-from-master"
+            value={selectedTeacherId}
+            disabled={teacherOptionsLoading}
+            onChange={(e) => handleSelectTeacherOption(e.target.value)}
+            className="w-full rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+          >
+            <option value="">
+              {teacherOptionsLoading
+                ? 'Memuat daftar guru...'
+                : teacherOptions.length === 0
+                  ? '-- Belum ada Data Guru --'
+                  : '-- Pilih Guru (atau isi manual) --'}
+            </option>
+            {teacherOptions.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.nama}
+                {t.nip ? ` · NIP: ${t.nip}` : t.nik ? ` · NIK: ${t.nik}` : ''}
+                {t.alreadyHasAccount
+                  ? ` (Sudah punya akun: ${t.linkedUsername || 'Aktif'})`
+                  : ''}
+              </option>
+            ))}
+          </select>
+        </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nama Lengkap Guru <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={createFullName}
-                  onChange={(e) => setCreateFullName(e.target.value)}
-                  placeholder="Masukkan nama lengkap guru"
-                  required
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-              </div>
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Nama Lengkap Guru <span className="text-rose-500">*</span>
+          </label>
+          <input
+            type="text"
+            value={createFullName}
+            onChange={(e) => setCreateFullName(e.target.value)}
+            placeholder="Masukkan nama lengkap guru"
+            required
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+          />
+        </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    NIP <span className="text-[11px] font-normal text-slate-500">(opsional jika Honorer)</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={createNip}
-                    onChange={(e) => setCreateNip(e.target.value)}
-                    placeholder="Masukkan NIP guru"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Username <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={createUsername}
-                    onChange={(e) => setCreateUsername(e.target.value)}
-                    placeholder="Minimal 4 karakter"
-                    required
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Email <span className="text-[11px] font-normal text-slate-500">(opsional)</span>
-                  </label>
-                  <input
-                    type="email"
-                    value={createEmail}
-                    onChange={(e) => setCreateEmail(e.target.value)}
-                    placeholder="guru@sekolah.sch.id"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Status Akun
-                  </label>
-                  <select
-                    value={createStatus}
-                    onChange={(e) =>
-                      setCreateStatus(e.target.value as AccountStatus)
-                    }
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  >
-                    <option value="ACTIVE">Aktif</option>
-                    <option value="INACTIVE">Nonaktif</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Kelas yang Dipegang{' '}
-                  <span className="text-[11px] font-normal text-slate-500">
-                    (maks. 1 kelas per guru)
-                  </span>
-                </label>
-                {classOptions.length > 0 ? (
-                  <select
-                    value={createAssignedClass}
-                    onChange={(e) => setCreateAssignedClass(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  >
-                    <option value="">-- Belum memilih kelas --</option>
-                    {classOptions.map((opt) => {
-                      const heldBySelectedTeacher =
-                        Boolean(selectedTeacherObj?.assignedClass) &&
-                        normalizeClassKey(opt.name) ===
-                          normalizeClassKey(selectedTeacherObj?.assignedClass || '');
-                      const occupiedOther =
-                        Boolean(opt.occupiedByName) && !heldBySelectedTeacher;
-                      return (
-                        <option
-                          key={opt.name}
-                          value={opt.name}
-                          disabled={occupiedOther}
-                        >
-                          {opt.name}
-                          {occupiedOther
-                            ? ` (Dipegang: ${opt.occupiedByName})`
-                            : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                ) : (
-                  <input
-                    type="text"
-                    value={createAssignedClass}
-                    onChange={(e) => setCreateAssignedClass(e.target.value)}
-                    placeholder="Contoh: 1A (opsional)"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                )}
-              </div>
-
-              <div>
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Password <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setCreatePassword(DEFAULT_TEACHER_PASSWORD);
-                        setCreateConfirmPassword(DEFAULT_TEACHER_PASSWORD);
-                        setShowCreatePassword(true);
-                        setShowCreateConfirm(true);
-                      }}
-                      className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                        createPassword === DEFAULT_TEACHER_PASSWORD
-                          ? 'border-blue-600 bg-blue-50 text-blue-700'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      Default
-                    </button>
-                    {selectedTeacherObj?.nip && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreatePassword(selectedTeacherObj.nip);
-                          setCreateConfirmPassword(selectedTeacherObj.nip);
-                        }}
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                          createPassword === selectedTeacherObj.nip
-                            ? 'border-blue-600 bg-blue-50 text-blue-700'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        NIP
-                      </button>
-                    )}
-                    {selectedTeacherObj?.nik && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreatePassword(selectedTeacherObj.nik);
-                          setCreateConfirmPassword(selectedTeacherObj.nik);
-                        }}
-                        className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                          createPassword === selectedTeacherObj.nik
-                            ? 'border-blue-600 bg-blue-50 text-blue-700'
-                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        NIK
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="relative">
-                  <input
-                    type={showCreatePassword ? 'text' : 'password'}
-                    value={createPassword}
-                    onChange={(e) => setCreatePassword(e.target.value)}
-                    placeholder="Min. 8 karakter (huruf & angka) atau NIP/NIK"
-                    autoComplete="new-password"
-                    required
-                    className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCreatePassword((p) => !p)}
-                    aria-label={
-                      showCreatePassword
-                        ? 'Sembunyikan password'
-                        : 'Tampilkan password'
-                    }
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
-                  >
-                    {showCreatePassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Konfirmasi Password <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type={showCreateConfirm ? 'text' : 'password'}
-                    value={createConfirmPassword}
-                    onChange={(e) => setCreateConfirmPassword(e.target.value)}
-                    placeholder="Ulangi password"
-                    autoComplete="new-password"
-                    required
-                    className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCreateConfirm((p) => !p)}
-                    aria-label={
-                      showCreateConfirm
-                        ? 'Sembunyikan konfirmasi password'
-                        : 'Tampilkan konfirmasi password'
-                    }
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
-                  >
-                    {showCreateConfirm ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={createSubmitting}
-                  onClick={() => setCreateOpen(false)}
-                  className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={createSubmitting}
-                  className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  {createSubmitting ? 'Menyimpan...' : 'Simpan'}
-                </button>
-              </div>
-            </form>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              NIP <span className="text-[11px] font-normal text-slate-500">(opsional jika Honorer)</span>
+            </label>
+            <input
+              type="text"
+              value={createNip}
+              onChange={(e) => setCreateNip(e.target.value)}
+              placeholder="Masukkan NIP guru"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Username <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={createUsername}
+              onChange={(e) => setCreateUsername(e.target.value)}
+              placeholder="Minimal 4 karakter"
+              required
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
           </div>
         </div>
-      )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Email <span className="text-[11px] font-normal text-slate-500">(opsional)</span>
+            </label>
+            <input
+              type="email"
+              value={createEmail}
+              onChange={(e) => setCreateEmail(e.target.value)}
+              placeholder="guru@sekolah.sch.id"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Status Akun
+            </label>
+            <select
+              value={createStatus}
+              onChange={(e) =>
+                setCreateStatus(e.target.value as AccountStatus)
+              }
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            >
+              <option value="ACTIVE">Aktif</option>
+              <option value="INACTIVE">Nonaktif</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Kelas yang Dipegang{' '}
+            <span className="text-[11px] font-normal text-slate-500">
+              (maks. 1 kelas per guru)
+            </span>
+          </label>
+          {classOptions.length > 0 ? (
+            <select
+              value={createAssignedClass}
+              onChange={(e) => setCreateAssignedClass(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            >
+              <option value="">-- Belum memilih kelas --</option>
+              {classOptions.map((opt) => {
+                const heldBySelectedTeacher =
+                  Boolean(selectedTeacherObj?.assignedClass) &&
+                  normalizeClassKey(opt.name) ===
+                    normalizeClassKey(selectedTeacherObj?.assignedClass || '');
+                const occupiedOther =
+                  Boolean(opt.occupiedByName) && !heldBySelectedTeacher;
+                return (
+                  <option
+                    key={opt.name}
+                    value={opt.name}
+                    disabled={occupiedOther}
+                  >
+                    {opt.name}
+                    {occupiedOther
+                      ? ` (Dipegang: ${opt.occupiedByName})`
+                      : ''}
+                  </option>
+                );
+              })}
+            </select>
+          ) : (
+            <input
+              type="text"
+              value={createAssignedClass}
+              onChange={(e) => setCreateAssignedClass(e.target.value)}
+              placeholder="Contoh: 1A (opsional)"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+          )}
+        </div>
+
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+            <label className="block text-xs font-semibold text-slate-700">
+              Password <span className="text-rose-500">*</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatePassword(DEFAULT_TEACHER_PASSWORD);
+                  setCreateConfirmPassword(DEFAULT_TEACHER_PASSWORD);
+                  setShowCreatePassword(true);
+                  setShowCreateConfirm(true);
+                }}
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                  createPassword === DEFAULT_TEACHER_PASSWORD
+                    ? 'border-blue-600 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                Default
+              </button>
+              {selectedTeacherObj?.nip && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatePassword(selectedTeacherObj.nip);
+                    setCreateConfirmPassword(selectedTeacherObj.nip);
+                  }}
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                    createPassword === selectedTeacherObj.nip
+                      ? 'border-blue-600 bg-blue-50 text-blue-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  NIP
+                </button>
+              )}
+              {selectedTeacherObj?.nik && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreatePassword(selectedTeacherObj.nik);
+                    setCreateConfirmPassword(selectedTeacherObj.nik);
+                  }}
+                  className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                    createPassword === selectedTeacherObj.nik
+                      ? 'border-blue-600 bg-blue-50 text-blue-700'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  NIK
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="relative">
+            <input
+              type={showCreatePassword ? 'text' : 'password'}
+              value={createPassword}
+              onChange={(e) => setCreatePassword(e.target.value)}
+              placeholder="Min. 8 karakter (huruf & angka) atau NIP/NIK"
+              autoComplete="new-password"
+              required
+              className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+            <button
+              type="button"
+              onClick={() => setShowCreatePassword((p) => !p)}
+              aria-label={
+                showCreatePassword
+                  ? 'Sembunyikan password'
+                  : 'Tampilkan password'
+              }
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              {showCreatePassword ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Konfirmasi Password <span className="text-rose-500">*</span>
+          </label>
+          <div className="relative">
+            <input
+              type={showCreateConfirm ? 'text' : 'password'}
+              value={createConfirmPassword}
+              onChange={(e) => setCreateConfirmPassword(e.target.value)}
+              placeholder="Ulangi password"
+              autoComplete="new-password"
+              required
+              className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+            <button
+              type="button"
+              onClick={() => setShowCreateConfirm((p) => !p)}
+              aria-label={
+                showCreateConfirm
+                  ? 'Sembunyikan konfirmasi password'
+                  : 'Tampilkan konfirmasi password'
+              }
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              {showCreateConfirm ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+        </div>
+      </ModalShell>
 
       {/* Modal Edit Data Akun Guru */}
-      {editTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-edit-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        >
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden max-h-[92dvh] flex flex-col">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-              <h2
-                id="modal-edit-title"
-                className="text-base font-extrabold text-[#17325C]"
+      <ModalShell
+        isOpen={Boolean(editTarget)}
+        onClose={() => setEditTarget(null)}
+        disableClose={editSubmitting}
+        title="Edit Akun Guru"
+        titleId="modal-edit-title"
+        maxWidthClass="max-w-lg"
+        onSubmit={handleEditSubmit}
+        noValidate
+        bodyClassName="p-4 sm:p-5 space-y-3.5"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={editSubmitting}
+              onClick={() => setEditTarget(null)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={editSubmitting}
+              className="min-h-[40px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              {editSubmitting ? 'Menyimpan...' : 'Simpan'}
+            </button>
+          </div>
+        }
+      >
+        {editTarget && (
+          <>
+            {editError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
               >
-                Edit Akun Guru
-              </h2>
-              <button
-                type="button"
-                onClick={() => !editSubmitting && setEditTarget(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                aria-label="Tutup modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>{editError}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Nama Lengkap Guru <span className="text-rose-500">*</span>
+              </label>
+              <input
+                type="text"
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+                required
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              />
             </div>
 
-            <form
-              onSubmit={handleEditSubmit}
-              className="p-5 space-y-3.5 overflow-y-auto"
-              noValidate
-            >
-              {editError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                  <span>{editError}</span>
-                </div>
-              )}
-
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Nama Lengkap Guru <span className="text-rose-500">*</span>
+                  NIP
                 </label>
                 <input
                   type="text"
-                  value={editFullName}
-                  onChange={(e) => setEditFullName(e.target.value)}
+                  value={editNip}
+                  onChange={(e) => setEditNip(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Username <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
                   required
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    NIP
-                  </label>
-                  <input
-                    type="text"
-                    value={editNip}
-                    onChange={(e) => setEditNip(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Username <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={editUsername}
-                    onChange={(e) => setEditUsername(e.target.value)}
-                    required
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Email
+                </label>
+                <input
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                  placeholder="guru@sekolah.sch.id"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Status Akun
+                </label>
+                <select
+                  value={editStatus}
+                  onChange={(e) =>
+                    setEditStatus(e.target.value as AccountStatus)
+                  }
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                >
+                  <option value="ACTIVE">Aktif</option>
+                  <option value="INACTIVE">Nonaktif</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Kelas yang Dipegang{' '}
+                <span className="text-[11px] font-normal text-slate-500">
+                  (maks. 1 kelas per guru)
+                </span>
+              </label>
+              {classOptions.length > 0 ? (
+                <select
+                  value={editAssignedClass}
+                  onChange={(e) => setEditAssignedClass(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                >
+                  <option value="">-- Tidak memegang kelas --</option>
+                  {editTarget.assignedClass &&
+                    !classOptions.some(
+                      (opt) =>
+                        normalizeClassKey(opt.name) ===
+                        normalizeClassKey(editTarget.assignedClass || '')
+                    ) && (
+                      <option value={editTarget.assignedClass}>
+                        {editTarget.assignedClass}
+                      </option>
+                    )}
+                  {classOptions.map((opt) => {
+                    const heldByCurrentAccount =
+                      Boolean(editTarget.assignedClass) &&
+                      normalizeClassKey(opt.name) ===
+                        normalizeClassKey(editTarget.assignedClass || '');
+                    const occupiedOther =
+                      Boolean(opt.occupiedByName) && !heldByCurrentAccount;
+                    return (
+                      <option
+                        key={opt.name}
+                        value={opt.name}
+                        disabled={occupiedOther}
+                      >
+                        {opt.name}
+                        {occupiedOther
+                          ? ` (Dipegang: ${opt.occupiedByName})`
+                          : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={editAssignedClass}
+                  onChange={(e) => setEditAssignedClass(e.target.value)}
+                  placeholder="Contoh: 1A (opsional)"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              )}
+            </div>
+          </>
+        )}
+      </ModalShell>
+
+      {/* Modal Reset Password Guru (Password Baru/Sementara + Tautan Reset 1x Pakai) */}
+      <ModalShell
+        isOpen={Boolean(resetTarget)}
+        onClose={() => setResetTarget(null)}
+        disableClose={resetSubmitting}
+        title="Reset Password Guru"
+        subtitle={
+          resetTarget
+            ? `${resetTarget.fullName} (${resetTarget.username})`
+            : undefined
+        }
+        titleId="modal-reset-title"
+        maxWidthClass="max-w-lg"
+        bodyClassName="p-4 sm:p-5 space-y-4"
+        footer={
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={resetSubmitting}
+              onClick={() => setResetTarget(null)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            >
+              Tutup
+            </button>
+          </div>
+        }
+      >
+        {resetTarget && (
+          <>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
+              <div>
+                <span className="text-slate-500 block">Akun Guru:</span>
+                <span className="font-bold text-slate-900">
+                  {resetTarget.fullName} ({resetTarget.username})
+                </span>
+              </div>
+              {resetTarget.email && (
+                <span className="text-[11px] text-slate-500 truncate max-w-[180px]">
+                  {resetTarget.email}
+                </span>
+              )}
+            </div>
+
+            {resetError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>{resetError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleResetSubmit} className="space-y-3.5" noValidate>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">
+                  Opsi 1: Tetapkan Password Baru / Sementara
+                </span>
+                <button
+                  type="button"
+                  onClick={handleGenerateTempPassword}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-blue-700 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Buat Password
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Email
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Password Baru <span className="text-rose-500">*</span>
                   </label>
-                  <input
-                    type="email"
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    placeholder="guru@sekolah.sch.id"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
+                  {resetPasswordVal && (
+                    <button
+                      type="button"
+                      onClick={handleCopyTempPassword}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
+                    >
+                      {copiedTempPass ? (
+                        <>
+                          <Check className="w-3 h-3" /> Tersalin
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" /> Salin
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Status Akun
-                  </label>
-                  <select
-                    value={editStatus}
-                    onChange={(e) =>
-                      setEditStatus(e.target.value as AccountStatus)
+                <div className="relative">
+                  <input
+                    type={showResetPassword ? 'text' : 'password'}
+                    value={resetPasswordVal}
+                    onChange={(e) => setResetPasswordVal(e.target.value)}
+                    placeholder="Min. 8 karakter (huruf & angka)"
+                    autoComplete="new-password"
+                    required
+                    className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetPassword((p) => !p)}
+                    aria-label={
+                      showResetPassword
+                        ? 'Sembunyikan password baru'
+                        : 'Tampilkan password baru'
                     }
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
                   >
-                    <option value="ACTIVE">Aktif</option>
-                    <option value="INACTIVE">Nonaktif</option>
-                  </select>
+                    {showResetPassword ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Kelas yang Dipegang{' '}
-                  <span className="text-[11px] font-normal text-slate-500">
-                    (maks. 1 kelas per guru)
-                  </span>
+                  Konfirmasi Password Baru <span className="text-rose-500">*</span>
                 </label>
-                {classOptions.length > 0 ? (
-                  <select
-                    value={editAssignedClass}
-                    onChange={(e) => setEditAssignedClass(e.target.value)}
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  >
-                    <option value="">-- Tidak memegang kelas --</option>
-                    {editTarget.assignedClass &&
-                      !classOptions.some(
-                        (opt) =>
-                          normalizeClassKey(opt.name) ===
-                          normalizeClassKey(editTarget.assignedClass || '')
-                      ) && (
-                        <option value={editTarget.assignedClass}>
-                          {editTarget.assignedClass}
-                        </option>
-                      )}
-                    {classOptions.map((opt) => {
-                      const heldByCurrentAccount =
-                        Boolean(editTarget.assignedClass) &&
-                        normalizeClassKey(opt.name) ===
-                          normalizeClassKey(editTarget.assignedClass || '');
-                      const occupiedOther =
-                        Boolean(opt.occupiedByName) && !heldByCurrentAccount;
-                      return (
-                        <option
-                          key={opt.name}
-                          value={opt.name}
-                          disabled={occupiedOther}
-                        >
-                          {opt.name}
-                          {occupiedOther
-                            ? ` (Dipegang: ${opt.occupiedByName})`
-                            : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                ) : (
+                <div className="relative">
                   <input
-                    type="text"
-                    value={editAssignedClass}
-                    onChange={(e) => setEditAssignedClass(e.target.value)}
-                    placeholder="Contoh: 1A (opsional)"
-                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    type={showResetConfirm ? 'text' : 'password'}
+                    value={resetConfirmVal}
+                    onChange={(e) => setResetConfirmVal(e.target.value)}
+                    placeholder="Ulangi password baru"
+                    autoComplete="new-password"
+                    required
+                    className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                   />
-                )}
+                  <button
+                    type="button"
+                    onClick={() => setShowResetConfirm((p) => !p)}
+                    aria-label={
+                      showResetConfirm
+                        ? 'Sembunyikan konfirmasi password baru'
+                        : 'Tampilkan konfirmasi password baru'
+                    }
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    {showResetConfirm ? (
+                      <EyeOff className="w-4 h-4" />
+                    ) : (
+                      <Eye className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={editSubmitting}
-                  onClick={() => setEditTarget(null)}
-                  className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-                >
-                  Batal
-                </button>
+              <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mustChangePassword}
+                  onChange={(e) => setMustChangePassword(e.target.checked)}
+                  className="rounded border-slate-300 text-[#1D63D8] focus:ring-blue-600"
+                />
+                <span className="font-semibold">
+                  Wajib ganti password saat login pertama
+                </span>
+              </label>
+
+              <div className="flex items-center justify-end gap-2">
                 <button
                   type="submit"
-                  disabled={editSubmitting}
+                  disabled={resetSubmitting}
                   className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
                 >
-                  {editSubmitting ? 'Menyimpan...' : 'Simpan'}
+                  {resetSubmitting ? 'Menyimpan...' : 'Simpan Password Baru'}
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
 
-      {/* Modal Reset Password Guru (Password Baru/Sementara + Tautan Reset 1x Pakai) */}
-      {resetTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-reset-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        >
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden max-h-[92dvh] flex flex-col">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-              <h2
-                id="modal-reset-title"
-                className="text-base font-extrabold text-[#17325C]"
-              >
-                Reset Password Guru
-              </h2>
-              <button
-                type="button"
-                onClick={() => !resetSubmitting && setResetTarget(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                aria-label="Tutup modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 overflow-y-auto">
-              <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-slate-500 block">Akun Guru:</span>
-                  <span className="font-bold text-slate-900">
-                    {resetTarget.fullName} ({resetTarget.username})
-                  </span>
-                </div>
-                {resetTarget.email && (
-                  <span className="text-[11px] text-slate-500 truncate max-w-[180px]">
-                    {resetTarget.email}
-                  </span>
-                )}
-              </div>
-
-              {resetError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                  <span>{resetError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleResetSubmit} className="space-y-3.5" noValidate>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-800">
-                    Opsi 1: Tetapkan Password Baru / Sementara
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleGenerateTempPassword}
-                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-blue-700 cursor-pointer"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Buat Password
-                  </button>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-semibold text-slate-700">
-                      Password Baru <span className="text-rose-500">*</span>
-                    </label>
-                    {resetPasswordVal && (
-                      <button
-                        type="button"
-                        onClick={handleCopyTempPassword}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:underline cursor-pointer"
-                      >
-                        {copiedTempPass ? (
-                          <>
-                            <Check className="w-3 h-3" /> Tersalin
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" /> Salin
-                          </>
-                        )}
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <input
-                      type={showResetPassword ? 'text' : 'password'}
-                      value={resetPasswordVal}
-                      onChange={(e) => setResetPasswordVal(e.target.value)}
-                      placeholder="Min. 8 karakter (huruf & angka)"
-                      autoComplete="new-password"
-                      required
-                      className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowResetPassword((p) => !p)}
-                      aria-label={
-                        showResetPassword
-                          ? 'Sembunyikan password baru'
-                          : 'Tampilkan password baru'
-                      }
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
-                    >
-                      {showResetPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Konfirmasi Password Baru <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showResetConfirm ? 'text' : 'password'}
-                      value={resetConfirmVal}
-                      onChange={(e) => setResetConfirmVal(e.target.value)}
-                      placeholder="Ulangi password baru"
-                      autoComplete="new-password"
-                      required
-                      className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowResetConfirm((p) => !p)}
-                      aria-label={
-                        showResetConfirm
-                          ? 'Sembunyikan konfirmasi password baru'
-                          : 'Tampilkan konfirmasi password baru'
-                      }
-                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
-                    >
-                      {showResetConfirm ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <label className="flex items-center gap-2.5 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2.5 text-xs text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={mustChangePassword}
-                    onChange={(e) => setMustChangePassword(e.target.checked)}
-                    className="rounded border-slate-300 text-[#1D63D8] focus:ring-blue-600"
-                  />
-                  <span className="font-semibold">
-                    Wajib ganti password saat login pertama
-                  </span>
-                </label>
-
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="submit"
-                    disabled={resetSubmitting}
-                    className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
-                  >
-                    {resetSubmitting ? 'Menyimpan...' : 'Simpan'}
-                  </button>
-                </div>
-              </form>
-
-              <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-slate-800">
-                    Tautan Reset (30 Menit)
-                  </span>
-                  <button
-                    type="button"
-                    disabled={resetLinkLoading}
-                    onClick={handleCreateResetLink}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
-                  >
-                    <Link2 className="w-3.5 h-3.5 text-blue-600" />
-                    {resetLinkLoading ? 'Membuat...' : 'Buat Tautan'}
-                  </button>
-                </div>
-
-                {generatedResetLink && (
-                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-2 text-xs">
-                    <p className="font-semibold text-emerald-800">
-                      {generatedResetLink.emailSent
-                        ? 'Tautan reset telah dikirim ke email guru dan dapat juga disalin di bawah:'
-                        : 'Tautan reset satu kali pakai siap diberikan kepada guru:'}
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        readOnly
-                        value={generatedResetLink.url}
-                        className="flex-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 font-mono"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleCopyResetLink}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer shrink-0"
-                      >
-                        {copiedLink ? (
-                          <>
-                            <Check className="w-3.5 h-3.5" /> Tersalin
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" /> Salin
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end pt-2 border-t border-slate-100">
+            <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">
+                  Opsi 2: Tautan Reset (30 Menit)
+                </span>
                 <button
                   type="button"
-                  disabled={resetSubmitting}
-                  onClick={() => setResetTarget(null)}
-                  className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+                  disabled={resetLinkLoading}
+                  onClick={handleCreateResetLink}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
                 >
-                  Tutup
+                  <Link2 className="w-3.5 h-3.5 text-blue-600" />
+                  {resetLinkLoading ? 'Membuat...' : 'Buat Tautan'}
                 </button>
               </div>
+
+              {generatedResetLink && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 space-y-2 text-xs">
+                  <p className="font-semibold text-emerald-800">
+                    {generatedResetLink.emailSent
+                      ? 'Tautan reset telah dikirim ke email guru dan dapat juga disalin di bawah:'
+                      : 'Tautan reset satu kali pakai siap diberikan kepada guru:'}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={generatedResetLink.url}
+                      className="flex-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] text-slate-800 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyResetLink}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer shrink-0"
+                    >
+                      {copiedLink ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> Tersalin
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" /> Salin
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </ModalShell>
 
       {/* Modal Konfirmasi Nonaktifkan Akun Guru */}
-      {deactivateTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-deactivate-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
-                <Power className="w-5 h-5" />
-              </div>
-              <div>
-                <h2
-                  id="modal-deactivate-title"
-                  className="text-base font-extrabold text-slate-900"
-                >
-                  Nonaktifkan Akun Guru
-                </h2>
-                <p className="mt-1 text-sm text-slate-700">
-                  Apakah Anda yakin ingin menonaktifkan akun guru ini?
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Akun <strong>{deactivateTarget.fullName}</strong> tidak akan dapat
-                  digunakan untuk login hingga diaktifkan kembali, sementara riwayat
-                  data tetap tersimpan.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+      <ModalShell
+        isOpen={Boolean(deactivateTarget)}
+        onClose={() => setDeactivateTarget(null)}
+        disableClose={Boolean(
+          deactivateTarget && statusSubmittingId === deactivateTarget.id
+        )}
+        title="Nonaktifkan Akun Guru"
+        titleId="modal-deactivate-title"
+        maxWidthClass="max-w-md"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center">
+            <Power className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          deactivateTarget && (
+            <div className="flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 disabled={statusSubmittingId === deactivateTarget.id}
                 onClick={() => setDeactivateTarget(null)}
-                className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
@@ -1864,55 +1801,53 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
                 type="button"
                 disabled={statusSubmittingId === deactivateTarget.id}
                 onClick={handleConfirmDeactivate}
-                className="rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+                className="min-h-[40px] rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
               >
                 {statusSubmittingId === deactivateTarget.id
                   ? 'Memproses...'
                   : 'Ya, Nonaktifkan'}
               </button>
             </div>
+          )
+        }
+      >
+        {deactivateTarget && (
+          <div className="space-y-1.5">
+            <p className="text-sm text-slate-700">
+              Apakah Anda yakin ingin menonaktifkan akun guru ini?
+            </p>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Akun <strong>{deactivateTarget.fullName}</strong> tidak akan dapat
+              digunakan untuk login hingga diaktifkan kembali, sementara riwayat
+              data tetap tersimpan.
+            </p>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
 
       {/* Modal Konfirmasi Hapus Akun Guru Permanen */}
-      {deleteTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-delete-teacher-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h2
-                  id="modal-delete-teacher-title"
-                  className="text-base font-extrabold text-slate-900"
-                >
-                  Hapus Akun Guru Permanen
-                </h2>
-                <p className="mt-1 text-sm text-slate-700">
-                  Yakin ingin menghapus permanen akun{' '}
-                  <strong>{deleteTarget.fullName}</strong> ({deleteTarget.username})?
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Akun akan dihapus permanen dari server, seluruh sesi login aktif guru
-                  ini akan dihentikan, dan guru tidak dapat login lagi. Data siswa serta
-                  pengaturan sekolah tidak akan terhapus.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+      <ModalShell
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        disableClose={Boolean(
+          deleteTarget && deleteSubmittingId === deleteTarget.id
+        )}
+        title="Hapus Akun Guru Permanen"
+        titleId="modal-delete-teacher-title"
+        maxWidthClass="max-w-md"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+            <Trash2 className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          deleteTarget && (
+            <div className="flex items-center justify-end gap-2.5">
               <button
                 type="button"
                 disabled={deleteSubmittingId === deleteTarget.id}
                 onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
               >
                 Batal
               </button>
@@ -1920,117 +1855,115 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
                 type="button"
                 disabled={deleteSubmittingId === deleteTarget.id}
                 onClick={handleConfirmDelete}
-                className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+                className="min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
               >
                 {deleteSubmittingId === deleteTarget.id
                   ? 'Menghapus...'
                   : 'Ya, Hapus Permanen'}
               </button>
             </div>
+          )
+        }
+      >
+        {deleteTarget && (
+          <div className="space-y-1.5">
+            <p className="text-sm text-slate-700">
+              Yakin ingin menghapus permanen akun{' '}
+              <strong>{deleteTarget.fullName}</strong> ({deleteTarget.username})?
+            </p>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Akun akan dihapus permanen dari server, seluruh sesi login aktif guru
+              ini akan dihentikan, dan guru tidak dapat login lagi. Data siswa serta
+              pengaturan sekolah tidak akan terhapus.
+            </p>
           </div>
-        </div>
-      )}
+        )}
+      </ModalShell>
+
       {/* Modal Generate Semua Akun Guru & Tendik */}
-      {generateOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-generate-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
-              <h2
-                id="modal-generate-title"
-                className="text-base font-extrabold text-[#17325C]"
-              >
-                Generate Akun Guru & Tendik
-              </h2>
-              <button
-                type="button"
-                onClick={() => !generateSubmitting && setGenerateOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                aria-label="Tutup modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <ModalShell
+        isOpen={generateOpen}
+        onClose={() => setGenerateOpen(false)}
+        disableClose={generateSubmitting}
+        title="Generate Akun Guru & Tendik"
+        titleId="modal-generate-title"
+        maxWidthClass="max-w-md"
+        onSubmit={handleGenerateSubmit}
+        noValidate
+        bodyClassName="p-4 sm:p-5 space-y-4"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={generateSubmitting}
+              onClick={() => setGenerateOpen(false)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer whitespace-nowrap disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              disabled={generateSubmitting}
+              className="min-h-[40px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              {generateSubmitting ? 'Memproses...' : 'Generate'}
+            </button>
+          </div>
+        }
+      >
+        {generateError && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+            <span>{generateError}</span>
+          </div>
+        )}
 
-            <form onSubmit={handleGenerateSubmit} className="p-5 space-y-4" noValidate>
-              {generateError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-700 font-medium"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
-                  <span>{generateError}</span>
-                </div>
-              )}
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Target</span>
-                  <span className="font-bold text-slate-900">Semua Guru & Tendik</span>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Username</span>
-                  <span className="font-bold text-[#1D63D8]">NIK / NIP</span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Password Default <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <input
-                    type={showGeneratePassword ? 'text' : 'password'}
-                    value={generatePassword}
-                    onChange={(e) => setGeneratePassword(e.target.value)}
-                    placeholder="Min. 8 karakter (huruf & angka)"
-                    required
-                    className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm font-mono focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowGeneratePassword((p) => !p)}
-                    aria-label={
-                      showGeneratePassword
-                        ? 'Sembunyikan password default'
-                        : 'Tampilkan password default'
-                    }
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
-                  >
-                    {showGeneratePassword ? (
-                      <EyeOff className="w-4 h-4" />
-                    ) : (
-                      <Eye className="w-4 h-4" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  disabled={generateSubmitting}
-                  onClick={() => setGenerateOpen(false)}
-                  className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={generateSubmitting}
-                  className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  {generateSubmitting ? 'Memproses...' : 'Generate'}
-                </button>
-              </div>
-            </form>
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-500">Target</span>
+            <span className="font-bold text-slate-900">Semua Guru & Tendik</span>
+          </div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-slate-500">Username</span>
+            <span className="font-bold text-[#1D63D8]">NIK / NIP</span>
           </div>
         </div>
-      )}
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Password Default <span className="text-rose-500">*</span>
+          </label>
+          <div className="relative">
+            <input
+              type={showGeneratePassword ? 'text' : 'password'}
+              value={generatePassword}
+              onChange={(e) => setGeneratePassword(e.target.value)}
+              placeholder="Min. 8 karakter (huruf & angka)"
+              required
+              className="w-full rounded-xl border border-slate-300 pl-3.5 pr-11 py-2 text-sm font-mono focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+            <button
+              type="button"
+              onClick={() => setShowGeneratePassword((p) => !p)}
+              aria-label={
+                showGeneratePassword
+                  ? 'Sembunyikan password default'
+                  : 'Tampilkan password default'
+              }
+              className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              {showGeneratePassword ? (
+                <EyeOff className="w-4 h-4" />
+              ) : (
+                <Eye className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+        </div>
+      </ModalShell>
     </div>
   );
 };

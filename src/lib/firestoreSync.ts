@@ -34,6 +34,12 @@ import type {
   AdminNotificationStoreSnapshot,
   AdminNotificationType,
 } from '../types/notification';
+import type {
+  KgbFileSyncPayload,
+  KgbRecord,
+  KgbReminderConfig,
+  KgbStoreSnapshot,
+} from '../types/kgb';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { resolveApiUrl } from './authApi';
 
@@ -47,8 +53,12 @@ const LETTERS_COL_PATH = `schools/${SCHOOL_ID}/letters`;
 const ATTENDANCE_COL_PATH = `schools/${SCHOOL_ID}/attendance`;
 const AGENDAS_COL_PATH = `schools/${SCHOOL_ID}/agendas`;
 const NOTIFICATIONS_COL_PATH = `schools/${SCHOOL_ID}/notifications`;
+const KGB_COL_PATH = `schools/${SCHOOL_ID}/kgb`;
+const KGB_FILES_COL_PATH = `schools/${SCHOOL_ID}/kgbFiles`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
+const KGB_CONFIG_DOC_ID = 'kgb_config';
+const KGB_FILE_CHUNK_LENGTH = 700_000;
 
 export interface CloudAssetPayload {
   slot: SchoolFileSlot;
@@ -69,6 +79,8 @@ export interface ServerSyncSnapshot {
   attendance?: AttendanceStorePayload;
   agendas?: AgendaStoreSnapshot;
   notifications?: AdminNotificationStoreSnapshot;
+  kgb?: KgbStoreSnapshot;
+  kgbFiles?: KgbFileSyncPayload[];
 }
 
 export interface CloudSyncSummary {
@@ -81,6 +93,7 @@ export interface CloudSyncSummary {
     attendance: number;
     agendas: number;
     notifications: number;
+    kgb: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -92,6 +105,7 @@ export interface CloudSyncSummary {
     attendance: number;
     agendas: number;
     notifications: number;
+    kgb: number;
     assets: number;
   };
 }
@@ -318,6 +332,11 @@ function buildTeacherPayload(
       lintang: cut(t.lintang, 40),
       bujur: cut(t.bujur, 40),
       nuks: cut(t.nuks, 60),
+      jabatan: cut(t.jabatan, 120),
+      unitKerja: cut(t.unitKerja, 180),
+      tmtBekerja: cut(t.tmtBekerja, 40),
+      pendidikanTerakhir: cut(t.pendidikanTerakhir, 120),
+      catatan: cut(t.catatan, 600),
     },
     clientCreatedAt: cut(t.createdAt, 64),
     clientUpdatedAt: cut(t.updatedAt, 64),
@@ -764,6 +783,11 @@ function fromCloudTeacherDoc(data: DocumentData): TeacherRecord {
     lintang: String(details.lintang ?? ''),
     bujur: String(details.bujur ?? ''),
     nuks: String(details.nuks ?? ''),
+    jabatan: String(details.jabatan ?? ''),
+    unitKerja: String(details.unitKerja ?? ''),
+    tmtBekerja: String(details.tmtBekerja ?? ''),
+    pendidikanTerakhir: String(details.pendidikanTerakhir ?? ''),
+    catatan: String(details.catatan ?? ''),
     createdAt: String(data.clientCreatedAt ?? ''),
     updatedAt: String(data.clientUpdatedAt ?? ''),
   };
@@ -1035,6 +1059,257 @@ function fromCloudNotificationDoc(data: DocumentData): AdminNotificationRecord {
   };
 }
 
+function clampKgbNum(val: unknown, min: number, max: number, fallback = 0): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+function buildKgbConfigPayload(
+  config: KgbReminderConfig,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const cycleMonths = Math.round(clampKgbNum(config.cycleMonths, 6, 120, 24));
+  const reminderDaysBefore = Math.round(
+    clampKgbNum(config.reminderDaysBefore, 1, 365, 60)
+  );
+  return {
+    ownerUid,
+    id: KGB_CONFIG_DOC_ID,
+    kind: 'KGB_CONFIG',
+    teacherId: '',
+    nomorSk: 'CONFIG',
+    tanggalSk: '',
+    tmtKgb: '',
+    masaKerjaTahun: 0,
+    masaKerjaBulan: 0,
+    golonganSebelum: '',
+    golonganSesudah: '',
+    gajiPokokSebelum: 0,
+    gajiPokokSesudah: 0,
+    totalGajiSebelum: -1,
+    totalGajiSesudah: -1,
+    persentaseKenaikan: 0,
+    pejabatPenetap: '',
+    fileId: '',
+    fileName: '',
+    fileOriginalName: '',
+    fileMimeType: '',
+    fileSize: 0,
+    fileUploadedAt: '',
+    catatan: '',
+    cycleMonths,
+    reminderDaysBefore,
+    clientCreatedAt: 'kgb_config',
+    clientUpdatedAt: cut(
+      config.updatedAt || `${cycleMonths}:${reminderDaysBefore}`,
+      64
+    ),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function buildKgbRecordPayload(
+  item: KgbRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const totalGajiSebelum =
+    item.totalGajiSebelum === null || item.totalGajiSebelum === undefined
+      ? -1
+      : clampKgbNum(item.totalGajiSebelum, 0, 1_000_000_000, -1);
+  const totalGajiSesudah =
+    item.totalGajiSesudah === null || item.totalGajiSesudah === undefined
+      ? -1
+      : clampKgbNum(item.totalGajiSesudah, 0, 1_000_000_000, -1);
+  return {
+    ownerUid,
+    id: cut(item.id, 128),
+    kind: 'KGB_RECORD',
+    teacherId: cut(item.teacherId, 128),
+    nomorSk: cut(item.nomorSk, 120) || '-',
+    tanggalSk: cut(item.tanggalSk, 20),
+    tmtKgb: cut(item.tmtKgb, 20),
+    masaKerjaTahun: Math.round(clampKgbNum(item.masaKerjaTahun, 0, 60, 0)),
+    masaKerjaBulan: Math.round(clampKgbNum(item.masaKerjaBulan, 0, 11, 0)),
+    golonganSebelum: cut(item.golonganSebelum, 60),
+    golonganSesudah: cut(item.golonganSesudah, 60),
+    gajiPokokSebelum: Math.round(clampKgbNum(item.gajiPokokSebelum, 0, 1_000_000_000, 0)),
+    gajiPokokSesudah: Math.round(clampKgbNum(item.gajiPokokSesudah, 0, 1_000_000_000, 0)),
+    totalGajiSebelum,
+    totalGajiSesudah,
+    persentaseKenaikan: clampKgbNum(item.persentaseKenaikan, -100, 10000, 0),
+    pejabatPenetap: cut(item.pejabatPenetap, 150),
+    fileId: cut(item.fileSk?.fileId, 128),
+    fileName: cut(item.fileSk?.filename, 200),
+    fileOriginalName: cut(item.fileSk?.originalName, 200),
+    fileMimeType: cut(item.fileSk?.mimeType, 80),
+    fileSize: Math.round(clampKgbNum(item.fileSk?.size, 0, 10_485_760, 0)),
+    fileUploadedAt: cut(item.fileSk?.uploadedAt, 64),
+    catatan: cut(item.catatan, 600),
+    cycleMonths: 24,
+    reminderDaysBefore: 60,
+    clientCreatedAt: cut(item.createdAt, 64),
+    clientUpdatedAt: cut(item.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function buildKgbFileChunkPayloads(
+  file: KgbFileSyncPayload,
+  ownerUid: string,
+  existingMap: Map<string, DocumentData>
+): Array<{
+  chunkDocId: string;
+  data: Record<string, unknown>;
+}> {
+  const dataUrl = String(file.dataUrl || '');
+  if (!dataUrl || !file.fileId || !file.kgbId) return [];
+
+  const slices: string[] = [];
+  for (let i = 0; i < dataUrl.length; i += KGB_FILE_CHUNK_LENGTH) {
+    slices.push(dataUrl.slice(i, i + KGB_FILE_CHUNK_LENGTH));
+  }
+  if (slices.length === 0 || slices.length > 32) return [];
+
+  const allowedMime = [
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+  ].includes(file.mimeType)
+    ? file.mimeType
+    : 'application/pdf';
+
+  return slices.map((chunkStr, idx) => {
+    const chunkDocId = `${cut(file.fileId, 110)}_p${idx}`;
+    const prev = existingMap.get(chunkDocId);
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    return {
+      chunkDocId,
+      data: {
+        ownerUid: effectiveOwner,
+        id: chunkDocId,
+        fileId: cut(file.fileId, 128),
+        kgbId: cut(file.kgbId, 128),
+        chunkIndex: idx,
+        totalChunks: slices.length,
+        filename: cut(file.filename, 200) || 'sk-kgb',
+        originalName: cut(file.originalName, 200),
+        mimeType: allowedMime,
+        size: Math.round(clampKgbNum(file.size, 0, 10_485_760, 0)),
+        dataUrlChunk: chunkStr,
+        clientUpdatedAt: cut(file.updatedAt, 64),
+        createdAt: prev?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    };
+  });
+}
+
+function fromCloudKgbConfig(data: DocumentData): KgbReminderConfig {
+  return {
+    cycleMonths: Math.round(clampKgbNum(data.cycleMonths, 6, 120, 24)),
+    reminderDaysBefore: Math.round(clampKgbNum(data.reminderDaysBefore, 1, 365, 60)),
+    updatedAt:
+      typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt.trim()
+        ? data.clientUpdatedAt.trim()
+        : null,
+  };
+}
+
+function fromCloudKgbRecord(data: DocumentData): KgbRecord {
+  const fileId = String(data.fileId ?? '').trim();
+  const fileName = String(data.fileName ?? '').trim();
+  const rawTotalSebelum = Number(data.totalGajiSebelum ?? -1);
+  const rawTotalSesudah = Number(data.totalGajiSesudah ?? -1);
+  return {
+    id: String(data.id ?? ''),
+    teacherId: String(data.teacherId ?? ''),
+    nomorSk: String(data.nomorSk ?? ''),
+    tanggalSk: String(data.tanggalSk ?? ''),
+    tmtKgb: String(data.tmtKgb ?? ''),
+    masaKerjaTahun: Math.round(clampKgbNum(data.masaKerjaTahun, 0, 60, 0)),
+    masaKerjaBulan: Math.round(clampKgbNum(data.masaKerjaBulan, 0, 11, 0)),
+    golonganSebelum: String(data.golonganSebelum ?? ''),
+    golonganSesudah: String(data.golonganSesudah ?? ''),
+    gajiPokokSebelum: Math.round(clampKgbNum(data.gajiPokokSebelum, 0, 1_000_000_000, 0)),
+    gajiPokokSesudah: Math.round(clampKgbNum(data.gajiPokokSesudah, 0, 1_000_000_000, 0)),
+    totalGajiSebelum:
+      Number.isFinite(rawTotalSebelum) && rawTotalSebelum >= 0
+        ? Math.round(rawTotalSebelum)
+        : null,
+    totalGajiSesudah:
+      Number.isFinite(rawTotalSesudah) && rawTotalSesudah >= 0
+        ? Math.round(rawTotalSesudah)
+        : null,
+    persentaseKenaikan: clampKgbNum(data.persentaseKenaikan, -100, 10000, 0),
+    pejabatPenetap: String(data.pejabatPenetap ?? ''),
+    fileSk:
+      fileId && fileName
+        ? {
+            fileId,
+            filename: fileName,
+            originalName: String(data.fileOriginalName ?? fileName),
+            mimeType: String(data.fileMimeType ?? 'application/pdf'),
+            size: Math.round(clampKgbNum(data.fileSize, 0, 10_485_760, 0)),
+            uploadedAt: String(data.fileUploadedAt ?? ''),
+          }
+        : null,
+    catatan: String(data.catatan ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function reassembleKgbFileChunks(
+  chunksMap: Map<string, DocumentData>
+): KgbFileSyncPayload[] {
+  const byFile = new Map<string, DocumentData[]>();
+  chunksMap.forEach((val) => {
+    const fileId = String(val.fileId ?? '').trim();
+    if (!fileId) return;
+    const list = byFile.get(fileId) || [];
+    list.push(val);
+    byFile.set(fileId, list);
+  });
+
+  const result: KgbFileSyncPayload[] = [];
+  for (const [fileId, chunks] of byFile.entries()) {
+    const sorted = chunks
+      .slice()
+      .sort((a, b) => Number(a.chunkIndex ?? 0) - Number(b.chunkIndex ?? 0));
+    const totalChunks = Number(sorted[0]?.totalChunks ?? 0);
+    if (!totalChunks || sorted.length !== totalChunks) continue;
+    let validSequence = true;
+    for (let i = 0; i < sorted.length; i++) {
+      if (Number(sorted[i]?.chunkIndex ?? -1) !== i) {
+        validSequence = false;
+        break;
+      }
+    }
+    if (!validSequence) continue;
+
+    const dataUrl = sorted.map((c) => String(c.dataUrlChunk ?? '')).join('');
+    if (!dataUrl.startsWith('data:')) continue;
+    result.push({
+      fileId,
+      kgbId: String(sorted[0]?.kgbId ?? ''),
+      filename: String(sorted[0]?.filename ?? 'sk-kgb'),
+      originalName: String(sorted[0]?.originalName ?? sorted[0]?.filename ?? 'sk-kgb'),
+      mimeType: String(sorted[0]?.mimeType ?? 'application/pdf'),
+      size: Number(sorted[0]?.size ?? 0),
+      dataUrl,
+      updatedAt: String(sorted[0]?.clientUpdatedAt ?? ''),
+    });
+  }
+  return result;
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -1105,6 +1380,7 @@ export async function syncSnapshotToCloud(
   attendance: number;
   agendas: number;
   notifications: number;
+  kgb: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -1117,6 +1393,7 @@ export async function syncSnapshotToCloud(
       attendance: 0,
       agendas: 0,
       notifications: 0,
+      kgb: 0,
       assets: 0,
     };
   }
@@ -1132,6 +1409,8 @@ export async function syncSnapshotToCloud(
     existingAttendance,
     existingAgendas,
     existingNotifications,
+    existingKgb,
+    existingKgbFiles,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -1141,6 +1420,8 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(ATTENDANCE_COL_PATH, ['schools', SCHOOL_ID, 'attendance']),
     fetchExistingMap(AGENDAS_COL_PATH, ['schools', SCHOOL_ID, 'agendas']),
     fetchExistingMap(NOTIFICATIONS_COL_PATH, ['schools', SCHOOL_ID, 'notifications']),
+    fetchExistingMap(KGB_COL_PATH, ['schools', SCHOOL_ID, 'kgb']),
+    fetchExistingMap(KGB_FILES_COL_PATH, ['schools', SCHOOL_ID, 'kgbFiles']),
   ]);
 
   const ops: Array<{
@@ -1155,7 +1436,9 @@ export async function syncSnapshotToCloud(
       | 'letter'
       | 'attendance'
       | 'agenda'
-      | 'notification';
+      | 'notification'
+      | 'kgb'
+      | 'kgbFile';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -1340,14 +1623,92 @@ export async function syncSnapshotToCloud(
     });
   }
 
-  const deleteNotificationRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
+  // KGB config + records + chunked SK documents
+  if (snapshot.kgb?.config) {
+    const prevCfg = existingKgb.get(KGB_CONFIG_DOC_ID);
+    const cfgVersion = cut(
+      snapshot.kgb.config.updatedAt ||
+        `${snapshot.kgb.config.cycleMonths}:${snapshot.kgb.config.reminderDaysBefore}`,
+      64
+    );
+    if (!prevCfg || prevCfg.clientUpdatedAt !== cfgVersion) {
+      const effectiveOwner = prevCfg?.ownerUid ? String(prevCfg.ownerUid) : ownerUid;
+      ops.push({
+        path: `${KGB_COL_PATH}/${KGB_CONFIG_DOC_ID}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'kgb', KGB_CONFIG_DOC_ID),
+        data: buildKgbConfigPayload(
+          snapshot.kgb.config,
+          effectiveOwner,
+          prevCfg?.createdAt
+        ),
+        kind: 'kgb',
+      });
+    }
+  }
+
+  const deletedKgbSet = new Set(snapshot.kgb?.deletedIds || []);
+  for (const rec of snapshot.kgb?.items || []) {
+    if (!rec?.id || deletedKgbSet.has(rec.id)) continue;
+    const prev = existingKgb.get(rec.id);
+    if (prev && prev.clientUpdatedAt === rec.updatedAt) {
+      continue;
+    }
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    ops.push({
+      path: `${KGB_COL_PATH}/${rec.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'kgb', rec.id),
+      data: buildKgbRecordPayload(rec, effectiveOwner, prev?.createdAt),
+      kind: 'kgb',
+    });
+  }
+
+  const deletedKgbFileSet = new Set(snapshot.kgb?.deletedFileIds || []);
+  for (const filePayload of snapshot.kgbFiles || []) {
+    if (!filePayload?.fileId || deletedKgbFileSet.has(filePayload.fileId)) continue;
+    const firstChunkId = `${cut(filePayload.fileId, 110)}_p0`;
+    const prevFirst = existingKgbFiles.get(firstChunkId);
+    if (prevFirst && prevFirst.clientUpdatedAt === filePayload.updatedAt) {
+      continue;
+    }
+    const chunks = buildKgbFileChunkPayloads(filePayload, ownerUid, existingKgbFiles);
+    for (const chunk of chunks) {
+      ops.push({
+        path: `${KGB_FILES_COL_PATH}/${chunk.chunkDocId}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'kgbFiles', chunk.chunkDocId),
+        data: chunk.data,
+        kind: 'kgbFile',
+      });
+    }
+  }
+
+  const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
-      deleteNotificationRefs.push({
+      deleteCloudRefs.push({
         path: `${NOTIFICATIONS_COL_PATH}/${deletedId}`,
         ref: doc(db, 'schools', SCHOOL_ID, 'notifications', deletedId),
       });
     }
+  }
+  for (const deletedKgbId of deletedKgbSet) {
+    if (existingKgb.has(deletedKgbId)) {
+      deleteCloudRefs.push({
+        path: `${KGB_COL_PATH}/${deletedKgbId}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'kgb', deletedKgbId),
+      });
+    }
+  }
+  if (deletedKgbFileSet.size > 0 || deletedKgbSet.size > 0) {
+    existingKgbFiles.forEach((chunkData, chunkId) => {
+      const fid = String(chunkData.fileId ?? '');
+      const kid = String(chunkData.kgbId ?? '');
+      if (deletedKgbFileSet.has(fid) || deletedKgbSet.has(kid)) {
+        deleteCloudRefs.push({
+          path: `${KGB_FILES_COL_PATH}/${chunkId}`,
+          ref: doc(db, 'schools', SCHOOL_ID, 'kgbFiles', chunkId),
+        });
+      }
+    });
   }
 
   const counts = {
@@ -1358,6 +1719,7 @@ export async function syncSnapshotToCloud(
     attendance: 0,
     agendas: 0,
     notifications: 0,
+    kgb: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -1374,6 +1736,7 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'attendance') counts.attendance++;
       if (op.kind === 'agenda') counts.agendas++;
       if (op.kind === 'notification') counts.notifications++;
+      if (op.kind === 'kgb') counts.kgb++;
     }
     try {
       await batch.commit();
@@ -1382,8 +1745,8 @@ export async function syncSnapshotToCloud(
     }
   }
 
-  for (let i = 0; i < deleteNotificationRefs.length; i += CHUNK_SIZE) {
-    const chunk = deleteNotificationRefs.slice(i, i + CHUNK_SIZE);
+  for (let i = 0; i < deleteCloudRefs.length; i += CHUNK_SIZE) {
+    const chunk = deleteCloudRefs.slice(i, i + CHUNK_SIZE);
     const batch = writeBatch(db);
     for (const del of chunk) {
       batch.delete(del.ref);
@@ -1413,6 +1776,8 @@ export async function fetchCloudSnapshot(): Promise<{
   attendance: AttendanceStorePayload;
   agendas: AgendaStoreSnapshot;
   notifications: AdminNotificationStoreSnapshot;
+  kgb: KgbStoreSnapshot;
+  kgbFiles: KgbFileSyncPayload[];
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -1422,6 +1787,16 @@ export async function fetchCloudSnapshot(): Promise<{
       updatedAt: null,
     },
     items: [],
+  };
+  const emptyKgbSnapshot: KgbStoreSnapshot = {
+    config: {
+      cycleMonths: 24,
+      reminderDaysBefore: 60,
+      updatedAt: null,
+    },
+    items: [],
+    deletedIds: [],
+    deletedFileIds: [],
   };
 
   const uid = getAuthenticatedCloudUid();
@@ -1436,6 +1811,8 @@ export async function fetchCloudSnapshot(): Promise<{
       attendance: { homerooms: {}, sheets: [] },
       agendas: emptyAgendaSnapshot,
       notifications: { items: [], deletedIds: [] },
+      kgb: emptyKgbSnapshot,
+      kgbFiles: [],
     };
   }
 
@@ -1458,6 +1835,8 @@ export async function fetchCloudSnapshot(): Promise<{
       attendance: { homerooms: {}, sheets: [] },
       agendas: emptyAgendaSnapshot,
       notifications: { items: [], deletedIds: [] },
+      kgb: emptyKgbSnapshot,
+      kgbFiles: [],
     };
   }
 
@@ -1470,6 +1849,8 @@ export async function fetchCloudSnapshot(): Promise<{
     attendanceMap,
     agendasMap,
     notificationsMap,
+    kgbMap,
+    kgbFilesMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -1479,6 +1860,8 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(ATTENDANCE_COL_PATH, ['schools', SCHOOL_ID, 'attendance']),
     fetchExistingMap(AGENDAS_COL_PATH, ['schools', SCHOOL_ID, 'agendas']),
     fetchExistingMap(NOTIFICATIONS_COL_PATH, ['schools', SCHOOL_ID, 'notifications']),
+    fetchExistingMap(KGB_COL_PATH, ['schools', SCHOOL_ID, 'kgb']),
+    fetchExistingMap(KGB_FILES_COL_PATH, ['schools', SCHOOL_ID, 'kgbFiles']),
   ]);
 
   const sd = schoolSnap.data();
@@ -1567,6 +1950,22 @@ export async function fetchCloudSnapshot(): Promise<{
     }
   });
 
+  let kgbConfig: KgbReminderConfig = emptyKgbSnapshot.config;
+  let hasKgbConfig = false;
+  const kgbItems: KgbRecord[] = [];
+  kgbMap.forEach((val, docId) => {
+    if (val.kind === 'KGB_CONFIG' || docId === KGB_CONFIG_DOC_ID) {
+      kgbConfig = fromCloudKgbConfig(val);
+      hasKgbConfig = true;
+    } else if (val.kind === 'KGB_RECORD') {
+      const parsed = fromCloudKgbRecord(val);
+      if (parsed.id && parsed.teacherId) {
+        kgbItems.push(parsed);
+      }
+    }
+  });
+  const kgbFiles = reassembleKgbFileChunks(kgbFilesMap);
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -1604,7 +2003,9 @@ export async function fetchCloudSnapshot(): Promise<{
     sheets.length > 0 ||
     hasAgendaConfig ||
     agendaItems.length > 0 ||
-    notifications.length > 0;
+    notifications.length > 0 ||
+    hasKgbConfig ||
+    kgbItems.length > 0;
 
   return {
     hasData,
@@ -1617,6 +2018,13 @@ export async function fetchCloudSnapshot(): Promise<{
     attendance: { homerooms, sheets },
     agendas: { config: agendaConfig, items: agendaItems },
     notifications: { items: notifications, deletedIds: [] },
+    kgb: {
+      config: kgbConfig,
+      items: kgbItems,
+      deletedIds: [],
+      deletedFileIds: [],
+    },
+    kgbFiles,
   };
 }
 
@@ -1654,6 +2062,7 @@ async function executeFullCloudSync(
       attendance: 0,
       agendas: 0,
       notifications: 0,
+      kgb: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -1665,6 +2074,7 @@ async function executeFullCloudSync(
       attendance: 0,
       agendas: 0,
       notifications: 0,
+      kgb: 0,
       assets: 0,
     },
   };
@@ -1687,6 +2097,8 @@ async function executeFullCloudSync(
         attendance: cloud.attendance,
         agendas: cloud.agendas,
         notifications: cloud.notifications,
+        kgb: cloud.kgb,
+        kgbFiles: cloud.kgbFiles,
       }),
     });
 
@@ -1708,6 +2120,11 @@ async function executeFullCloudSync(
           updated?: number;
         };
         notifications?: {
+          restored?: number;
+          updated?: number;
+        };
+        kgb?: {
+          configUpdated?: boolean;
           restored?: number;
           updated?: number;
         };
@@ -1738,6 +2155,10 @@ async function executeFullCloudSync(
       summary.restoredFromCloud.notifications =
         (restoreData.notifications?.restored || 0) +
         (restoreData.notifications?.updated || 0);
+      summary.restoredFromCloud.kgb =
+        (restoreData.kgb?.restored || 0) +
+        (restoreData.kgb?.updated || 0) +
+        (restoreData.kgb?.configUpdated ? 1 : 0);
     }
   }
 
@@ -1888,6 +2309,54 @@ export async function deleteNotificationsFromCloud(
         OperationType.DELETE,
         NOTIFICATIONS_COL_PATH
       );
+    }
+  }
+}
+
+export async function deleteKgbFromCloud(
+  kgbId: string,
+  fileId?: string | null
+): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || !kgbId) return;
+  try {
+    await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'kgb', kgbId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `${KGB_COL_PATH}/${kgbId}`);
+  }
+  await deleteKgbFileChunksFromCloud(fileId || null, kgbId);
+}
+
+export async function deleteKgbFileChunksFromCloud(
+  fileId: string | null,
+  kgbId?: string
+): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || (!fileId && !kgbId)) return;
+  const existing = await fetchExistingMap(KGB_FILES_COL_PATH, [
+    'schools',
+    SCHOOL_ID,
+    'kgbFiles',
+  ]);
+  const toDelete: string[] = [];
+  existing.forEach((val, docId) => {
+    const matchFile = fileId && String(val.fileId ?? '') === fileId;
+    const matchKgb = kgbId && String(val.kgbId ?? '') === kgbId;
+    if (matchFile || matchKgb) toDelete.push(docId);
+  });
+  if (toDelete.length === 0) return;
+
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < toDelete.length; i += CHUNK_SIZE) {
+    const chunk = toDelete.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const chunkId of chunk) {
+      batch.delete(doc(db, 'schools', SCHOOL_ID, 'kgbFiles', chunkId));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, KGB_FILES_COL_PATH);
     }
   }
 }

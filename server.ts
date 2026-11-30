@@ -47,6 +47,16 @@ import {
   createNotificationStore,
   NotificationStoreError,
 } from './server/notificationStore.ts';
+import { createKgbStore, KgbStoreError } from './server/kgbStore.ts';
+import {
+  buildKgbExcelWorkbookBuffer,
+  buildTeacherKgbPdfBuffer,
+} from './server/kgbExportBuilder.ts';
+import {
+  createDinasReportStore,
+  DinasReportStoreError,
+} from './server/dinasReportStore.ts';
+import { buildDashboardInfoPayload } from './server/dashboardInfoService.ts';
 import type {
   AttendanceContextInfo,
   AttendanceKetColumnMode,
@@ -222,13 +232,18 @@ function isHttpsRequest(req: Request): boolean {
   return typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https';
 }
 
-function setSessionCookie(req: Request, res: Response, token: string): void {
+function setSessionCookie(
+  req: Request,
+  res: Response,
+  token: string,
+  maxAgeSeconds = 60 * 60 * 12
+): void {
   const isSecure = isHttpsRequest(req);
   const parts = [
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
     'Path=/',
     'HttpOnly',
-    `Max-Age=${60 * 60 * 12}`,
+    `Max-Age=${maxAgeSeconds}`,
     isSecure ? 'SameSite=None' : 'SameSite=Lax',
   ];
   if (isSecure) {
@@ -328,6 +343,8 @@ async function startServer() {
   const attendanceStore = createAttendanceStore(STORAGE_DIR);
   const agendaStore = createAgendaStore(STORAGE_DIR);
   const notificationStore = createNotificationStore(STORAGE_DIR);
+  const kgbStore = createKgbStore(STORAGE_DIR);
+  const dinasReportStore = createDinasReportStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -440,6 +457,22 @@ async function startServer() {
     };
   }
 
+  function requireRoles(...roles: UserRole[]) {
+    return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
+        return;
+      }
+      if (!roles.includes(req.authUser.role)) {
+        res.status(403).json({
+          error: 'Akses ditolak. Anda tidak memiliki kewenangan untuk membuka sumber daya ini.',
+        });
+        return;
+      }
+      next();
+    };
+  }
+
   function getPublicSchoolInfo(): PublicSchoolInfo {
     const settings = readSettings();
     return {
@@ -500,7 +533,9 @@ async function startServer() {
         password: req.body?.password,
         ip: getClientIp(req),
       });
-      setSessionCookie(req, res, result.token);
+      const cookieMaxAge =
+        result.user.role === 'DASHBOARD_INFO' ? 60 * 60 * 24 * 30 : 60 * 60 * 12;
+      setSessionCookie(req, res, result.token, cookieMaxAge);
       res.json({
         ...result,
         user: classAssignment.enrichAuthUser(result.user),
@@ -546,7 +581,7 @@ async function startServer() {
   }
 
   // Get detailed own profile (account + masked linked TeacherRecord)
-  app.get('/api/auth/me/profile', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/auth/me/profile', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const linked = findLinkedTeacherForUser(req.authUser!);
       const teacherProfile = linked
@@ -569,6 +604,7 @@ async function startServer() {
   app.put(
     '/api/auth/me/profile',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -669,7 +705,7 @@ async function startServer() {
   );
 
   // Available classes & occupation status (OPERATOR & GURU)
-  app.get('/api/classes', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/classes', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     res.json({ classes: classAssignment.listClassOptions(req.authUser!) });
   });
 
@@ -677,6 +713,7 @@ async function startServer() {
   app.put(
     '/api/auth/me/class',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '256kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -710,6 +747,7 @@ async function startServer() {
   app.post(
     '/api/auth/change-password',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -1264,7 +1302,7 @@ async function startServer() {
   // =========================================================================
 
   // List students (OPERATOR sees all; GURU strictly isolated to assignedClass)
-  app.get('/api/students', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/students', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
 
@@ -1299,7 +1337,7 @@ async function startServer() {
   });
 
   // Get single student profile grouped (OPERATOR unmasked, GURU masked sensitive IDs & class isolated)
-  app.get('/api/students/:id', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/students/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const student = studentStore.getStudentById(
         req.params.id,
@@ -1356,6 +1394,7 @@ async function startServer() {
   app.put(
     '/api/students/:id',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -1567,7 +1606,7 @@ async function startServer() {
   // =========================================================================
 
   // List teachers (OPERATOR & GURU — non-sensitive summary + login link status)
-  app.get('/api/teachers', requireAuth, (req, res) => {
+  app.get('/api/teachers', requireAuth, requireRoles('OPERATOR', 'GURU'), (req, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     const statusKepegawaian =
       typeof req.query.statusKepegawaian === 'string'
@@ -1811,7 +1850,7 @@ async function startServer() {
   );
 
   // Get single teacher profile (OPERATOR unmasked, GURU masked NIK/KK/NPWP/Rekening)
-  app.get('/api/teachers/:id', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/teachers/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const accounts = authStore.listTeacherAccounts();
       const teacher = teacherStore.getTeacherById(
@@ -1907,7 +1946,8 @@ async function startServer() {
       try {
         classAssignment.cleanupOnTeacherDelete(req.params.id);
         teacherStore.deleteTeacher(req.params.id);
-        res.json({ ok: true });
+        const kgbCleanup = kgbStore.cleanupForDeletedTeacher(req.params.id);
+        res.json({ ok: true, ...kgbCleanup });
       } catch (err) {
         if (err instanceof TeacherStoreError) {
           res.status(err.statusCode).json({ error: err.message });
@@ -1968,6 +2008,272 @@ async function startServer() {
           return;
         }
         res.status(500).json({ error: 'Gagal menghubungkan akun login guru.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // KENAIKAN GAJI BERKALA (KGB) ROUTES & ARCHIVE (OPERATOR ONLY)
+  // =========================================================================
+
+  app.get('/api/kgb', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+    try {
+      res.json(kgbStore.getOverview(teacherStore.getAllRaw()));
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat ringkasan KGB guru.' });
+    }
+  });
+
+  app.put(
+    '/api/kgb/config',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const config = kgbStore.updateReminderConfig(req.body || {});
+        res.json({ config });
+      } catch {
+        res.status(500).json({ error: 'Gagal memperbarui pengaturan pengingat KGB.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/kgb/export/excel',
+    requireAuth,
+    requireRole('OPERATOR'),
+    async (_req, res) => {
+      try {
+        const teachers = teacherStore.getAllRaw();
+        const overview = kgbStore.getOverview(teachers);
+        const rawKgb = kgbStore.getAllRaw();
+        const buffer = await buildKgbExcelWorkbookBuffer({
+          teachers,
+          kgbItems: rawKgb.items,
+          overview,
+          school: readSettings(),
+        });
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="data-guru-dan-riwayat-kgb.xlsx"'
+        );
+        res.send(buffer);
+      } catch {
+        res.status(500).json({ error: 'Gagal mengekspor data guru dan KGB ke Excel.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/teachers/:id/kgb',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        const teacher = teacherStore.getTeacherById(
+          req.params.id,
+          'OPERATOR',
+          authStore.listTeacherAccounts()
+        );
+        const sortOrder = req.query.sort === 'desc' ? 'desc' : 'asc';
+        const kgb = kgbStore.listTeacherKgb(teacher.id, sortOrder);
+        res.json({ teacher, ...kgb });
+      } catch (err) {
+        if (err instanceof TeacherStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memuat riwayat SK KGB guru.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/teachers/:id/kgb/pdf',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        const teacher = teacherStore.getTeacherById(
+          req.params.id,
+          'OPERATOR',
+          authStore.listTeacherAccounts()
+        );
+        const kgb = kgbStore.listTeacherKgb(teacher.id, 'asc');
+        const buffer = buildTeacherKgbPdfBuffer({
+          teacher,
+          records: kgb.records,
+          summary: kgb.summary,
+          school: readSettings(),
+        });
+        const safeName = (teacher.nama || 'guru')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 60);
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="riwayat-kgb-${safeName || 'guru'}.pdf"`
+        );
+        res.send(buffer);
+      } catch (err) {
+        if (err instanceof TeacherStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membuat file PDF riwayat KGB.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/teachers/:id/kgb',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '1mb' }),
+    (req, res) => {
+      try {
+        teacherStore.getTeacherById(
+          req.params.id,
+          'OPERATOR',
+          authStore.listTeacherAccounts()
+        );
+        const record = kgbStore.createKgbRecord(req.params.id, req.body || {});
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof TeacherStoreError || err instanceof KgbStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menambahkan riwayat SK KGB.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/kgb/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '1mb' }),
+    (req, res) => {
+      try {
+        const record = kgbStore.updateKgbRecord(req.params.id, req.body || {});
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof KgbStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui riwayat SK KGB.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/kgb/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        const result = kgbStore.deleteKgbRecord(req.params.id);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        if (err instanceof KgbStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus riwayat SK KGB.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/kgb/:id/document',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.raw({
+      type: [
+        'application/pdf',
+        'image/png',
+        'image/jpeg',
+        'image/jpg',
+        'image/webp',
+      ],
+      limit: '6mb',
+    }),
+    (req, res) => {
+      try {
+        const contentType = (req.headers['content-type'] || '')
+          .split(';')[0]
+          .trim()
+          .toLowerCase();
+        const rawName = req.headers['x-filename'];
+        const originalName =
+          typeof rawName === 'string' && rawName.trim()
+            ? decodeURIComponent(rawName)
+            : 'sk-kgb';
+        const result = kgbStore.setKgbDocument(req.params.id, {
+          buffer: req.body as Buffer,
+          mimeType: contentType,
+          originalName,
+        });
+        res.json(result);
+      } catch (err) {
+        if (err instanceof KgbStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mengunggah dokumen SK KGB.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/kgb/:id/document',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        const { meta, buffer } = kgbStore.readKgbDocumentBuffer(req.params.id);
+        const download = req.query.download === '1' || req.query.download === 'true';
+        const safeName = (meta.originalName || meta.filename).replace(/["\r\n]/g, '_');
+        res.setHeader('Content-Type', meta.mimeType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+          'Content-Disposition',
+          `${download ? 'attachment' : 'inline'}; filename="${safeName}"`
+        );
+        res.send(buffer);
+      } catch (err) {
+        if (err instanceof KgbStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membuka dokumen SK KGB.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/kgb/:id/document',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        const result = kgbStore.deleteKgbDocument(req.params.id);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        if (err instanceof KgbStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus dokumen SK KGB.' });
       }
     }
   );
@@ -2210,7 +2516,7 @@ async function startServer() {
     };
   }
 
-  app.get('/api/attendance', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/attendance', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const date = typeof req.query.date === 'string' ? req.query.date : '';
@@ -2242,6 +2548,7 @@ async function startServer() {
   app.put(
     '/api/attendance',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -2570,7 +2877,7 @@ async function startServer() {
     };
   }
 
-  app.get('/api/attendance/monthly', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/attendance/monthly', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const month = typeof req.query.month === 'string' ? req.query.month : '';
@@ -2607,6 +2914,7 @@ async function startServer() {
   app.put(
     '/api/attendance/monthly',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -2672,7 +2980,7 @@ async function startServer() {
     }
   );
 
-  app.get('/api/attendance/monthly/export/excel', requireAuth, async (req: AuthedRequest, res) => {
+  app.get('/api/attendance/monthly/export/excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const month = typeof req.query.month === 'string' ? req.query.month : '';
@@ -2723,7 +3031,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/attendance/export/excel', requireAuth, async (req: AuthedRequest, res) => {
+  app.get('/api/attendance/export/excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const date = typeof req.query.date === 'string' ? req.query.date : '';
@@ -2811,7 +3119,7 @@ async function startServer() {
   // AGENDA HARIAN ROUTES (OPERATOR & GURU / TENDIK INTEGRATED)
   // =========================================================================
 
-  app.get('/api/agenda', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/agenda', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const teachers = teacherStore.getAllRaw();
       const result = agendaStore.listAgendasForUser(req.authUser!, teachers, {
@@ -2833,7 +3141,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/agenda/summary', requireAuth, (req: AuthedRequest, res) => {
+  app.get('/api/agenda/summary', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const result = agendaStore.getSummaryForUser(req.authUser!);
       res.json(result);
@@ -2845,6 +3153,7 @@ async function startServer() {
   app.post(
     '/api/agenda',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -2911,6 +3220,7 @@ async function startServer() {
   app.put(
     '/api/agenda/:id',
     requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -2932,7 +3242,7 @@ async function startServer() {
     }
   );
 
-  app.delete('/api/agenda/:id', requireAuth, (req: AuthedRequest, res) => {
+  app.delete('/api/agenda/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       agendaStore.deleteAgenda(req.params.id, req.authUser!);
       res.json({ ok: true });
@@ -2944,6 +3254,109 @@ async function startServer() {
       res.status(500).json({ error: 'Gagal menghapus agenda kegiatan.' });
     }
   });
+
+  // =========================================================================
+  // DASHBOARD INFORMASI SEKOLAH (READ-ONLY TV SIGNAGE) & LAPORAN DINAS ROUTES
+  // =========================================================================
+
+  app.get(
+    '/api/dashboard-info',
+    requireAuth,
+    requireRoles('DASHBOARD_INFO', 'OPERATOR'),
+    (_req, res) => {
+      try {
+        res.setHeader(
+          'Cache-Control',
+          'no-store, no-cache, must-revalidate, proxy-revalidate'
+        );
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+
+        const teachers = teacherStore.getAllRaw();
+        const kgbOverview = kgbStore.getOverview(teachers);
+        const payload = buildDashboardInfoPayload({
+          school: getPublicSchoolInfo(),
+          agendaSnapshot: agendaStore.getAllRaw(),
+          letters: letterStore.getAllRaw(),
+          students: studentStore.getAllRaw(),
+          dinasManualReports: dinasReportStore.listReports(),
+          kgbReminders: kgbOverview.reminders,
+        });
+        res.json(payload);
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data Dashboard Informasi Sekolah.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/dinas-reports',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (_req, res) => {
+      try {
+        res.json({ reports: dinasReportStore.listReports() });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat daftar laporan Dinas.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dinas-reports',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const report = dinasReportStore.createReport(req.body || {});
+        res.status(201).json({ report });
+      } catch (err) {
+        if (err instanceof DinasReportStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menambahkan laporan dokumen Dinas.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/dinas-reports/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const report = dinasReportStore.updateReport(req.params.id, req.body || {});
+        res.json({ report });
+      } catch (err) {
+        if (err instanceof DinasReportStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui laporan dokumen Dinas.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/dinas-reports/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        dinasReportStore.deleteReport(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof DinasReportStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus laporan dokumen Dinas.' });
+      }
+    }
+  );
 
   // =========================================================================
   // ADMIN NOTIFICATION CENTER ROUTES (OPERATOR ONLY)
@@ -3092,6 +3505,8 @@ async function startServer() {
         attendance: attendanceStore.getAllRaw(),
         agendas: agendaStore.getAllRaw(),
         notifications: notificationStore.getAllRaw(),
+        kgb: kgbStore.getAllRaw(),
+        kgbFiles: kgbStore.exportFilePayloads(),
       });
     } catch {
       res.status(500).json({ error: 'Gagal menyiapkan snapshot data sekolah.' });
@@ -3142,6 +3557,8 @@ async function startServer() {
           items?: unknown[];
         };
         notifications?: unknown;
+        kgb?: unknown;
+        kgbFiles?: unknown;
       };
 
       const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -3300,6 +3717,7 @@ async function startServer() {
       const notificationsResult = notificationStore.restoreRawNotifications(
         body.notifications
       );
+      const kgbResult = kgbStore.restoreRawKgb(body.kgb, body.kgbFiles);
 
       res.json({
         ok: true,
@@ -3311,6 +3729,7 @@ async function startServer() {
         attendance: attendanceResult,
         agendas: agendasResult,
         notifications: notificationsResult,
+        kgb: kgbResult,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });

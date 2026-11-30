@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowLeft,
   CheckCircle2,
+  ClipboardList,
   Download,
   FilePlus2,
   FileText,
@@ -43,6 +44,8 @@ import { downloadLetterPdf } from '../lib/letterPdf';
 import { SuratKeteranganDiterimaPreview } from './SuratKeteranganDiterimaPreview';
 import { SuratPindahSekolahPreview } from './SuratPindahSekolahPreview';
 import { SuratLainLainPreview } from './SuratLainLainPreview';
+import { ModalShell } from './ModalShell';
+import { DinasReportModal } from './DinasReportModal';
 import { SuratIcon } from './MenuIcons';
 
 interface LettersPageProps {
@@ -104,6 +107,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LetterRecord | null>(null);
+  const [dinasModalOpen, setDinasModalOpen] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -430,7 +434,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center gap-1 rounded-xl bg-black/10 p-1 self-start sm:self-auto backdrop-blur-xs">
+        <div className="relative z-10 flex flex-wrap items-center gap-1 rounded-xl bg-black/10 p-1 self-start sm:self-auto backdrop-blur-xs">
           <button
             type="button"
             onClick={() => setActiveTab('editor')}
@@ -454,6 +458,14 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           >
             <Archive className="w-3.5 h-3.5" />
             Arsip ({totalLetters})
+          </button>
+          <button
+            type="button"
+            onClick={() => setDinasModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer text-[#3B2005] hover:bg-white/60 bg-white/30"
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            Laporan Dinas
           </button>
         </div>
       </div>
@@ -1910,53 +1922,52 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       )}
 
       {/* Modal Konfirmasi Hapus */}
-      {deleteTarget && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="modal-delete-letter-title"
-          className="print-hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 backdrop-blur-xs p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl border border-slate-200 p-5 space-y-4">
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h2
-                  id="modal-delete-letter-title"
-                  className="text-base font-extrabold text-slate-900"
-                >
-                  Hapus Arsip
-                </h2>
-                <p className="mt-1 text-sm text-slate-700">
-                  Hapus surat <strong>{deleteTarget.letterNumber}</strong> (
-                  <strong>{deleteTarget.recipientName}</strong>)?
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setDeleteTarget(null)}
-                className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleConfirmDelete}
-                className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
-              >
-                {deleting ? 'Menghapus...' : 'Hapus'}
-              </button>
-            </div>
+      <ModalShell
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        disableClose={deleting}
+        title="Hapus Arsip"
+        titleId="modal-delete-letter-title"
+        maxWidthClass="max-w-md"
+        overlayClassName="print-hidden"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+            <Trash2 className="w-4 h-4" />
           </div>
-        </div>
-      )}
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              className="min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+            >
+              {deleting ? 'Menghapus...' : 'Hapus'}
+            </button>
+          </div>
+        }
+      >
+        {deleteTarget && (
+          <p className="text-sm text-slate-700 leading-relaxed">
+            Hapus surat <strong>{deleteTarget.letterNumber}</strong> (
+            <strong>{deleteTarget.recipientName}</strong>)?
+          </p>
+        )}
+      </ModalShell>
+
+      <DinasReportModal
+        isOpen={dinasModalOpen}
+        onClose={() => setDinasModalOpen(false)}
+      />
     </div>
   );
 };

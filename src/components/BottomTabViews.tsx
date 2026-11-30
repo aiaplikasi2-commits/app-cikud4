@@ -35,6 +35,7 @@ export type AppNavigationTarget =
   | 'tendik'
   | 'surat'
   | 'agenda-harian'
+  | 'laporan'
   | 'notifikasi-admin'
   | 'profil';
 

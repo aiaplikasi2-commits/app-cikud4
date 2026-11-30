@@ -120,9 +120,12 @@ function isDinasRelatedLetter(letter: LetterRecord): boolean {
 function buildDinasItemFlags(params: {
   id: string;
   documentName: string;
+  recipient: string;
+  reportDate: string;
   deadlineDate: string;
   status: DinasReportStatus;
   notes: string;
+  sentDate: string;
   sourceType: DashboardDinasItem['sourceType'];
   updatedAt: string;
   todayDate: string;
@@ -130,15 +133,25 @@ function buildDinasItemFlags(params: {
   const validDeadline = isValidIsoDate(params.deadlineDate)
     ? params.deadlineDate
     : '';
+  const validReportDate = isValidIsoDate(params.reportDate)
+    ? params.reportDate
+    : '';
+  const validSentDate = isValidIsoDate(params.sentDate) ? params.sentDate : '';
   const daysRemaining = validDeadline
     ? diffDaysIso(params.todayDate, validDeadline)
     : null;
+
+  const isCompleted =
+    params.status === 'SUDAH_SELESAI' || params.status === 'SUDAH_DIKIRIM';
+  const isIncomplete = !isCompleted;
   const isUnsent = params.status !== 'SUDAH_DIKIRIM';
   const isNotStarted = params.status === 'BELUM_DIKERJAKAN';
+
+  // Peringatan deadline otomatis berhenti jika status Sudah Selesai atau Sudah Dikirim
   const isOverdue =
-    isUnsent && daysRemaining !== null && daysRemaining < 0;
+    isIncomplete && daysRemaining !== null && daysRemaining < 0;
   const isApproachingDeadline =
-    isUnsent &&
+    isIncomplete &&
     daysRemaining !== null &&
     daysRemaining >= 0 &&
     daysRemaining <= 7;
@@ -146,11 +159,16 @@ function buildDinasItemFlags(params: {
   return {
     id: params.id,
     documentName: params.documentName,
+    recipient: params.recipient,
+    reportDate: validReportDate,
     deadlineDate: validDeadline,
     status: params.status,
     notes: params.notes,
+    sentDate: validSentDate,
     sourceType: params.sourceType,
     isNotStarted,
+    isIncomplete,
+    isCompleted,
     isUnsent,
     isOverdue,
     isApproachingDeadline,
@@ -161,11 +179,12 @@ function buildDinasItemFlags(params: {
 
 function getDinasSortRank(item: DashboardDinasItem): number {
   if (item.isOverdue) return 0;
-  if (item.isNotStarted) return 1;
+  if (item.isApproachingDeadline && item.daysRemaining === 0) return 1;
   if (item.isApproachingDeadline) return 2;
-  if (item.status === 'SEDANG_DIKERJAKAN') return 3;
-  if (item.status === 'SUDAH_SELESAI') return 4;
-  return 5; // SUDAH_DIKIRIM
+  if (item.isNotStarted) return 3;
+  if (item.status === 'SEDANG_DIKERJAKAN') return 4;
+  if (item.status === 'SUDAH_SELESAI') return 5;
+  return 6; // SUDAH_DIKIRIM
 }
 
 export function buildDashboardInfoPayload(deps: {
@@ -273,7 +292,7 @@ export function buildDashboardInfoPayload(deps: {
   const dinasItems: DashboardDinasItem[] = [];
   const seenDocNames = new Set<string>();
 
-  // 3a. Data langsung dari pelacak Laporan Dinas (Operator)
+  // 3a. Data langsung dari Menu Laporan (Operator)
   for (const rep of deps.dinasManualReports) {
     const key = normalizeNameKey(rep.documentName);
     if (key) seenDocNames.add(key);
@@ -281,9 +300,12 @@ export function buildDashboardInfoPayload(deps: {
       buildDinasItemFlags({
         id: `manual:${rep.id}`,
         documentName: rep.documentName,
+        recipient: rep.recipient || 'Dinas Pendidikan',
+        reportDate: rep.reportDate || '',
         deadlineDate: rep.deadlineDate,
         status: rep.status,
         notes: rep.notes,
+        sentDate: rep.sentDate || '',
         sourceType: 'MANUAL_DINAS',
         updatedAt: rep.updatedAt,
         todayDate,
@@ -301,9 +323,12 @@ export function buildDashboardInfoPayload(deps: {
       buildDinasItemFlags({
         id: `agenda:${agenda.id}`,
         documentName: agenda.title,
+        recipient: agenda.location || 'Dinas Pendidikan',
+        reportDate: agenda.createdAt ? agenda.createdAt.slice(0, 10) : '',
         deadlineDate: agenda.date,
         status: mapAgendaStatusToDinasStatus(agenda),
-        notes: agenda.notes || agenda.location || agenda.picName || 'Agenda Dinas',
+        notes: agenda.notes || agenda.picName || 'Agenda Dinas',
+        sentDate: '',
         sourceType: 'AGENDA',
         updatedAt: agenda.updatedAt,
         todayDate,
@@ -332,9 +357,20 @@ export function buildDashboardInfoPayload(deps: {
       buildDinasItemFlags({
         id: `letter:${letter.id}`,
         documentName: docName,
+        recipient:
+          letter.recipientName?.trim() ||
+          letter.data.customRecipient?.trim() ||
+          'Dinas Pendidikan',
+        reportDate: letter.createdAt ? letter.createdAt.slice(0, 10) : '',
         deadlineDate: isValidIsoDate(letter.letterDate) ? letter.letterDate : '',
         status,
-        notes: letter.recipientName ? `Tujuan: ${letter.recipientName}` : 'Arsip Surat Dinas',
+        notes: letter.letterNumber
+          ? `No. Surat: ${letter.letterNumber}`
+          : 'Arsip Surat Dinas',
+        sentDate:
+          status === 'SUDAH_DIKIRIM' && isValidIsoDate(letter.letterDate)
+            ? letter.letterDate
+            : '',
         sourceType: 'SURAT',
         updatedAt: letter.updatedAt,
         todayDate,
@@ -359,9 +395,12 @@ export function buildDashboardInfoPayload(deps: {
       buildDinasItemFlags({
         id: `kgb:${rem.teacherId}`,
         documentName: docName,
+        recipient: 'Dinas Pendidikan / BKD',
+        reportDate: rem.latestTmtKgb || '',
         deadlineDate: rem.nextKgbDate || '',
         status: 'BELUM_DIKERJAKAN',
         notes: rem.nip ? `NIP ${rem.nip} • ${rem.statusKepegawaian || 'KGB'}` : 'Pengajuan KGB Guru',
+        sentDate: '',
         sourceType: 'KGB',
         updatedAt: rem.latestTmtKgb || serverTimeIso,
         todayDate,
@@ -384,6 +423,8 @@ export function buildDashboardInfoPayload(deps: {
   const inProgressCount = dinasItems.filter(
     (d) => d.status === 'SEDANG_DIKERJAKAN'
   ).length;
+  const dinasIncompleteCount = dinasItems.filter((d) => d.isIncomplete).length;
+  const dinasCompletedCount = dinasItems.filter((d) => d.isCompleted).length;
   const unsentCount = dinasItems.filter((d) => d.isUnsent).length;
   const approachingDeadlineCount = dinasItems.filter(
     (d) => d.isApproachingDeadline
@@ -393,9 +434,8 @@ export function buildDashboardInfoPayload(deps: {
   const urgentItems = dinasItems.filter(
     (d) =>
       d.isOverdue ||
-      d.isNotStarted ||
       d.isApproachingDeadline ||
-      d.isUnsent
+      d.isIncomplete
   );
 
   const dinasSentCount = dinasItems.filter(
@@ -410,7 +450,10 @@ export function buildDashboardInfoPayload(deps: {
     mutasiStudents,
     dinasReports: dinasItems,
     warnings: {
-      hasWarnings: urgentItems.length > 0,
+      hasWarnings:
+        overdueCount > 0 ||
+        approachingDeadlineCount > 0 ||
+        dinasIncompleteCount > 0,
       notStartedCount,
       inProgressCount,
       unsentCount,
@@ -427,6 +470,10 @@ export function buildDashboardInfoPayload(deps: {
       dinasTotalCount: dinasItems.length,
       dinasPendingCount: unsentCount,
       dinasSentCount,
+      dinasIncompleteCount,
+      dinasCompletedCount,
+      dinasOverdueCount: overdueCount,
+      dinasApproachingCount: approachingDeadlineCount,
     },
   };
 }

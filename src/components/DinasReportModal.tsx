@@ -57,6 +57,7 @@ export const DinasReportModal: React.FC<DinasReportModalProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const [documentName, setDocumentName] = useState('');
+  const [recipient, setRecipient] = useState('Dinas Pendidikan');
   const [deadlineDate, setDeadlineDate] = useState('');
   const [status, setStatus] = useState<DinasReportStatus>('BELUM_DIKERJAKAN');
   const [notes, setNotes] = useState('');
@@ -96,17 +97,19 @@ export const DinasReportModal: React.FC<DinasReportModalProps> = ({
     try {
       const created = await createDinasReport({
         documentName: documentName.trim(),
+        recipient: recipient.trim() || 'Dinas Pendidikan',
         deadlineDate: deadlineDate.trim(),
         status,
         notes: notes.trim(),
       });
       setReports((prev) => [created, ...prev]);
       setDocumentName('');
+      setRecipient('Dinas Pendidikan');
       setDeadlineDate('');
       setStatus('BELUM_DIKERJAKAN');
       setNotes('');
       setSuccessMsg(
-        'Laporan dokumen Dinas ditambahkan dan langsung tampil di Dashboard Informasi.'
+        'Laporan dokumen Dinas ditambahkan dan langsung tampil di Menu Laporan serta Dashboard Informasi.'
       );
     } catch (err) {
       setErrorMsg(
@@ -224,6 +227,23 @@ export const DinasReportModal: React.FC<DinasReportModalProps> = ({
               />
             </div>
 
+            <div className="sm:col-span-2 space-y-1">
+              <label
+                htmlFor="dinas-recipient"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Tujuan Pengiriman
+              </label>
+              <input
+                id="dinas-recipient"
+                type="text"
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+                placeholder="Contoh: Dinas Pendidikan / Korwil Pendidikan"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+              />
+            </div>
+
             <div className="space-y-1">
               <label
                 htmlFor="dinas-deadline"
@@ -322,8 +342,16 @@ export const DinasReportModal: React.FC<DinasReportModalProps> = ({
                       {item.documentName}
                     </p>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                      {item.recipient && (
+                        <span>
+                          Tujuan:{' '}
+                          <strong className="text-slate-700">
+                            {item.recipient}
+                          </strong>
+                        </span>
+                      )}
                       <span>
-                        Batas Waktu:{' '}
+                        Deadline:{' '}
                         <strong className="text-slate-700 tabular-nums">
                           {item.deadlineDate || 'Tidak ditentukan'}
                         </strong>

@@ -89,44 +89,71 @@ function getSpokenStatus(status: DinasReportStatus): string {
   }
 }
 
+function getSpokenDeadlineClause(item: DashboardDinasItem): string {
+  if (item.isCompleted || !item.deadlineDate) {
+    return '';
+  }
+  if (item.isOverdue && item.daysRemaining !== null) {
+    return `, yang sudah melewati batas waktu ${Math.abs(item.daysRemaining)} hari pada tanggal ${formatSpokenDate(item.deadlineDate)}`;
+  }
+  if (item.isApproachingDeadline && item.daysRemaining !== null) {
+    if (item.daysRemaining === 0) {
+      return `, dengan batas akhir pengiriman hari ini tanggal ${formatSpokenDate(item.deadlineDate)}`;
+    }
+    return `, dengan batas akhir pengiriman ${item.daysRemaining} hari lagi pada tanggal ${formatSpokenDate(item.deadlineDate)}`;
+  }
+  return `, dengan batas waktu pengiriman tanggal ${formatSpokenDate(item.deadlineDate)}`;
+}
+
 export function buildDinasReminderSpeechText(
   unsentReports: DashboardDinasItem[],
   isTest = false
 ): string {
   if (unsentReports.length === 0) {
     return isTest
-      ? 'Tes suara pengingat aktif. Saat ini seluruh laporan dokumen ke Dinas sudah dikirimkan. Terima kasih.'
+      ? 'Tes suara pengingat aktif. Saat ini seluruh laporan dokumen ke Dinas sudah diselesaikan dan dikirimkan. Terima kasih.'
       : '';
   }
 
   if (unsentReports.length === 1) {
     const item = unsentReports[0];
     const docName = cleanNameForNaturalSpeech(item.documentName);
-    const deadlineClause = item.deadlineDate
-      ? `, dengan batas waktu pengiriman tanggal ${formatSpokenDate(item.deadlineDate)}`
+    const recipientClause = item.recipient
+      ? `, yang ditujukan kepada ${cleanNameForNaturalSpeech(item.recipient)}`
       : '';
-    return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan ke Dinas. Saat ini terdapat satu dokumen yang belum dikirimkan ke Dinas, yaitu ${docName}, statusnya ${getSpokenStatus(item.status)}${deadlineClause}. Mohon segera ditindaklanjuti dan dikirimkan ke Dinas. Terima kasih.`;
+    const deadlineClause = getSpokenDeadlineClause(item);
+    return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat satu laporan yang perlu ditindaklanjuti, yaitu ${docName}${recipientClause}, statusnya ${getSpokenStatus(item.status)}${deadlineClause}. Mohon segera diselesaikan dan dikirimkan sesuai tujuan. Terima kasih.`;
   }
 
   const topItems = unsentReports.slice(0, 3);
   const namesList = topItems
     .map((item, idx) => {
       const docName = cleanNameForNaturalSpeech(item.documentName);
-      const deadlinePart = item.deadlineDate
-        ? `, batas waktu ${formatSpokenDate(item.deadlineDate)}`
+      const recipientPart = item.recipient
+        ? `, tujuan ${cleanNameForNaturalSpeech(item.recipient)}`
         : '';
+      const deadlinePart =
+        !item.isCompleted && item.isOverdue && item.daysRemaining !== null
+          ? `, sudah terlambat ${Math.abs(item.daysRemaining)} hari`
+          : !item.isCompleted &&
+              item.isApproachingDeadline &&
+              item.daysRemaining === 0
+            ? ', batas akhir hari ini'
+            : !item.isCompleted && item.deadlineDate
+              ? `, batas waktu ${formatSpokenDate(item.deadlineDate)}`
+              : '';
       if (idx === topItems.length - 1 && unsentReports.length <= 3) {
-        return `dan ${docName}${deadlinePart}`;
+        return `dan ${docName}${recipientPart}${deadlinePart}`;
       }
-      return `${docName}${deadlinePart}`;
+      return `${docName}${recipientPart}${deadlinePart}`;
     })
     .join('; ');
 
   const extraCount = unsentReports.length - topItems.length;
   const extraClause =
-    extraCount > 0 ? `, serta ${extraCount} dokumen lainnya` : '';
+    extraCount > 0 ? `, serta ${extraCount} laporan lainnya` : '';
 
-  return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan ke Dinas. Saat ini terdapat ${unsentReports.length} dokumen laporan yang belum dikirimkan ke Dinas. Di antaranya: ${namesList}${extraClause}. Mohon segera diselesaikan dan dikirimkan ke Dinas. Terima kasih.`;
+  return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat ${unsentReports.length} laporan yang belum dikirim atau belum selesai. Di antaranya: ${namesList}${extraClause}. Mohon segera ditindaklanjuti sebelum batas waktu pengiriman. Terima kasih.`;
 }
 
 async function playLoudBroadcastChime(): Promise<boolean> {

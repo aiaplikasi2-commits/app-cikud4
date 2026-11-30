@@ -183,13 +183,13 @@ function getDinasStatusMeta(status: DinasReportStatus): {
   switch (status) {
     case 'SUDAH_DIKIRIM':
       return {
-        label: 'Sudah Dikirim ke Dinas',
+        label: 'Sudah Dikirim',
         className: 'bg-emerald-50 text-emerald-800 border-emerald-300',
         Icon: Send,
       };
     case 'SUDAH_SELESAI':
       return {
-        label: 'Selesai · Belum Dikirim',
+        label: 'Sudah Selesai',
         className: 'bg-sky-50 text-sky-900 border-sky-300',
         Icon: CheckCircle2,
       };
@@ -509,16 +509,16 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
     if (!warnings || !warnings.hasWarnings) return [];
     const chips: string[] = [];
     if (warnings.overdueCount > 0) {
-      chips.push(`${warnings.overdueCount} Melewati Batas Waktu`);
+      chips.push(`${warnings.overdueCount} Terlambat`);
+    }
+    if (warnings.approachingDeadlineCount > 0) {
+      chips.push(`${warnings.approachingDeadlineCount} Mendekati / Jatuh Tempo`);
     }
     if (warnings.notStartedCount > 0) {
       chips.push(`${warnings.notStartedCount} Belum Dikerjakan`);
     }
-    if (warnings.unsentCount > 0) {
-      chips.push(`${warnings.unsentCount} Belum Dikirim ke Dinas`);
-    }
-    if (warnings.approachingDeadlineCount > 0) {
-      chips.push(`${warnings.approachingDeadlineCount} Mendekati Batas Waktu`);
+    if (warnings.inProgressCount > 0) {
+      chips.push(`${warnings.inProgressCount} Sedang Dikerjakan`);
     }
     return chips;
   }, [warnings]);
@@ -896,9 +896,9 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
               </div>
             </section>
 
-            {/* PANEL C: LAPORAN DOKUMEN UNTUK DIKIRIM KE DINAS */}
+            {/* PANEL C: LAPORAN & DEADLINE PENGIRIMAN DINAS */}
             <section
-              aria-label="Laporan Dokumen untuk Dikirim ke Dinas"
+              aria-label="Laporan dan Deadline Pengiriman Dinas"
               className="lg:col-span-4 rounded-2xl bg-white border border-slate-200/90 shadow-xs flex flex-col min-h-0 lg:overflow-hidden"
             >
               <div className="shrink-0 px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
@@ -908,11 +908,13 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">
-                      LAPORAN DOKUMEN DINAS
+                      LAPORAN &amp; DEADLINE DINAS
                     </h2>
-                    <p className="text-xs font-medium text-slate-500 tabular-nums truncate">
-                      Belum Kirim: {stats?.dinasPendingCount ?? 0} · Terkirim:{' '}
-                      {stats?.dinasSentCount ?? 0}
+                    <p className="text-[11px] sm:text-xs font-medium text-slate-600 tabular-nums truncate">
+                      Belum: {stats?.dinasIncompleteCount ?? 0} · Terlambat:{' '}
+                      {stats?.dinasOverdueCount ?? 0} · Mendekati:{' '}
+                      {stats?.dinasApproachingCount ?? 0} · Selesai:{' '}
+                      {stats?.dinasCompletedCount ?? 0}
                     </p>
                   </div>
                 </div>
@@ -934,10 +936,10 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                   <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
                     <ClipboardList className="w-9 h-9 text-slate-300 mb-2" aria-hidden="true" />
                     <p className="text-base font-bold text-slate-700">
-                      Belum ada laporan dokumen Dinas
+                      Belum ada data laporan
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
-                      Laporan Dinas, agenda Dinas, surat Dinas, dan pengajuan KGB jatuh tempo akan tampil otomatis di sini.
+                      Laporan dari Menu Laporan, agenda Dinas, surat Dinas, dan pengajuan KGB jatuh tempo akan tampil otomatis di sini.
                     </p>
                   </div>
                 ) : (
@@ -946,30 +948,44 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                     const StatusIcon = statusMeta.Icon;
 
                     let deadlineUrgency = '';
-                    if (item.isOverdue && item.daysRemaining !== null) {
-                      deadlineUrgency = `Terlambat ${Math.abs(item.daysRemaining)} hari`;
-                    } else if (item.isApproachingDeadline && item.daysRemaining !== null) {
-                      deadlineUrgency =
-                        item.daysRemaining === 0
-                          ? 'Batas Waktu Hari Ini'
-                          : `H-${item.daysRemaining} Hari`;
+                    if (!item.isCompleted) {
+                      if (item.isOverdue && item.daysRemaining !== null) {
+                        deadlineUrgency = `Terlambat ${Math.abs(item.daysRemaining)} hari`;
+                      } else if (
+                        item.isApproachingDeadline &&
+                        item.daysRemaining !== null
+                      ) {
+                        deadlineUrgency =
+                          item.daysRemaining === 0
+                            ? 'Selesaikan Hari Ini'
+                            : `Jatuh Tempo H-${item.daysRemaining}`;
+                      }
                     }
 
                     return (
                       <article
                         key={item.id}
                         className={`rounded-xl border px-3.5 py-2.5 flex flex-col gap-1.5 ${
-                          item.isOverdue || item.isNotStarted
-                            ? 'border-rose-200 bg-rose-50/35'
+                          item.isOverdue
+                            ? 'border-rose-200 bg-rose-50/40'
                             : item.isApproachingDeadline
-                              ? 'border-amber-200 bg-amber-50/35'
-                              : 'border-slate-200/90 bg-slate-50/40'
+                              ? 'border-amber-200 bg-amber-50/40'
+                              : item.isIncomplete
+                                ? 'border-rose-100 bg-rose-50/20'
+                                : 'border-slate-200/90 bg-slate-50/40'
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-[14px] xl:text-[15px] font-extrabold text-slate-900 leading-snug line-clamp-2">
-                            {item.documentName}
-                          </h3>
+                          <div className="min-w-0">
+                            <h3 className="text-[14px] xl:text-[15px] font-extrabold text-slate-900 leading-snug line-clamp-1">
+                              {item.documentName}
+                            </h3>
+                            {item.recipient && (
+                              <p className="text-[11px] sm:text-xs font-semibold text-[#0D274D] truncate">
+                                Tujuan: {item.recipient}
+                              </p>
+                            )}
+                          </div>
                           {deadlineUrgency && (
                             <span
                               className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shrink-0 tabular-nums ${
@@ -986,8 +1002,11 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs text-slate-600 tabular-nums">
                             {item.deadlineDate
-                              ? `Batas: ${formatShortDate(item.deadlineDate)}`
+                              ? `Deadline: ${formatShortDate(item.deadlineDate)}`
                               : 'Tanpa batas waktu'}
+                            {item.status === 'SUDAH_DIKIRIM' && item.sentDate
+                              ? ` · Dikirim: ${formatShortDate(item.sentDate)}`
+                              : ''}
                           </span>
 
                           <span

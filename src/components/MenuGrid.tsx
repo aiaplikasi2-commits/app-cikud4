@@ -8,6 +8,7 @@ import {
   AbsenSiswaIcon,
   ManajemenAkunIcon,
   AgendaHarianIcon,
+  LaporanIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -104,6 +105,17 @@ export const BASE_MENU_ITEMS: MenuItem[] = [
 export const OPERATOR_MENU_ITEMS: MenuItem[] = [
   ...BASE_MENU_ITEMS,
   {
+    id: 'laporan',
+    title: 'Laporan',
+    description: 'Deadline & Dinas',
+    cardClass:
+      'bg-gradient-to-br from-[#3F588F] via-[#243B6E] to-[#132347] border-[#7C96D6]/75 shadow-[0_10px_24px_-6px_rgba(19,35,71,0.46)] hover:shadow-[0_16px_32px_-6px_rgba(19,35,71,0.6)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(10,18,40,0.45)]',
+    descClass: 'text-sky-100 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <LaporanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
     id: 'manajemen-akun-guru',
     title: 'Akun Guru',
     description: 'Kelola Akun',
@@ -131,9 +143,12 @@ export const MenuGrid: React.FC<MenuGridProps> = ({
   onSelectMenu,
   items = OPERATOR_MENU_ITEMS,
 }) => {
+  const desktopColsClass =
+    items.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3';
+
   return (
     <section aria-label="Menu Utama" className="w-full">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div className={`grid grid-cols-2 ${desktopColsClass} gap-3 sm:gap-4`}>
         {items.map((item) => {
           const isSelected = selectedMenuId === item.id;
           return (

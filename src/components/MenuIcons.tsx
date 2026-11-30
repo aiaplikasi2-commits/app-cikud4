@@ -403,3 +403,46 @@ export const AgendaHarianIcon: React.FC<IconProps> = ({
     </svg>
   );
 };
+
+export const LaporanIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-sheet`} x1="16" y1="14" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#F1F5F9" />
+        </linearGradient>
+        <linearGradient id={`${uid}-clip`} x1="28" y1="10" x2="48" y2="20" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FDE047" />
+          <stop offset="1" stopColor="#D97706" />
+        </linearGradient>
+        <linearGradient id={`${uid}-send`} x1="46" y1="42" x2="68" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#38BDF8" />
+          <stop offset="1" stopColor="#0284C7" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#1E1B4B" fillOpacity="0.24" />
+      {/* Back sheet */}
+      <rect x="21" y="17" width="38" height="44" rx="5" fill="#CBD5E1" stroke="#475569" strokeWidth="1.2" />
+      {/* Main clipboard sheet */}
+      <rect x="16" y="14" width="40" height="46" rx="5.5" fill={`url(#${uid}-sheet)`} stroke="#334155" strokeWidth="1.5" />
+      {/* Top Clip */}
+      <rect x="28" y="10" width="16" height="7" rx="3" fill={`url(#${uid}-clip)`} stroke="#92400E" strokeWidth="1.2" />
+      {/* Report Bars & Lines */}
+      <rect x="22" y="24" width="28" height="10" rx="2.5" fill="#EFF6FF" stroke="#BFDBFE" strokeWidth="1" />
+      <rect x="25" y="29" width="4" height="3.5" rx="0.8" fill="#60A5FA" />
+      <rect x="31" y="27" width="4" height="5.5" rx="0.8" fill="#2563EB" />
+      <rect x="37" y="25.5" width="4" height="7" rx="0.8" fill="#F59E0B" />
+      <rect x="43" y="28" width="4" height="4.5" rx="0.8" fill="#10B981" />
+      <line x1="23" y1="40" x2="48" y2="40" stroke="#334155" strokeWidth="2.2" strokeLinecap="round" />
+      <line x1="23" y1="46.5" x2="43" y2="46.5" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+      <line x1="23" y1="53" x2="39" y2="53" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+      {/* Deadline / Send Badge */}
+      <circle cx="57" cy="52" r="11.5" fill={`url(#${uid}-send)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M52 52.5L62.5 47.5L59 58L56.8 54L52 52.5Z" fill="#FFFFFF" stroke="#FFFFFF" strokeWidth="0.8" strokeLinejoin="round" />
+    </svg>
+  );
+};

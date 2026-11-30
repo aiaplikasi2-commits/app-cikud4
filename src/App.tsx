@@ -18,6 +18,7 @@ import { StudentListPage } from './components/StudentListPage';
 import { LettersPage } from './components/LettersPage';
 import { AttendancePage } from './components/AttendancePage';
 import { AgendaHarianPage } from './components/AgendaHarianPage';
+import { ReportsPage } from './components/ReportsPage';
 import { AdminNotificationsPage } from './components/AdminNotificationsPage';
 import { InformationDashboard } from './components/InformationDashboard';
 import {
@@ -43,6 +44,7 @@ type OperatorView =
   | 'tendik'
   | 'surat'
   | 'agenda-harian'
+  | 'laporan'
   | 'notifikasi-admin';
 type GuruView = 'beranda' | 'siswa' | 'absen-siswa' | 'guru' | 'agenda-harian';
 
@@ -63,6 +65,7 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/tendik') return 'tendik';
   if (clean === '/surat') return 'surat';
   if (clean === '/agenda-harian') return 'agenda-harian';
+  if (clean === '/laporan') return 'laporan';
   if (clean === '/notifikasi-admin') return 'notifikasi-admin';
   return 'beranda';
 }
@@ -85,6 +88,7 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'tendik') return '/tendik';
   if (view === 'surat') return '/surat';
   if (view === 'agenda-harian') return '/agenda-harian';
+  if (view === 'laporan') return '/laporan';
   if (view === 'notifikasi-admin') return '/notifikasi-admin';
   return '/';
 }
@@ -96,6 +100,7 @@ function isProtectedOperatorPath(pathname: string): boolean {
     clean === '/manajemen-akun-guru' ||
     clean === '/tendik' ||
     clean === '/surat' ||
+    clean === '/laporan' ||
     clean === '/notifikasi-admin'
   );
 }
@@ -401,7 +406,8 @@ export default function App() {
       menu.id === 'guru' ||
       menu.id === 'tendik' ||
       menu.id === 'surat' ||
-      menu.id === 'agenda-harian'
+      menu.id === 'agenda-harian' ||
+      menu.id === 'laporan'
     ) {
       setOperatorView(menu.id);
       navigateUrl(getPathForOperatorView(menu.id));
@@ -734,6 +740,17 @@ export default function App() {
             schoolName={
               settings.identity.schoolName || publicSchool.schoolName
             }
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              void refreshUnreadNotifications();
+            }}
+          />
+        ) : operatorView === 'laporan' ? (
+          <ReportsPage
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');

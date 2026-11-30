@@ -10,18 +10,24 @@ export type DinasReportStatus =
 export interface DinasReportRecord {
   id: string;
   documentName: string;
-  deadlineDate: string; // YYYY-MM-DD or ''
+  recipient: string; // Tujuan pengiriman (instansi / pihak)
+  reportDate: string; // Tanggal dibuat YYYY-MM-DD or ''
+  deadlineDate: string; // Tanggal deadline YYYY-MM-DD or ''
   status: DinasReportStatus;
   notes: string;
+  sentDate: string; // Tanggal pengiriman YYYY-MM-DD or ''
   createdAt: string;
   updatedAt: string;
 }
 
 export interface DinasReportInputPayload {
   documentName: string;
+  recipient?: string;
+  reportDate?: string;
   deadlineDate?: string;
   status?: DinasReportStatus;
   notes?: string;
+  sentDate?: string;
 }
 
 export interface DashboardAgendaItem {
@@ -58,11 +64,16 @@ export type DashboardDinasSourceType = 'MANUAL_DINAS' | 'AGENDA' | 'SURAT' | 'KG
 export interface DashboardDinasItem {
   id: string;
   documentName: string;
+  recipient: string;
+  reportDate: string; // YYYY-MM-DD or ''
   deadlineDate: string; // YYYY-MM-DD or ''
   status: DinasReportStatus;
   notes: string;
+  sentDate: string; // YYYY-MM-DD or ''
   sourceType: DashboardDinasSourceType;
   isNotStarted: boolean;
+  isIncomplete: boolean;
+  isCompleted: boolean;
   isUnsent: boolean;
   isOverdue: boolean;
   isApproachingDeadline: boolean;
@@ -89,6 +100,10 @@ export interface DashboardInfoStats {
   dinasTotalCount: number;
   dinasPendingCount: number;
   dinasSentCount: number;
+  dinasIncompleteCount: number;
+  dinasCompletedCount: number;
+  dinasOverdueCount: number;
+  dinasApproachingCount: number;
 }
 
 export interface DashboardInfoPayload {

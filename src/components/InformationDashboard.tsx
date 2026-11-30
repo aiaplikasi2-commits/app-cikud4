@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -15,6 +15,8 @@ import {
   Send,
   UserCheck,
   Users,
+  Volume2,
+  VolumeX,
   WifiOff,
 } from 'lucide-react';
 import type { AuthUser, PublicSchoolInfo } from '../types/auth';
@@ -28,6 +30,12 @@ import type {
 import type { AgendaStatus } from '../types/agenda';
 import { resolveAssetUrl } from '../lib/authApi';
 import { fetchDashboardInfo } from '../lib/dashboardInfoApi';
+import {
+  isAudioContextSuspended,
+  playDinasVoiceReminder,
+  stopDinasVoiceReminder,
+  unlockAudioOutput,
+} from '../lib/dinasVoiceReminder';
 
 interface InformationDashboardProps {
   user: AuthUser;
@@ -38,6 +46,9 @@ interface InformationDashboardProps {
 
 const POLL_INTERVAL_MS = 15_000;
 const PAGE_ROTATE_MS = 9_000;
+const DINAS_VOICE_REMINDER_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
+const VOICE_PREF_STORAGE_KEY = 'dashboard_dinas_voice_enabled';
+const DEFAULT_SCHOOL_LOGO_URL = '/assets/aistudio/logo_1128ead8.png';
 
 const AGENDA_PAGE_SIZE = 4;
 const MUTASI_PAGE_SIZE = 5;
@@ -222,10 +233,31 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
+  const [logoError, setLogoError] = useState(false);
 
   const [agendaPage, setAgendaPage] = useState(0);
   const [mutasiPage, setMutasiPage] = useState(0);
   const [dinasPage, setDinasPage] = useState(0);
+
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(VOICE_PREF_STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(() =>
+    isAudioContextSuspended()
+  );
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [lastReminderAt, setLastReminderAt] = useState<number | null>(null);
+
+  const lastReminderAtRef = useRef<number | null>(null);
+  const isSpeakingRef = useRef(false);
+  const voiceEnabledRef = useRef(voiceEnabled);
+  voiceEnabledRef.current = voiceEnabled;
+  const unsentReportsRef = useRef<DashboardDinasItem[]>([]);
 
   const loadDashboard = useCallback(async (isInitial = false) => {
     if (isInitial) setLoading(true);
@@ -288,13 +320,177 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   const marqueeTitle = schoolName
     ? `DASHBOARD INFORMASI SEKOLAH — ${schoolName.toUpperCase()}`
     : 'DASHBOARD INFORMASI SEKOLAH';
-  const logoSrc = resolveAssetUrl(effectiveSchool.logoUrl);
+  const logoSrc =
+    resolveAssetUrl(effectiveSchool.logoUrl) || DEFAULT_SCHOOL_LOGO_URL;
+
+  useEffect(() => {
+    setLogoError(false);
+  }, [logoSrc]);
 
   const agendasToday = data?.agendasToday ?? [];
   const mutasiStudents = data?.mutasiStudents ?? [];
   const dinasReports = data?.dinasReports ?? [];
   const warnings = data?.warnings;
   const stats = data?.stats;
+
+  const unsentReports = useMemo(
+    () =>
+      dinasReports.filter(
+        (item) => item.isUnsent || item.status !== 'SUDAH_DIKIRIM'
+      ),
+    [dinasReports]
+  );
+  unsentReportsRef.current = unsentReports;
+
+  const triggerVoiceReminder = useCallback(
+    async (opts?: { isTest?: boolean }) => {
+      const isTest = Boolean(opts?.isTest);
+      if (!isTest && !voiceEnabledRef.current) return;
+      if (!isTest && unsentReportsRef.current.length === 0) return;
+      if (isSpeakingRef.current && !isTest) return;
+
+      isSpeakingRef.current = true;
+      setIsSpeaking(true);
+      try {
+        await unlockAudioOutput();
+        const result = await playDinasVoiceReminder(unsentReportsRef.current, {
+          isTest,
+        });
+        if (result.blockedByAutoplay) {
+          setAutoplayBlocked(true);
+        } else {
+          setAutoplayBlocked(false);
+          if (unsentReportsRef.current.length > 0 && !isTest) {
+            const spokenNow = Date.now();
+            lastReminderAtRef.current = spokenNow;
+            setLastReminderAt(spokenNow);
+          } else if (isTest && unsentReportsRef.current.length > 0) {
+            const spokenNow = Date.now();
+            lastReminderAtRef.current = spokenNow;
+            setLastReminderAt(spokenNow);
+          }
+        }
+      } finally {
+        isSpeakingRef.current = false;
+        setIsSpeaking(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      stopDinasVoiceReminder();
+    };
+  }, []);
+
+  // Unlock browser audio cleanly on first gesture if TV booted directly into session
+  useEffect(() => {
+    if (!voiceEnabled || !autoplayBlocked) return;
+    const handleUnlock = () => {
+      void unlockAudioOutput().then((ok) => {
+        if (ok) {
+          setAutoplayBlocked(false);
+          if (
+            unsentReportsRef.current.length > 0 &&
+            (lastReminderAtRef.current === null ||
+              Date.now() - lastReminderAtRef.current >=
+                DINAS_VOICE_REMINDER_INTERVAL_MS)
+          ) {
+            void triggerVoiceReminder();
+          }
+        }
+      });
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleUnlock);
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, [voiceEnabled, autoplayBlocked, triggerVoiceReminder]);
+
+  // 30-minute automatic voice reminder scheduler for unsent Dinas reports
+  useEffect(() => {
+    if (!voiceEnabled || !data) return;
+    if (unsentReports.length === 0) return;
+
+    let initialTimer: number | null = null;
+    if (lastReminderAtRef.current === null) {
+      initialTimer = window.setTimeout(() => {
+        if (
+          voiceEnabledRef.current &&
+          unsentReportsRef.current.length > 0 &&
+          lastReminderAtRef.current === null
+        ) {
+          void triggerVoiceReminder();
+        }
+      }, 2000);
+    }
+
+    const scheduler = window.setInterval(() => {
+      if (!voiceEnabledRef.current) return;
+      if (unsentReportsRef.current.length === 0) return;
+      const last = lastReminderAtRef.current;
+      if (
+        last === null ||
+        Date.now() - last >= DINAS_VOICE_REMINDER_INTERVAL_MS
+      ) {
+        void triggerVoiceReminder();
+      }
+    }, 10_000);
+
+    return () => {
+      if (initialTimer !== null) window.clearTimeout(initialTimer);
+      window.clearInterval(scheduler);
+    };
+  }, [voiceEnabled, data, unsentReports.length, triggerVoiceReminder]);
+
+  const handleToggleVoice = async () => {
+    if (!voiceEnabled) {
+      setVoiceEnabled(true);
+      try {
+        window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, 'true');
+      } catch {
+        // Ignore storage error
+      }
+      await unlockAudioOutput();
+      setAutoplayBlocked(false);
+      await triggerVoiceReminder({ isTest: unsentReports.length === 0 });
+      return;
+    }
+
+    if (autoplayBlocked) {
+      await unlockAudioOutput();
+      setAutoplayBlocked(false);
+      await triggerVoiceReminder({ isTest: unsentReports.length === 0 });
+      return;
+    }
+
+    stopDinasVoiceReminder();
+    setIsSpeaking(false);
+    isSpeakingRef.current = false;
+    setVoiceEnabled(false);
+    try {
+      window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, 'false');
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const handleTestVoice = async () => {
+    if (!voiceEnabled) {
+      setVoiceEnabled(true);
+      try {
+        window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, 'true');
+      } catch {
+        // Ignore storage error
+      }
+    }
+    await unlockAudioOutput();
+    setAutoplayBlocked(false);
+    await triggerVoiceReminder({ isTest: true });
+  };
 
   const pagedAgenda = useMemo(
     () => paginateItems<DashboardAgendaItem>(agendasToday, agendaPage, AGENDA_PAGE_SIZE),
@@ -333,10 +529,12 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
       <header className="shrink-0 bg-[#0D274D] text-white border-b border-[#1E3F73] px-3 sm:px-5 lg:px-6 py-2.5 lg:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="w-10 h-10 lg:w-12 lg:h-12 rounded-xl bg-white border border-white/80 flex items-center justify-center shrink-0 overflow-hidden p-1">
-            {logoSrc ? (
+            {!logoError ? (
               <img
                 src={logoSrc}
                 alt={schoolName ? `Logo ${schoolName}` : 'Logo Sekolah'}
+                referrerPolicy="no-referrer"
+                onError={() => setLogoError(true)}
                 className="w-full h-full object-contain"
               />
             ) : (
@@ -363,7 +561,7 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+        <div className="flex items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0 flex-wrap">
           <div className="text-left sm:text-right leading-tight">
             <div className="text-xs sm:text-sm font-semibold text-sky-200">
               {formatLongIndonesianDate(now)}
@@ -373,16 +571,64 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            disabled={loggingOut}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 px-3 py-2 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-            title="Keluar dari Dashboard Informasi"
-          >
-            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{loggingOut ? 'Keluar...' : 'Logout'}</span>
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleToggleVoice()}
+              title={
+                !voiceEnabled
+                  ? 'Aktifkan pengingat suara 30 menit'
+                  : autoplayBlocked
+                    ? 'Klik sekali untuk mengizinkan suara pengingat pada browser TV'
+                    : 'Pengingat suara aktif setiap 30 menit (klik untuk matikan)'
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                !voiceEnabled
+                  ? 'bg-white/8 hover:bg-white/15 border-white/20 text-slate-300'
+                  : autoplayBlocked
+                    ? 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
+                    : isSpeaking
+                      ? 'bg-emerald-500 border-emerald-400 text-white'
+                      : 'bg-white/12 hover:bg-white/20 border-white/25 text-white'
+              }`}
+            >
+              {voiceEnabled ? (
+                <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {!voiceEnabled
+                  ? 'Suara Mati'
+                  : autoplayBlocked
+                    ? 'Aktifkan Suara'
+                    : isSpeaking
+                      ? 'Mengingatkan...'
+                      : 'Suara 30m'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleTestVoice()}
+              disabled={isSpeaking}
+              title="Uji suara pengingat sekarang"
+              className="inline-flex items-center gap-1 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-50 border border-white/20 px-2.5 py-2 text-xs font-bold text-sky-100 transition-colors cursor-pointer shrink-0"
+            >
+              <span>Tes</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={loggingOut}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/12 hover:bg-white/20 border border-white/20 px-3 py-2 text-xs font-bold text-white transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+              title="Keluar dari Dashboard Informasi"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{loggingOut ? 'Keluar...' : 'Logout'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -772,11 +1018,21 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
         <span className="font-medium">
           Papan Informasi Sekolah (Tampilan Baca-Saja) · Terhubung langsung dengan data administrasi sekolah
         </span>
-        <span className="font-semibold text-slate-700 tabular-nums">
-          {lastSyncedAt
-            ? `Pembaruan terakhir: ${formatJakartaClock(lastSyncedAt)}`
-            : 'Menyiapkan data...'}
-        </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-semibold text-slate-700 tabular-nums">
+          {voiceEnabled && unsentReports.length > 0 && lastReminderAt !== null && (
+            <span className="text-rose-700">
+              Pengingat suara berikutnya:{' '}
+              {formatJakartaClock(
+                new Date(lastReminderAt + DINAS_VOICE_REMINDER_INTERVAL_MS)
+              )}
+            </span>
+          )}
+          <span>
+            {lastSyncedAt
+              ? `Pembaruan terakhir: ${formatJakartaClock(lastSyncedAt)}`
+              : 'Menyiapkan data...'}
+          </span>
+        </div>
       </footer>
     </div>
   );

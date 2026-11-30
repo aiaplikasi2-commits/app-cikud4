@@ -57,6 +57,10 @@ import {
   DinasReportStoreError,
 } from './server/dinasReportStore.ts';
 import { buildDashboardInfoPayload } from './server/dashboardInfoService.ts';
+import {
+  DinasVoiceTtsError,
+  synthesizeNaturalDinasReminderAudio,
+} from './server/dinasVoiceTts.ts';
 import type {
   AttendanceContextInfo,
   AttendanceKetColumnMode,
@@ -73,7 +77,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
-const STORAGE_DIR = path.resolve(__dirname, 'storage');
+const STORAGE_DIR = process.env.STORAGE_DIR?.trim()
+  ? path.resolve(process.env.STORAGE_DIR.trim())
+  : path.resolve(__dirname, 'storage');
 const UPLOADS_DIR = path.resolve(STORAGE_DIR, 'uploads');
 const SETTINGS_FILE = path.resolve(STORAGE_DIR, 'school-settings.json');
 
@@ -3285,6 +3291,33 @@ async function startServer() {
         res.json(payload);
       } catch {
         res.status(500).json({ error: 'Gagal memuat data Dashboard Informasi Sekolah.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dashboard-info/voice-reminder',
+    requireAuth,
+    requireRoles('DASHBOARD_INFO', 'OPERATOR'),
+    express.json({ limit: '64kb' }),
+    async (req, res) => {
+      try {
+        const result = await synthesizeNaturalDinasReminderAudio(
+          req.body?.text
+        );
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          audioBase64: result.audioBase64,
+          mimeType: result.mimeType,
+        });
+      } catch (err) {
+        if (err instanceof DinasVoiceTtsError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res
+          .status(500)
+          .json({ error: 'Gagal menghasilkan audio pengingat suara.' });
       }
     }
   );

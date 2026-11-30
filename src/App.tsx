@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, Bell, LogOut, WifiOff } from 'lucide-react';
 import { SchoolHeader } from './components/SchoolHeader';
 import { AdminAvatarIcon } from './components/MenuIcons';
@@ -28,11 +28,9 @@ import {
 import { EMPTY_SCHOOL_SETTINGS, SchoolSettings } from './types/settings';
 import type { AuthUser, PublicSchoolInfo } from './types/auth';
 import type { StudentRecord } from './types/student';
-import { buildAuthHeaders, fetchAuthStatus, logoutUser } from './lib/authApi';
+import { fetchAuthStatus, logoutUser } from './lib/authApi';
 import { fetchAdminUnreadCount } from './lib/notificationApi';
 import { loadSchoolSettings } from './lib/settingsStorage';
-import { auth, onAuthStateChanged, type FirebaseUser } from './lib/firebase';
-import { runFullCloudSync } from './lib/firestoreSync';
 import { PWAPromptBanner } from './components/PWAPromptBanner';
 
 type OperatorView =
@@ -136,8 +134,6 @@ export default function App() {
   const [letterPreselectedStudent, setLetterPreselectedStudent] =
     useState<StudentRecord | null>(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
-  const [cloudUser, setCloudUser] = useState<FirebaseUser | null>(null);
-  const cloudSyncLockRef = useRef(false);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -186,13 +182,6 @@ export default function App() {
     refreshAuth();
   }, [refreshAuth]);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (fbUser) => {
-      setCloudUser(fbUser && fbUser.emailVerified ? fbUser : null);
-    });
-    return () => unsub();
-  }, []);
-
   const refreshUnreadNotifications = useCallback(async () => {
     try {
       const count = await fetchAdminUnreadCount();
@@ -201,61 +190,6 @@ export default function App() {
       // Ignore transient error when fetching unread badge count
     }
   }, []);
-
-  useEffect(() => {
-    if (authLoading || !isOnline || !cloudUser || !cloudUser.emailVerified) {
-      return;
-    }
-    if (cloudSyncLockRef.current) return;
-
-    const isOperator = currentUser?.role === 'OPERATOR';
-    // Only auto-restore before setup or auto-sync when Operator is logged in
-    if (!needsInitialSetup && !isOperator) {
-      return;
-    }
-
-    cloudSyncLockRef.current = true;
-    runFullCloudSync(buildAuthHeaders(), isOperator)
-      .then(async (summary) => {
-        const restoredSomething =
-          summary.restoredFromCloud.accounts > 0 ||
-          summary.restoredFromCloud.students > 0 ||
-          summary.restoredFromCloud.teachers > 0 ||
-          summary.restoredFromCloud.letters > 0 ||
-          summary.restoredFromCloud.attendance > 0 ||
-          summary.restoredFromCloud.agendas > 0 ||
-          summary.restoredFromCloud.notifications > 0 ||
-          summary.restoredFromCloud.settingsUpdated;
-        if (restoredSomething) {
-          await refreshAuth();
-          if (isOperator) {
-            const loaded = await loadSchoolSettings();
-            setSettings(loaded);
-            setPublicSchool({
-              schoolName: loaded.identity.schoolName,
-              city: loaded.identity.city,
-              department: loaded.identity.department,
-              logoUrl: loaded.files.logo?.url ?? null,
-            });
-            await refreshUnreadNotifications();
-          }
-        }
-      })
-      .catch((err) => {
-        console.error('Sinkronisasi otomatis Database Online gagal:', err);
-      })
-      .finally(() => {
-        cloudSyncLockRef.current = false;
-      });
-  }, [
-    authLoading,
-    isOnline,
-    cloudUser,
-    currentUser?.role,
-    needsInitialSetup,
-    refreshAuth,
-    refreshUnreadNotifications,
-  ]);
 
   // Enforce RBAC and URL consistency on auth state change and browser history navigation
   useEffect(() => {
@@ -523,7 +457,6 @@ export default function App() {
             navigateUrl('/login', true);
           }}
           onAuthenticated={handleAuthenticated}
-          onCloudRestored={() => refreshAuth()}
         />
       </>
     );
@@ -696,7 +629,6 @@ export default function App() {
         ) : operatorView === 'pengaturan' ? (
           <SettingsPage
             settings={settings}
-            cloudUser={cloudUser}
             onSettingsChange={handleSettingsChange}
             onBack={() => {
               setOperatorView('beranda');

@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Building2,
   CheckCircle2,
-  CloudDownload,
   Eye,
   EyeOff,
   KeyRound,
@@ -16,7 +15,6 @@ import {
 } from 'lucide-react';
 import type { AuthUser, PublicSchoolInfo } from '../types/auth';
 import {
-  buildAuthHeaders,
   confirmPasswordReset,
   loginUser,
   requestForgotPassword,
@@ -24,8 +22,6 @@ import {
   setupInitialOperator,
   validateResetToken,
 } from '../lib/authApi';
-import { signInWithGoogleForCloudSync } from '../lib/firebase';
-import { runFullCloudSync } from '../lib/firestoreSync';
 
 interface LoginPageProps {
   school: PublicSchoolInfo;
@@ -34,7 +30,6 @@ interface LoginPageProps {
   resetToken?: string | null;
   onClearResetToken?: () => void;
   onAuthenticated: (user: AuthUser) => void;
-  onCloudRestored?: () => Promise<void> | void;
 }
 
 type AuthScreenMode = 'login' | 'forgot' | 'reset';
@@ -46,11 +41,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   resetToken,
   onClearResetToken,
   onAuthenticated,
-  onCloudRestored,
 }) => {
   const [logoError, setLogoError] = useState(false);
-  const [cloudRestoring, setCloudRestoring] = useState(false);
-  const [cloudNotice, setCloudNotice] = useState<string | null>(null);
 
   // Mode: login | forgot | reset
   const [mode, setMode] = useState<AuthScreenMode>(
@@ -265,40 +257,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const handleRestoreFromCloud = async () => {
-    setErrorMsg(null);
-    setCloudNotice(null);
-    setCloudRestoring(true);
-    try {
-      const fbUser = await signInWithGoogleForCloudSync();
-      if (!fbUser.emailVerified) {
-        setErrorMsg('Email akun Google belum terverifikasi.');
-        return;
-      }
-      const summary = await runFullCloudSync(buildAuthHeaders(), false);
-      if (summary.restoredFromCloud.hasData) {
-        await onCloudRestored?.();
-        setCloudNotice(
-          `Data sekolah berhasil dipulihkan dari Database Online (${fbUser.email || 'Google'}). Silakan login menggunakan akun Operator atau Guru Anda.`
-        );
-      } else {
-        setCloudNotice(
-          `Terhubung ke ${fbUser.email || 'Google'}. Belum ada cadangan data sekolah di database online untuk akun ini. Silakan lengkapi formulir Operator awal di bawah agar data otomatis tersimpan online.`
-        );
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
-        setErrorMsg('Proses masuk Google dibatalkan.');
-      } else {
-        setErrorMsg(
-          'Gagal memulihkan data dari Database Online. Pastikan akun Google yang dipilih sama dengan akun yang digunakan saat sinkronisasi.'
-        );
-      }
-    } finally {
-      setCloudRestoring(false);
-    }
-  };
 
   const handleForgotSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -407,16 +365,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </div>
             )}
 
-            {cloudNotice && (
-              <div
-                role="status"
-                className="mb-4 flex items-start gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-800 font-medium"
-              >
-                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
-                <span>{cloudNotice}</span>
-              </div>
-            )}
-
             {errorMsg && (
               <div
                 role="alert"
@@ -429,30 +377,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
             {needsInitialSetup ? (
               <form onSubmit={handleSetupSubmit} className="space-y-3.5" noValidate>
-                <div className="rounded-xl bg-emerald-50/80 border border-emerald-200 px-3.5 py-3 text-xs text-slate-700 space-y-2">
-                  <div className="flex items-start gap-2.5">
-                    <CloudDownload className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
-                    <div>
-                      <p className="font-bold text-emerald-950">
-                        Pulihkan dari Database Online
-                      </p>
-                      <p className="mt-0.5 text-emerald-900/80">
-                        Jika sekolah sudah pernah menyimpan data, hubungkan akun Google untuk memulihkan akun, pengaturan, siswa, dan guru.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleRestoreFromCloud}
-                    disabled={cloudRestoring || submitting}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 px-3 py-2 text-xs font-bold text-white transition-colors cursor-pointer"
-                  >
-                    <CloudDownload className="w-3.5 h-3.5" />
-                    {cloudRestoring
-                      ? 'Memulihkan Data Sekolah...'
-                      : 'Pulihkan Data via Google'}
-                  </button>
-                </div>
 
                 <div className="flex items-start gap-2.5 rounded-xl bg-blue-50/80 border border-blue-200 px-3.5 py-3 text-xs text-slate-700">
                   <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-blue-700" />

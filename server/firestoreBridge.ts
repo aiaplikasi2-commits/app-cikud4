@@ -44,6 +44,37 @@ import type {
   DinasReportRecord,
   DinasReportStatus,
 } from '../src/types/dashboardInfo.ts';
+import type {
+  FinanceCategory,
+  FinanceFundSource,
+  FinanceRecord,
+  FinanceTxType,
+} from '../src/types/finance.ts';
+import type {
+  AssetCategory,
+  AssetCondition,
+  AssetFundSource,
+  BookBorrowerType,
+  BookCategory,
+  BookLoanStatus,
+  InventoryItemRecord,
+  LibraryBookRecord,
+  LibraryLoanRecord,
+  SarprasStoreSnapshot,
+} from '../src/types/sarpras.ts';
+import type {
+  GuestLogRecord,
+  GuestVisitorType,
+  IncidentCategory,
+  IncidentLogRecord,
+  SchoolDocCategory,
+  SchoolDocumentChunkSyncPayload,
+  SchoolDocumentRecord,
+  SchoolOpsStoreSnapshot,
+  StaffAttendanceEntry,
+  StaffAttendanceSheet,
+  StaffAttendanceStatus,
+} from '../src/types/schoolOps.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,6 +117,10 @@ export interface BridgeSnapshotPayload {
   kgb: KgbStoreSnapshot;
   kgbFiles: KgbFileSyncPayload[];
   dinasReports: DinasReportRecord[];
+  finance: FinanceRecord[];
+  sarpras: SarprasStoreSnapshot;
+  schoolOps: SchoolOpsStoreSnapshot;
+  schoolDocFiles: SchoolDocumentChunkSyncPayload[];
 }
 
 export interface BridgeRestoreIncoming {
@@ -101,6 +136,10 @@ export interface BridgeRestoreIncoming {
   kgb: KgbStoreSnapshot;
   kgbFiles: KgbFileSyncPayload[];
   dinasReports: DinasReportRecord[];
+  finance: FinanceRecord[];
+  sarpras: SarprasStoreSnapshot;
+  schoolOps: SchoolOpsStoreSnapshot;
+  schoolDocFiles: SchoolDocumentChunkSyncPayload[];
 }
 
 export interface BridgeSyncResult {
@@ -1407,6 +1446,624 @@ function fromCloudDinasReportDoc(data: DocumentData): DinasReportRecord {
   };
 }
 
+function sanitizeFinanceType(val: unknown): FinanceTxType {
+  return String(val ?? '').trim().toUpperCase() === 'MASUK'
+    ? 'MASUK'
+    : 'KELUAR';
+}
+
+function sanitizeFinanceFundSource(val: unknown): FinanceFundSource {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'BOP_DAERAH' || s === 'KOMITE' || s === 'LAINNYA') return s;
+  return 'BOS_REGULER';
+}
+
+function sanitizeFinanceCategory(val: unknown): FinanceCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'OPERASIONAL_SEKOLAH' ||
+    s === 'BELANJA_BARANG_JASA' ||
+    s === 'BELANJA_MODAL_SARPRAS' ||
+    s === 'HONOR_PEGAWAI' ||
+    s === 'PEMELIHARAAN' ||
+    s === 'KEGIATAN_SISWA' ||
+    s === 'PENERIMAAN_DANA'
+  ) {
+    return s;
+  }
+  return 'LAINNYA';
+}
+
+function buildFinancePayload(
+  entry: FinanceRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(entry.id, 128),
+    txDate: cut(entry.txDate, 20),
+    type: sanitizeFinanceType(entry.type),
+    fundSource: sanitizeFinanceFundSource(entry.fundSource),
+    category: sanitizeFinanceCategory(entry.category),
+    description: cut(entry.description, 240) || 'Transaksi Keuangan',
+    proofNumber: cut(entry.proofNumber, 80),
+    amount: Math.round(clampKgbNum(entry.amount, 0, 100_000_000_000, 0)),
+    notes: cut(entry.notes, 500),
+    createdByName: cut(entry.createdByName, 150),
+    clientCreatedAt: cut(entry.createdAt, 64),
+    clientUpdatedAt: cut(entry.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudFinanceDoc(data: DocumentData): FinanceRecord {
+  return {
+    id: String(data.id ?? ''),
+    txDate: String(data.txDate ?? ''),
+    type: sanitizeFinanceType(data.type),
+    fundSource: sanitizeFinanceFundSource(data.fundSource),
+    category: sanitizeFinanceCategory(data.category),
+    description: String(data.description ?? ''),
+    proofNumber: String(data.proofNumber ?? ''),
+    amount: Math.round(clampKgbNum(data.amount, 0, 100_000_000_000, 0)),
+    notes: String(data.notes ?? ''),
+    createdByName: String(data.createdByName ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function sanitizeAssetCategory(val: unknown): AssetCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'MEBELAIR' ||
+    s === 'ELEKTRONIK_IT' ||
+    s === 'ALAT_PERAGA' ||
+    s === 'FASILITAS_RUANG' ||
+    s === 'OLAHRAGA_SENI'
+  ) {
+    return s;
+  }
+  return 'LAINNYA';
+}
+
+function sanitizeAssetCondition(val: unknown): AssetCondition {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'RUSAK_RINGAN' || s === 'RUSAK_BERAT') return s;
+  return 'BAIK';
+}
+
+function sanitizeAssetFundSource(val: unknown): AssetFundSource {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'PEMDA' || s === 'HIBAH' || s === 'LAINNYA') return s;
+  return 'BOS';
+}
+
+function buildInventoryPayload(
+  item: InventoryItemRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(item.id, 128),
+    itemCode: cut(item.itemCode, 60),
+    name: cut(item.name, 200) || 'Barang Inventaris',
+    category: sanitizeAssetCategory(item.category),
+    roomLocation: cut(item.roomLocation, 120),
+    quantity: Math.round(clampKgbNum(item.quantity, 0, 1_000_000, 0)),
+    unit: cut(item.unit, 40),
+    condition: sanitizeAssetCondition(item.condition),
+    acquisitionYear: cut(item.acquisitionYear, 10),
+    fundSource: sanitizeAssetFundSource(item.fundSource),
+    unitValue: Math.round(clampKgbNum(item.unitValue, 0, 100_000_000_000, 0)),
+    notes: cut(item.notes, 500),
+    clientCreatedAt: cut(item.createdAt, 64),
+    clientUpdatedAt: cut(item.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudInventoryDoc(data: DocumentData): InventoryItemRecord {
+  return {
+    id: String(data.id ?? ''),
+    itemCode: String(data.itemCode ?? ''),
+    name: String(data.name ?? ''),
+    category: sanitizeAssetCategory(data.category),
+    roomLocation: String(data.roomLocation ?? ''),
+    quantity: Math.round(clampKgbNum(data.quantity, 0, 1_000_000, 0)),
+    unit: String(data.unit ?? 'Unit'),
+    condition: sanitizeAssetCondition(data.condition),
+    acquisitionYear: String(data.acquisitionYear ?? ''),
+    fundSource: sanitizeAssetFundSource(data.fundSource),
+    unitValue: Math.round(clampKgbNum(data.unitValue, 0, 100_000_000_000, 0)),
+    notes: String(data.notes ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function sanitizeBookCategory(val: unknown): BookCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'FIKSI' ||
+    s === 'REFERENSI' ||
+    s === 'PENUNJANG' ||
+    s === 'LAINNYA'
+  ) {
+    return s;
+  }
+  return 'BUKU_PAKET';
+}
+
+function buildLibraryBookPayload(
+  book: LibraryBookRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(book.id, 128),
+    bookCode: cut(book.bookCode, 60),
+    title: cut(book.title, 240) || 'Buku Perpustakaan',
+    author: cut(book.author, 160),
+    publisher: cut(book.publisher, 160),
+    category: sanitizeBookCategory(book.category),
+    totalStock: Math.round(clampKgbNum(book.totalStock, 0, 100_000, 0)),
+    shelfLocation: cut(book.shelfLocation, 80),
+    notes: cut(book.notes, 400),
+    clientCreatedAt: cut(book.createdAt, 64),
+    clientUpdatedAt: cut(book.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudLibraryBookDoc(data: DocumentData): LibraryBookRecord {
+  return {
+    id: String(data.id ?? ''),
+    bookCode: String(data.bookCode ?? ''),
+    title: String(data.title ?? ''),
+    author: String(data.author ?? ''),
+    publisher: String(data.publisher ?? ''),
+    category: sanitizeBookCategory(data.category),
+    totalStock: Math.round(clampKgbNum(data.totalStock, 0, 100_000, 0)),
+    shelfLocation: String(data.shelfLocation ?? ''),
+    notes: String(data.notes ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function sanitizeBookLoanStatus(val: unknown): BookLoanStatus {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'DIKEMBALIKAN' || s === 'HILANG') return s;
+  return 'DIPINJAM';
+}
+
+function sanitizeBookBorrowerType(val: unknown): BookBorrowerType {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'GURU' || s === 'TENDIK') return s;
+  return 'SISWA';
+}
+
+function buildLibraryLoanPayload(
+  loan: LibraryLoanRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(loan.id, 128),
+    bookId: cut(loan.bookId, 128) || 'unknown',
+    bookTitle: cut(loan.bookTitle, 240),
+    borrowerType: sanitizeBookBorrowerType(loan.borrowerType),
+    borrowerId: cut(loan.borrowerId, 128),
+    borrowerName: cut(loan.borrowerName, 180) || 'Peminjam',
+    borrowerClassOrRole: cut(loan.borrowerClassOrRole, 80),
+    quantity: Math.round(clampKgbNum(loan.quantity, 1, 10_000, 1)),
+    loanDate: cut(loan.loanDate, 20),
+    dueDate: cut(loan.dueDate, 20),
+    returnDate: cut(loan.returnDate, 20),
+    status: sanitizeBookLoanStatus(loan.status),
+    notes: cut(loan.notes, 300),
+    clientCreatedAt: cut(loan.createdAt, 64),
+    clientUpdatedAt: cut(loan.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudLibraryLoanDoc(data: DocumentData): LibraryLoanRecord {
+  return {
+    id: String(data.id ?? ''),
+    bookId: String(data.bookId ?? ''),
+    bookTitle: String(data.bookTitle ?? ''),
+    borrowerType: sanitizeBookBorrowerType(data.borrowerType),
+    borrowerId: String(data.borrowerId ?? ''),
+    borrowerName: String(data.borrowerName ?? ''),
+    borrowerClassOrRole: String(data.borrowerClassOrRole ?? ''),
+    quantity: Math.round(clampKgbNum(data.quantity, 1, 10_000, 1)),
+    loanDate: String(data.loanDate ?? ''),
+    dueDate: String(data.dueDate ?? ''),
+    returnDate: String(data.returnDate ?? ''),
+    status: sanitizeBookLoanStatus(data.status),
+    notes: String(data.notes ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function sanitizeStaffStatus(val: unknown): StaffAttendanceStatus | '' {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'HADIR' ||
+    s === 'DINAS_LUAR' ||
+    s === 'SAKIT' ||
+    s === 'IZIN' ||
+    s === 'CUTI'
+  ) {
+    return s;
+  }
+  return '';
+}
+
+function sanitizeGuestVisitorType(val: unknown): GuestVisitorType {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'PENGAWAS' || s === 'DINAS' || s === 'WALI_MURID') return s;
+  return 'TAMU_UMUM';
+}
+
+function sanitizeIncidentCategory(val: unknown): IncidentCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'UKS_KESEHATAN' ||
+    s === 'KEDISIPLINAN' ||
+    s === 'PRESTASI' ||
+    s === 'KONSELING'
+  ) {
+    return s;
+  }
+  return 'LAINNYA';
+}
+
+function sanitizeSchoolDocCategory(val: unknown): SchoolDocCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'SK_SEKOLAH' ||
+    s === 'AKREDITASI' ||
+    s === 'KURIKULUM_JADWAL' ||
+    s === 'KEPEGAWAIAN' ||
+    s === 'KESISWAAN' ||
+    s === 'SARPRAS_KEUANGAN'
+  ) {
+    return s;
+  }
+  return 'LAINNYA';
+}
+
+function buildStaffSheetOpPayload(
+  sheet: StaffAttendanceSheet,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const cleanEntries: Record<string, StaffAttendanceEntry> = {};
+  let count = 0;
+  for (const [tid, entry] of Object.entries(sheet.entries || {})) {
+    if (count >= 150) break;
+    const cleanTid = cut(tid, 128).trim();
+    if (!cleanTid || !entry) continue;
+    cleanEntries[cleanTid] = {
+      teacherId: cleanTid,
+      teacherName: cut(entry.teacherName, 160),
+      teacherNip: cut(entry.teacherNip, 40),
+      roleLabel: cut(entry.roleLabel, 80),
+      status: sanitizeStaffStatus(entry.status),
+      checkInTime: cut(entry.checkInTime, 10),
+      isDutyOfficer: Boolean(entry.isDutyOfficer),
+      note: cut(entry.note, 200),
+    };
+    count++;
+  }
+  const docId = `sheet_${cut(sheet.date, 20)}`;
+  return {
+    docId,
+    payload: {
+      ownerUid,
+      id: docId,
+      kind: 'STAFF_SHEET',
+      recordDate: cut(sheet.date, 20),
+      title: `Presensi PTK ${cut(sheet.date, 20)}`,
+      data: {
+        date: cut(sheet.date, 20),
+        dutyNotes: cut(sheet.dutyNotes, 500),
+        updatedBy: cut(sheet.updatedBy, 150),
+      },
+      entries: cleanEntries,
+      clientCreatedAt: cut(sheet.updatedAt, 64),
+      clientUpdatedAt: cut(sheet.updatedAt, 64),
+      createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+  };
+}
+
+function buildGuestOpPayload(
+  guest: GuestLogRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(guest.id, 128),
+    kind: 'GUEST_LOG',
+    recordDate: cut(guest.visitDate, 20),
+    title: cut(guest.guestName, 200) || 'Tamu Sekolah',
+    data: {
+      visitDate: cut(guest.visitDate, 20),
+      visitTime: cut(guest.visitTime, 10),
+      guestName: cut(guest.guestName, 160),
+      institution: cut(guest.institution, 180),
+      visitorType: sanitizeGuestVisitorType(guest.visitorType),
+      purpose: cut(guest.purpose, 400),
+      metWith: cut(guest.metWith, 160),
+      phone: cut(guest.phone, 40),
+      notes: cut(guest.notes, 300),
+      createdByName: cut(guest.createdByName, 150),
+    },
+    entries: {},
+    clientCreatedAt: cut(guest.createdAt, 64),
+    clientUpdatedAt: cut(guest.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function buildIncidentOpPayload(
+  inc: IncidentLogRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(inc.id, 128),
+    kind: 'INCIDENT_LOG',
+    recordDate: cut(inc.incidentDate, 20),
+    title: cut(inc.title, 200) || 'Catatan Kejadian',
+    data: {
+      incidentDate: cut(inc.incidentDate, 20),
+      studentId: cut(inc.studentId, 128),
+      studentName: cut(inc.studentName, 160),
+      className: cut(inc.className, 80),
+      category: sanitizeIncidentCategory(inc.category),
+      description: cut(inc.description, 1000),
+      handling: cut(inc.handling, 500),
+      recordedByName: cut(inc.recordedByName, 150),
+    },
+    entries: {},
+    clientCreatedAt: cut(inc.createdAt, 64),
+    clientUpdatedAt: cut(inc.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function buildSchoolDocOpPayload(
+  docItem: SchoolDocumentRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(docItem.id, 128),
+    kind: 'SCHOOL_DOC',
+    recordDate: cut(docItem.documentDate, 20),
+    title: cut(docItem.title, 220) || 'Dokumen Sekolah',
+    data: {
+      category: sanitizeSchoolDocCategory(docItem.category),
+      documentNumber: cut(docItem.documentNumber, 120),
+      documentDate: cut(docItem.documentDate, 20),
+      academicYear: cut(docItem.academicYear, 40),
+      notes: cut(docItem.notes, 400),
+      fileName: cut(docItem.fileName, 200),
+      fileOriginalName: cut(docItem.fileOriginalName, 200),
+      fileMimeType: cut(docItem.fileMimeType, 80),
+      fileSize: Math.round(clampKgbNum(docItem.fileSize, 0, 10_485_760, 0)),
+      uploadedByName: cut(docItem.uploadedByName, 150),
+    },
+    entries: {},
+    clientCreatedAt: cut(docItem.createdAt, 64),
+    clientUpdatedAt: cut(docItem.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudStaffSheetOp(data: DocumentData): StaffAttendanceSheet | null {
+  const meta = (data.data || {}) as Record<string, unknown>;
+  const date = String(meta.date ?? data.recordDate ?? '').trim();
+  if (!date) return null;
+  const rawEntries = (data.entries || {}) as Record<
+    string,
+    Partial<StaffAttendanceEntry>
+  >;
+  const entries: Record<string, StaffAttendanceEntry> = {};
+  for (const [tid, entry] of Object.entries(rawEntries)) {
+    if (!tid || !entry) continue;
+    entries[tid] = {
+      teacherId: String(entry.teacherId ?? tid),
+      teacherName: String(entry.teacherName ?? ''),
+      teacherNip: String(entry.teacherNip ?? ''),
+      roleLabel: String(entry.roleLabel ?? ''),
+      status: sanitizeStaffStatus(entry.status),
+      checkInTime: String(entry.checkInTime ?? ''),
+      isDutyOfficer: Boolean(entry.isDutyOfficer),
+      note: String(entry.note ?? ''),
+    };
+  }
+  return {
+    date,
+    dutyNotes: String(meta.dutyNotes ?? ''),
+    updatedBy: String(meta.updatedBy ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+    entries,
+  };
+}
+
+function fromCloudGuestOp(data: DocumentData): GuestLogRecord {
+  const meta = (data.data || {}) as Record<string, unknown>;
+  return {
+    id: String(data.id ?? ''),
+    visitDate: String(meta.visitDate ?? data.recordDate ?? ''),
+    visitTime: String(meta.visitTime ?? ''),
+    guestName: String(meta.guestName ?? data.title ?? ''),
+    institution: String(meta.institution ?? ''),
+    visitorType: sanitizeGuestVisitorType(meta.visitorType),
+    purpose: String(meta.purpose ?? ''),
+    metWith: String(meta.metWith ?? ''),
+    phone: String(meta.phone ?? ''),
+    notes: String(meta.notes ?? ''),
+    createdByName: String(meta.createdByName ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function fromCloudIncidentOp(data: DocumentData): IncidentLogRecord {
+  const meta = (data.data || {}) as Record<string, unknown>;
+  return {
+    id: String(data.id ?? ''),
+    incidentDate: String(meta.incidentDate ?? data.recordDate ?? ''),
+    studentId: String(meta.studentId ?? ''),
+    studentName: String(meta.studentName ?? ''),
+    className: String(meta.className ?? ''),
+    category: sanitizeIncidentCategory(meta.category),
+    title: String(data.title ?? ''),
+    description: String(meta.description ?? ''),
+    handling: String(meta.handling ?? ''),
+    recordedByName: String(meta.recordedByName ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function fromCloudSchoolDocOp(data: DocumentData): SchoolDocumentRecord {
+  const meta = (data.data || {}) as Record<string, unknown>;
+  return {
+    id: String(data.id ?? ''),
+    title: String(data.title ?? ''),
+    category: sanitizeSchoolDocCategory(meta.category),
+    documentNumber: String(meta.documentNumber ?? ''),
+    documentDate: String(meta.documentDate ?? data.recordDate ?? ''),
+    academicYear: String(meta.academicYear ?? ''),
+    notes: String(meta.notes ?? ''),
+    fileName: String(meta.fileName ?? ''),
+    fileOriginalName: String(meta.fileOriginalName ?? ''),
+    fileMimeType: String(meta.fileMimeType ?? 'application/pdf'),
+    fileSize: Math.round(clampKgbNum(meta.fileSize, 0, 10_485_760, 0)),
+    uploadedByName: String(meta.uploadedByName ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function buildSchoolDocChunkPayloads(
+  file: SchoolDocumentChunkSyncPayload,
+  ownerUid: string,
+  existingMap: Map<string, DocumentData>
+): Array<{ chunkDocId: string; data: Record<string, unknown> }> {
+  const dataUrl = String(file.dataUrl || '');
+  if (!dataUrl || !file.docId) return [];
+
+  const slices: string[] = [];
+  for (let i = 0; i < dataUrl.length; i += KGB_FILE_CHUNK_LENGTH) {
+    slices.push(dataUrl.slice(i, i + KGB_FILE_CHUNK_LENGTH));
+  }
+  if (slices.length === 0 || slices.length > 32) return [];
+
+  const allowedMime = [
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+  ].includes(file.mimeType)
+    ? file.mimeType
+    : 'application/pdf';
+
+  return slices.map((chunkStr, idx) => {
+    const chunkDocId = `${cut(file.docId, 110)}_p${idx}`;
+    const prev = existingMap.get(chunkDocId);
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    return {
+      chunkDocId,
+      data: {
+        ownerUid: effectiveOwner,
+        id: chunkDocId,
+        docId: cut(file.docId, 128),
+        chunkIndex: idx,
+        totalChunks: slices.length,
+        fileName: cut(file.fileName, 200) || 'dokumen-sekolah',
+        originalName: cut(file.originalName, 200),
+        mimeType: allowedMime,
+        size: Math.round(clampKgbNum(file.size, 0, 10_485_760, 0)),
+        dataUrlChunk: chunkStr,
+        clientUpdatedAt: cut(file.updatedAt, 64),
+        createdAt: prev?.createdAt || FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+    };
+  });
+}
+
+function reassembleSchoolDocChunks(
+  chunksMap: Map<string, DocumentData>
+): SchoolDocumentChunkSyncPayload[] {
+  const byDoc = new Map<string, DocumentData[]>();
+  chunksMap.forEach((val) => {
+    const docId = String(val.docId ?? '').trim();
+    if (!docId) return;
+    const list = byDoc.get(docId) || [];
+    list.push(val);
+    byDoc.set(docId, list);
+  });
+
+  const result: SchoolDocumentChunkSyncPayload[] = [];
+  for (const [docId, chunks] of byDoc.entries()) {
+    const sorted = chunks
+      .slice()
+      .sort((a, b) => Number(a.chunkIndex ?? 0) - Number(b.chunkIndex ?? 0));
+    const totalChunks = Number(sorted[0]?.totalChunks ?? 0);
+    if (!totalChunks || sorted.length !== totalChunks) continue;
+    let validSequence = true;
+    for (let i = 0; i < sorted.length; i++) {
+      if (Number(sorted[i]?.chunkIndex ?? -1) !== i) {
+        validSequence = false;
+        break;
+      }
+    }
+    if (!validSequence) continue;
+
+    const dataUrl = sorted.map((c) => String(c.dataUrlChunk ?? '')).join('');
+    if (!dataUrl.startsWith('data:')) continue;
+    result.push({
+      docId,
+      fileName: String(sorted[0]?.fileName ?? 'dokumen-sekolah'),
+      originalName: String(
+        sorted[0]?.originalName ?? sorted[0]?.fileName ?? 'dokumen-sekolah'
+      ),
+      mimeType: String(sorted[0]?.mimeType ?? 'application/pdf'),
+      size: Number(sorted[0]?.size ?? 0),
+      dataUrl,
+      updatedAt: String(sorted[0]?.clientUpdatedAt ?? ''),
+    });
+  }
+  return result;
+}
+
 export function createFirestoreBridge(deps: {
   getSnapshot: () => BridgeSnapshotPayload;
   applyIncomingRestore: (incoming: BridgeRestoreIncoming) => number;
@@ -1483,6 +2140,12 @@ export function createFirestoreBridge(deps: {
         kgbMap,
         kgbFilesMap,
         dinasReportsMap,
+        financeMap,
+        inventoryMap,
+        booksMap,
+        loansMap,
+        schoolOpsMap,
+        schoolDocChunksMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -1495,6 +2158,12 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'kgb'),
         fetchCollectionMap(db, 'kgbFiles'),
         fetchCollectionMap(db, 'dinasReports'),
+        fetchCollectionMap(db, 'financeEntries'),
+        fetchCollectionMap(db, 'inventoryItems'),
+        fetchCollectionMap(db, 'libraryBooks'),
+        fetchCollectionMap(db, 'libraryLoans'),
+        fetchCollectionMap(db, 'schoolOps'),
+        fetchCollectionMap(db, 'schoolDocChunks'),
       ]);
 
       let restoredCount = 0;
@@ -1618,6 +2287,60 @@ export function createFirestoreBridge(deps: {
           }
         });
 
+        const finance: FinanceRecord[] = [];
+        financeMap.forEach((val) => {
+          const parsed = fromCloudFinanceDoc(val);
+          if (parsed.id && parsed.description) {
+            finance.push(parsed);
+          }
+        });
+
+        const inventory: InventoryItemRecord[] = [];
+        inventoryMap.forEach((val) => {
+          const parsed = fromCloudInventoryDoc(val);
+          if (parsed.id && parsed.name) {
+            inventory.push(parsed);
+          }
+        });
+
+        const books: LibraryBookRecord[] = [];
+        booksMap.forEach((val) => {
+          const parsed = fromCloudLibraryBookDoc(val);
+          if (parsed.id && parsed.title) {
+            books.push(parsed);
+          }
+        });
+
+        const loans: LibraryLoanRecord[] = [];
+        loansMap.forEach((val) => {
+          const parsed = fromCloudLibraryLoanDoc(val);
+          if (parsed.id && parsed.bookId) {
+            loans.push(parsed);
+          }
+        });
+
+        const staffSheets: Record<string, StaffAttendanceSheet> = {};
+        const guests: GuestLogRecord[] = [];
+        const incidents: IncidentLogRecord[] = [];
+        const documents: SchoolDocumentRecord[] = [];
+        schoolOpsMap.forEach((val) => {
+          const kind = String(val.kind ?? '');
+          if (kind === 'STAFF_SHEET') {
+            const parsed = fromCloudStaffSheetOp(val);
+            if (parsed) staffSheets[parsed.date] = parsed;
+          } else if (kind === 'GUEST_LOG') {
+            const parsed = fromCloudGuestOp(val);
+            if (parsed.id && parsed.guestName) guests.push(parsed);
+          } else if (kind === 'INCIDENT_LOG') {
+            const parsed = fromCloudIncidentOp(val);
+            if (parsed.id && parsed.studentName) incidents.push(parsed);
+          } else if (kind === 'SCHOOL_DOC') {
+            const parsed = fromCloudSchoolDocOp(val);
+            if (parsed.id && parsed.title) documents.push(parsed);
+          }
+        });
+        const schoolDocFiles = reassembleSchoolDocChunks(schoolDocChunksMap);
+
         const incomingSettings: SchoolSettings = {
           identity: {
             schoolName: String(sd.schoolName ?? ''),
@@ -1662,6 +2385,10 @@ export function createFirestoreBridge(deps: {
           },
           kgbFiles,
           dinasReports,
+          finance,
+          sarpras: { inventory, books, loans },
+          schoolOps: { staffSheets, guests, incidents, documents },
+          schoolDocFiles,
         });
       }
 
@@ -1679,7 +2406,15 @@ export function createFirestoreBridge(deps: {
         (snapshot.agendas.items || []).length > 0 ||
         (snapshot.notifications.items || []).length > 0 ||
         (snapshot.kgb.items || []).length > 0 ||
-        snapshot.dinasReports.length > 0;
+        snapshot.dinasReports.length > 0 ||
+        (snapshot.finance || []).length > 0 ||
+        (snapshot.sarpras?.inventory || []).length > 0 ||
+        (snapshot.sarpras?.books || []).length > 0 ||
+        (snapshot.sarpras?.loans || []).length > 0 ||
+        Object.keys(snapshot.schoolOps?.staffSheets || {}).length > 0 ||
+        (snapshot.schoolOps?.guests || []).length > 0 ||
+        (snapshot.schoolOps?.incidents || []).length > 0 ||
+        (snapshot.schoolOps?.documents || []).length > 0;
 
       let pushedCount = 0;
       const existingSchoolData = schoolSnap.exists ? schoolSnap.data() : null;
@@ -1968,6 +2703,140 @@ export function createFirestoreBridge(deps: {
           });
         }
 
+        for (const fin of snapshot.finance || []) {
+          if (!fin?.id) continue;
+          const prev = financeMap.get(fin.id);
+          if (prev && prev.clientUpdatedAt === fin.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('financeEntries').doc(fin.id),
+            data: buildFinancePayload(
+              fin,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const item of snapshot.sarpras?.inventory || []) {
+          if (!item?.id) continue;
+          const prev = inventoryMap.get(item.id);
+          if (prev && prev.clientUpdatedAt === item.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('inventoryItems').doc(item.id),
+            data: buildInventoryPayload(
+              item,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const book of snapshot.sarpras?.books || []) {
+          if (!book?.id) continue;
+          const prev = booksMap.get(book.id);
+          if (prev && prev.clientUpdatedAt === book.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('libraryBooks').doc(book.id),
+            data: buildLibraryBookPayload(
+              book,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const loan of snapshot.sarpras?.loans || []) {
+          if (!loan?.id) continue;
+          const prev = loansMap.get(loan.id);
+          if (prev && prev.clientUpdatedAt === loan.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('libraryLoans').doc(loan.id),
+            data: buildLibraryLoanPayload(
+              loan,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const sheet of Object.values(snapshot.schoolOps?.staffSheets || {})) {
+          if (!sheet?.date) continue;
+          const { docId, payload } = buildStaffSheetOpPayload(
+            sheet,
+            ownerUid,
+            schoolOpsMap.get(`sheet_${cut(sheet.date, 20)}`)?.createdAt
+          );
+          const prev = schoolOpsMap.get(docId);
+          if (prev && prev.clientUpdatedAt === sheet.updatedAt) continue;
+          payload.ownerUid = String(prev?.ownerUid || ownerUid);
+          ops.push({
+            ref: schoolRef.collection('schoolOps').doc(docId),
+            data: payload,
+          });
+        }
+
+        for (const guest of snapshot.schoolOps?.guests || []) {
+          if (!guest?.id) continue;
+          const prev = schoolOpsMap.get(guest.id);
+          if (prev && prev.clientUpdatedAt === guest.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('schoolOps').doc(guest.id),
+            data: buildGuestOpPayload(
+              guest,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const inc of snapshot.schoolOps?.incidents || []) {
+          if (!inc?.id) continue;
+          const prev = schoolOpsMap.get(inc.id);
+          if (prev && prev.clientUpdatedAt === inc.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('schoolOps').doc(inc.id),
+            data: buildIncidentOpPayload(
+              inc,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const docItem of snapshot.schoolOps?.documents || []) {
+          if (!docItem?.id) continue;
+          const prev = schoolOpsMap.get(docItem.id);
+          if (prev && prev.clientUpdatedAt === docItem.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('schoolOps').doc(docItem.id),
+            data: buildSchoolDocOpPayload(
+              docItem,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const docFile of snapshot.schoolDocFiles || []) {
+          if (!docFile?.docId) continue;
+          const firstChunkId = `${cut(docFile.docId, 110)}_p0`;
+          const prevFirst = schoolDocChunksMap.get(firstChunkId);
+          if (prevFirst && prevFirst.clientUpdatedAt === docFile.updatedAt) {
+            continue;
+          }
+          const chunks = buildSchoolDocChunkPayloads(
+            docFile,
+            ownerUid,
+            schoolDocChunksMap
+          );
+          for (const chunk of chunks) {
+            ops.push({
+              ref: schoolRef.collection('schoolDocChunks').doc(chunk.chunkDocId),
+              data: chunk.data,
+            });
+          }
+        }
+
         const deleteRefs: DocumentReference[] = [];
         for (const deletedId of deletedNotifSet) {
           if (notificationsMap.has(deletedId)) {
@@ -2187,6 +3056,40 @@ export function createFirestoreBridge(deps: {
     }
   }
 
+  async function deleteSchoolDocChunks(docId: string): Promise<void> {
+    if (!docId || unconfigured) return;
+    const db = getDb();
+    if (!db) return;
+    if (!connected && Date.now() - lastAttemptAt < RETRY_COOLDOWN_MS) return;
+    try {
+      const col = db
+        .collection('schools')
+        .doc(SCHOOL_ID)
+        .collection('schoolDocChunks');
+      const snap = await col.get();
+      const batch = db.batch();
+      let count = 0;
+      snap.forEach((d) => {
+        const val = d.data();
+        if (String(val.docId ?? '') === docId) {
+          batch.delete(d.ref);
+          count++;
+        }
+      });
+      if (count > 0) {
+        await batch.commit();
+      }
+      connected = true;
+      reason = 'OK';
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        connected = false;
+        reason = 'PERMISSION_DENIED';
+        lastAttemptAt = Date.now();
+      }
+    }
+  }
+
   function getStatus(): CloudBridgeStatus {
     return {
       connected,
@@ -2217,5 +3120,14 @@ export function createFirestoreBridge(deps: {
     deleteKgbDocument: (fileId: string | null) =>
       deleteKgbFileChunks(fileId),
     deleteDinasReport: (id: string) => deleteDoc('dinasReports', id),
+    deleteFinance: (id: string) => deleteDoc('financeEntries', id),
+    deleteInventory: (id: string) => deleteDoc('inventoryItems', id),
+    deleteBook: (id: string) => deleteDoc('libraryBooks', id),
+    deleteLoan: (id: string) => deleteDoc('libraryLoans', id),
+    deleteSchoolOp: (id: string) => deleteDoc('schoolOps', id),
+    deleteSchoolDoc: async (docId: string) => {
+      await deleteDoc('schoolOps', docId);
+      await deleteSchoolDocChunks(docId);
+    },
   };
 }

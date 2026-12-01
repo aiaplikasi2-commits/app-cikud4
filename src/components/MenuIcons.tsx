@@ -446,3 +446,99 @@ export const LaporanIcon: React.FC<IconProps> = ({
     </svg>
   );
 };
+
+export const KeuanganIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-ledger`} x1="16" y1="15" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFBEB" />
+          <stop offset="1" stopColor="#FDE68A" />
+        </linearGradient>
+        <linearGradient id={`${uid}-coin`} x1="42" y1="36" x2="68" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FEF08A" />
+          <stop offset="1" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#451A03" fillOpacity="0.24" />
+      <rect x="20" y="17" width="38" height="44" rx="5" fill="#B45309" stroke="#78350F" strokeWidth="1.2" />
+      <rect x="15" y="14" width="39" height="45" rx="5" fill={`url(#${uid}-ledger)`} stroke="#92400E" strokeWidth="1.5" />
+      <rect x="21" y="21" width="27" height="10" rx="2.5" fill="#FFFFFF" stroke="#D97706" strokeWidth="1.2" />
+      <path d="M26 26H43" stroke="#15803D" strokeWidth="2.4" strokeLinecap="round" />
+      <line x1="21" y1="38" x2="46" y2="38" stroke="#92400E" strokeWidth="2.2" strokeLinecap="round" strokeOpacity="0.65" />
+      <line x1="21" y1="45" x2="41" y2="45" stroke="#B45309" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.5" />
+      <line x1="21" y1="52" x2="36" y2="52" stroke="#B45309" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.5" />
+      <circle cx="55" cy="50" r="13.5" fill={`url(#${uid}-coin)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <circle cx="55" cy="50" r="9.5" stroke="#FEF9C3" strokeWidth="1.3" strokeDasharray="2 2" />
+      <text x="55" y="54.5" textAnchor="middle" fill="#78350F" fontSize="11" fontWeight="900" fontFamily="sans-serif">Rp</text>
+    </svg>
+  );
+};
+
+export const SarprasIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-box`} x1="14" y1="22" x2="54" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#DBEAFE" />
+        </linearGradient>
+        <linearGradient id={`${uid}-book`} x1="40" y1="20" x2="68" y2="58" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#38BDF8" />
+          <stop offset="1" stopColor="#0369A1" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#082F49" fillOpacity="0.24" />
+      {/* Book Stack Right */}
+      <rect x="38" y="18" width="28" height="40" rx="4.5" fill={`url(#${uid}-book)`} stroke="#FFFFFF" strokeWidth="2" />
+      <rect x="43" y="24" width="18" height="4.5" rx="2" fill="#BAE6FD" />
+      <rect x="43" y="32" width="14" height="3.5" rx="1.5" fill="#E0F2FE" fillOpacity="0.85" />
+      {/* Inventory Box Left */}
+      <rect x="13" y="27" width="35" height="33" rx="5" fill={`url(#${uid}-box)`} stroke="#0C4A6E" strokeWidth="1.5" />
+      <path d="M13 36H48" stroke="#0284C7" strokeWidth="2" />
+      <rect x="25" y="31" width="11" height="3" rx="1.5" fill="#0369A1" />
+      {/* Check Tag */}
+      <circle cx="57" cy="54" r="11" fill="#10B981" stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M52.5 54L55.6 57.2L61.8 50.8" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+export const PiketArsipIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-folder`} x1="14" y1="16" x2="62" y2="60" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#FCE7F3" />
+        </linearGradient>
+        <linearGradient id={`${uid}-shield`} x1="46" y1="38" x2="68" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FB7185" />
+          <stop offset="1" stopColor="#BE123C" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#4C0519" fillOpacity="0.22" />
+      <path
+        d="M15 21C15 18.2 17.2 16 20 16H34L38 21H59C61.8 21 64 23.2 64 26V55C64 57.8 61.8 60 59 60H20C17.2 60 15 57.8 15 55V21Z"
+        fill={`url(#${uid}-folder)`}
+        stroke="#881337"
+        strokeWidth="1.5"
+      />
+      <rect x="22" y="29" width="24" height="5" rx="2" fill="#FDA4AF" />
+      <line x1="22" y1="40" x2="48" y2="40" stroke="#9F1239" strokeWidth="2.3" strokeLinecap="round" strokeOpacity="0.7" />
+      <line x1="22" y1="47" x2="42" y2="47" stroke="#BE123C" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.5" />
+      <circle cx="57" cy="51" r="11.5" fill={`url(#${uid}-shield)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M57 45.5V56.5M51.5 51H62.5" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" />
+    </svg>
+  );
+};
+

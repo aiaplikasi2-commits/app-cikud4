@@ -108,6 +108,14 @@ export interface DashboardInfoStats {
   dinasApproachingCount: number;
 }
 
+export interface DashboardStaffSummary {
+  totalStaff: number;
+  recordedCount: number;
+  presentCount: number;
+  dutyOfficers: Array<{ name: string; roleLabel: string }>;
+  dutyNotes: string;
+}
+
 export interface DashboardInfoPayload {
   school: PublicSchoolInfo;
   todayDate: string; // YYYY-MM-DD (Asia/Jakarta)
@@ -119,4 +127,5 @@ export interface DashboardInfoPayload {
   dinasReports: DashboardDinasItem[];
   warnings: DashboardDinasWarningSummary;
   stats: DashboardInfoStats;
+  staffSummary?: DashboardStaffSummary;
 }

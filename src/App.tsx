@@ -21,6 +21,9 @@ import { AgendaReminderBanner } from './components/AgendaReminderBanner';
 import { ReportsPage } from './components/ReportsPage';
 import { AdminNotificationsPage } from './components/AdminNotificationsPage';
 import { InformationDashboard } from './components/InformationDashboard';
+import { FinancePage } from './components/FinancePage';
+import { SarprasPage } from './components/SarprasPage';
+import { SchoolOpsPage } from './components/SchoolOpsPage';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -33,6 +36,7 @@ import type {
   PublicSchoolInfo,
 } from './types/auth';
 import type { StudentRecord } from './types/student';
+import type { TeacherRecord } from './types/teacher';
 import { fetchAuthStatus, logoutUser } from './lib/authApi';
 import { fetchAdminUnreadCount } from './lib/notificationApi';
 import { loadSchoolSettings } from './lib/settingsStorage';
@@ -49,8 +53,18 @@ type OperatorView =
   | 'surat'
   | 'agenda-harian'
   | 'laporan'
+  | 'keuangan'
+  | 'sarpras'
+  | 'layanan-arsip'
   | 'notifikasi-admin';
-type GuruView = 'beranda' | 'siswa' | 'absen-siswa' | 'guru' | 'agenda-harian';
+type GuruView =
+  | 'beranda'
+  | 'siswa'
+  | 'absen-siswa'
+  | 'guru'
+  | 'agenda-harian'
+  | 'sarpras'
+  | 'layanan-arsip';
 
 const EMPTY_PUBLIC_SCHOOL: PublicSchoolInfo = {
   schoolName: '',
@@ -70,6 +84,9 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/surat') return 'surat';
   if (clean === '/agenda-harian') return 'agenda-harian';
   if (clean === '/laporan') return 'laporan';
+  if (clean === '/keuangan') return 'keuangan';
+  if (clean === '/sarpras') return 'sarpras';
+  if (clean === '/layanan-arsip') return 'layanan-arsip';
   if (clean === '/notifikasi-admin') return 'notifikasi-admin';
   return 'beranda';
 }
@@ -80,6 +97,8 @@ function parseGuruViewFromPath(pathname: string): GuruView {
   if (clean === '/absen-siswa') return 'absen-siswa';
   if (clean === '/guru') return 'guru';
   if (clean === '/agenda-harian') return 'agenda-harian';
+  if (clean === '/sarpras') return 'sarpras';
+  if (clean === '/layanan-arsip') return 'layanan-arsip';
   return 'beranda';
 }
 
@@ -93,6 +112,9 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'surat') return '/surat';
   if (view === 'agenda-harian') return '/agenda-harian';
   if (view === 'laporan') return '/laporan';
+  if (view === 'keuangan') return '/keuangan';
+  if (view === 'sarpras') return '/sarpras';
+  if (view === 'layanan-arsip') return '/layanan-arsip';
   if (view === 'notifikasi-admin') return '/notifikasi-admin';
   return '/';
 }
@@ -105,6 +127,7 @@ function isProtectedOperatorPath(pathname: string): boolean {
     clean === '/tendik' ||
     clean === '/surat' ||
     clean === '/laporan' ||
+    clean === '/keuangan' ||
     clean === '/notifikasi-admin'
   );
 }
@@ -142,6 +165,8 @@ export default function App() {
   const [settings, setSettings] = useState<SchoolSettings>(EMPTY_SCHOOL_SETTINGS);
   const [letterPreselectedStudent, setLetterPreselectedStudent] =
     useState<StudentRecord | null>(null);
+  const [letterPreselectedTeacher, setLetterPreselectedTeacher] =
+    useState<TeacherRecord | null>(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [cloudSync, setCloudSync] = useState<CloudSyncStatus | undefined>(
     undefined
@@ -376,7 +401,9 @@ export default function App() {
         target !== 'siswa' &&
         target !== 'absen-siswa' &&
         target !== 'guru' &&
-        target !== 'agenda-harian'
+        target !== 'agenda-harian' &&
+        target !== 'sarpras' &&
+        target !== 'layanan-arsip'
       ) {
         return;
       }
@@ -406,7 +433,10 @@ export default function App() {
       menu.id === 'tendik' ||
       menu.id === 'surat' ||
       menu.id === 'agenda-harian' ||
-      menu.id === 'laporan'
+      menu.id === 'laporan' ||
+      menu.id === 'keuangan' ||
+      menu.id === 'sarpras' ||
+      menu.id === 'layanan-arsip'
     ) {
       setOperatorView(menu.id);
       navigateUrl(getPathForOperatorView(menu.id));
@@ -421,7 +451,9 @@ export default function App() {
       menu.id === 'siswa' ||
       menu.id === 'absen-siswa' ||
       menu.id === 'guru' ||
-      menu.id === 'agenda-harian'
+      menu.id === 'agenda-harian' ||
+      menu.id === 'sarpras' ||
+      menu.id === 'layanan-arsip'
     ) {
       setGuruView(menu.id);
       navigateUrl(`/${menu.id}`);
@@ -587,6 +619,28 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             />
+          ) : guruView === 'sarpras' ? (
+            <SarprasPage
+              userRole="GURU"
+              onBack={() => {
+                setGuruView('beranda');
+                setActiveTab('beranda');
+                setSelectedMenuId(null);
+                navigateUrl('/');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : guruView === 'layanan-arsip' ? (
+            <SchoolOpsPage
+              userRole="GURU"
+              onBack={() => {
+                setGuruView('beranda');
+                setActiveTab('beranda');
+                setSelectedMenuId(null);
+                navigateUrl('/');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
           ) : activeTab !== 'beranda' ? (
             <BottomTabViews
               tab={activeTab as BottomTabId}
@@ -696,6 +750,13 @@ export default function App() {
             userRole="OPERATOR"
             mode="guru"
             settings={settings}
+            onCreateLetterForTeacher={(teacher) => {
+              setLetterPreselectedTeacher(teacher);
+              setSelectedMenuId('surat');
+              setOperatorView('surat');
+              navigateUrl('/surat');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -709,6 +770,13 @@ export default function App() {
             userRole="OPERATOR"
             mode="tendik"
             settings={settings}
+            onCreateLetterForTeacher={(teacher) => {
+              setLetterPreselectedTeacher(teacher);
+              setSelectedMenuId('surat');
+              setOperatorView('surat');
+              navigateUrl('/surat');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -722,6 +790,8 @@ export default function App() {
             settings={settings}
             initialStudent={letterPreselectedStudent}
             onClearInitialStudent={() => setLetterPreselectedStudent(null)}
+            initialTeacher={letterPreselectedTeacher}
+            onClearInitialTeacher={() => setLetterPreselectedTeacher(null)}
             onNavigateSettings={() => {
               setSelectedMenuId('pengaturan');
               setOperatorView('pengaturan');
@@ -766,6 +836,38 @@ export default function App() {
               navigateUrl(getPathForOperatorView('beranda'));
               window.scrollTo({ top: 0, behavior: 'smooth' });
               void refreshUnreadNotifications();
+            }}
+          />
+        ) : operatorView === 'keuangan' ? (
+          <FinancePage
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : operatorView === 'sarpras' ? (
+          <SarprasPage
+            userRole="OPERATOR"
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : operatorView === 'layanan-arsip' ? (
+          <SchoolOpsPage
+            userRole="OPERATOR"
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
         ) : operatorView === 'notifikasi-admin' ? (

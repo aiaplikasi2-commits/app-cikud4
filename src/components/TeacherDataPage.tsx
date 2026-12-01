@@ -52,6 +52,7 @@ interface TeacherDataPageProps {
   mode?: 'guru' | 'tendik';
   settings?: SchoolSettings;
   onBack: () => void;
+  onCreateLetterForTeacher?: (teacher: TeacherRecord) => void;
 }
 
 function isTendikRecord(jenisPtk: string): boolean {
@@ -93,6 +94,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
   mode = 'guru',
   settings = EMPTY_SCHOOL_SETTINGS,
   onBack,
+  onCreateLetterForTeacher,
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const isTendikMode = mode === 'tendik';
@@ -1307,6 +1309,15 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                   const tid = detailTeacher.id;
                   setDetailTeacher(null);
                   setKgbProfileTeacherId(tid);
+                }
+              : undefined
+          }
+          onCreateAssignmentLetter={
+            isOperator && onCreateLetterForTeacher
+              ? () => {
+                  const target = detailTeacher;
+                  setDetailTeacher(null);
+                  onCreateLetterForTeacher(target);
                 }
               : undefined
           }

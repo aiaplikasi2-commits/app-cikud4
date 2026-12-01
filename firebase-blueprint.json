@@ -535,6 +535,269 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FinanceEntry": {
+      "title": "FinanceEntry",
+      "description": "Catatan Buku Kas Umum (BKU) dan realisasi anggaran BOS/BOP/Komite sekolah",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txDate": { "type": "string", "maxLength": 20 },
+        "type": { "type": "string", "enum": ["MASUK", "KELUAR"], "maxLength": 20 },
+        "fundSource": {
+          "type": "string",
+          "enum": ["BOS_REGULER", "BOP_DAERAH", "KOMITE", "LAINNYA"],
+          "maxLength": 30
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "OPERASIONAL_SEKOLAH",
+            "BELANJA_BARANG_JASA",
+            "BELANJA_MODAL_SARPRAS",
+            "HONOR_PEGAWAI",
+            "PEMELIHARAAN",
+            "KEGIATAN_SISWA",
+            "PENERIMAAN_DANA",
+            "LAINNYA"
+          ],
+          "maxLength": 50
+        },
+        "description": { "type": "string", "maxLength": 240 },
+        "proofNumber": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdByName": { "type": "string", "maxLength": 150 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "txDate",
+        "type",
+        "fundSource",
+        "category",
+        "description",
+        "proofNumber",
+        "amount",
+        "notes",
+        "createdByName",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Data inventaris sarana, prasarana, barang, dan aset ruangan sekolah",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemCode": { "type": "string", "maxLength": 60 },
+        "name": { "type": "string", "maxLength": 200 },
+        "category": {
+          "type": "string",
+          "enum": ["MEBELAIR", "ELEKTRONIK_IT", "ALAT_PERAGA", "FASILITAS_RUANG", "OLAHRAGA_SENI", "LAINNYA"],
+          "maxLength": 40
+        },
+        "roomLocation": { "type": "string", "maxLength": 120 },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 40 },
+        "condition": { "type": "string", "enum": ["BAIK", "RUSAK_RINGAN", "RUSAK_BERAT"], "maxLength": 30 },
+        "acquisitionYear": { "type": "string", "maxLength": 10 },
+        "fundSource": { "type": "string", "enum": ["BOS", "PEMDA", "HIBAH", "LAINNYA"], "maxLength": 30 },
+        "unitValue": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "itemCode",
+        "name",
+        "category",
+        "roomLocation",
+        "quantity",
+        "unit",
+        "condition",
+        "acquisitionYear",
+        "fundSource",
+        "unitValue",
+        "notes",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LibraryBook": {
+      "title": "LibraryBook",
+      "description": "Katalog buku perpustakaan dan buku paket sekolah",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookCode": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 240 },
+        "author": { "type": "string", "maxLength": 160 },
+        "publisher": { "type": "string", "maxLength": 160 },
+        "category": {
+          "type": "string",
+          "enum": ["BUKU_PAKET", "FIKSI", "REFERENSI", "PENUNJANG", "LAINNYA"],
+          "maxLength": 40
+        },
+        "totalStock": { "type": "number" },
+        "shelfLocation": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "bookCode",
+        "title",
+        "author",
+        "publisher",
+        "category",
+        "totalStock",
+        "shelfLocation",
+        "notes",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LibraryLoan": {
+      "title": "LibraryLoan",
+      "description": "Catatan sirkulasi peminjaman dan pengembalian buku siswa, guru, dan tendik",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookId": { "type": "string", "maxLength": 128 },
+        "bookTitle": { "type": "string", "maxLength": 240 },
+        "borrowerType": { "type": "string", "enum": ["SISWA", "GURU", "TENDIK"], "maxLength": 20 },
+        "borrowerId": { "type": "string", "maxLength": 128 },
+        "borrowerName": { "type": "string", "maxLength": 180 },
+        "borrowerClassOrRole": { "type": "string", "maxLength": 80 },
+        "quantity": { "type": "number" },
+        "loanDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "returnDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["DIPINJAM", "DIKEMBALIKAN", "HILANG"], "maxLength": 30 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "bookId",
+        "bookTitle",
+        "borrowerType",
+        "borrowerId",
+        "borrowerName",
+        "borrowerClassOrRole",
+        "quantity",
+        "loanDate",
+        "dueDate",
+        "returnDate",
+        "status",
+        "notes",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolOpsEntry": {
+      "title": "SchoolOpsEntry",
+      "description": "Data operasional piket sekolah: presensi PTK & piket harian, buku tamu, catatan kejadian/UKS, dan metadata brankas dokumen",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": {
+          "type": "string",
+          "enum": ["STAFF_SHEET", "GUEST_LOG", "INCIDENT_LOG", "SCHOOL_DOC"],
+          "maxLength": 30
+        },
+        "recordDate": { "type": "string", "maxLength": 20 },
+        "title": { "type": "string", "maxLength": 240 },
+        "data": { "type": "object" },
+        "entries": { "type": "object" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "kind",
+        "recordDate",
+        "title",
+        "data",
+        "entries",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SchoolDocChunk": {
+      "title": "SchoolDocChunk",
+      "description": "Potongan berkas dokumen brankas arsip sekolah untuk sinkronisasi lintas perangkat",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "docId": { "type": "string", "maxLength": 128 },
+        "chunkIndex": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "originalName": { "type": "string", "maxLength": 200 },
+        "mimeType": {
+          "type": "string",
+          "enum": ["application/pdf", "image/png", "image/jpeg", "image/jpg", "image/webp"],
+          "maxLength": 80
+        },
+        "size": { "type": "number" },
+        "dataUrlChunk": { "type": "string", "maxLength": 750000 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "docId",
+        "chunkIndex",
+        "totalChunks",
+        "fileName",
+        "originalName",
+        "mimeType",
+        "size",
+        "dataUrlChunk",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -585,6 +848,30 @@
     "/schools/{schoolId}/dinasReports/{reportId}": {
       "schema": { "$ref": "#/entities/DinasReport" },
       "description": "Koleksi laporan dan dokumen sekolah yang ditujukan ke Dinas beserta deadline dan status pengiriman"
+    },
+    "/schools/{schoolId}/financeEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/FinanceEntry" },
+      "description": "Koleksi transaksi Buku Kas Umum (BKU) dan realisasi anggaran sekolah"
+    },
+    "/schools/{schoolId}/inventoryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Koleksi inventaris sarana, prasarana, barang, dan aset ruangan sekolah"
+    },
+    "/schools/{schoolId}/libraryBooks/{bookId}": {
+      "schema": { "$ref": "#/entities/LibraryBook" },
+      "description": "Koleksi katalog buku perpustakaan dan buku paket sekolah"
+    },
+    "/schools/{schoolId}/libraryLoans/{loanId}": {
+      "schema": { "$ref": "#/entities/LibraryLoan" },
+      "description": "Koleksi catatan sirkulasi peminjaman dan pengembalian buku"
+    },
+    "/schools/{schoolId}/schoolOps/{opId}": {
+      "schema": { "$ref": "#/entities/SchoolOpsEntry" },
+      "description": "Koleksi presensi PTK, guru piket, buku tamu, catatan UKS/kejadian, dan arsip dokumen"
+    },
+    "/schools/{schoolId}/schoolDocChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/SchoolDocChunk" },
+      "description": "Koleksi potongan berkas dokumen arsip sekolah terenkode untuk sinkronisasi online"
     }
   }
 }

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRightLeft,
   CheckCircle2,
   Eye,
   FileSpreadsheet,
@@ -18,6 +19,7 @@ import {
   deleteStudent,
   getStudentDetail,
   listStudents,
+  promoteRombel,
 } from '../lib/studentApi';
 import { DapodikImportModal } from './DapodikImportModal';
 import { StudentDetailModal } from './StudentDetailModal';
@@ -39,6 +41,40 @@ function formatBirthDate(value: string): string {
   if (!match) return value;
   const [, y, m, d] = match;
   return `${d}-${m}-${y}`;
+}
+
+function suggestNextRombel(source: string): string {
+  const clean = source.trim();
+  if (!clean) return '';
+  const digitMatch = /\b([1-9]\d?)\b/.exec(clean);
+  if (digitMatch) {
+    const currentNum = Number.parseInt(digitMatch[1], 10);
+    if (currentNum === 6 || currentNum === 9 || currentNum === 12) {
+      return 'Lulus (Alumni)';
+    }
+    return clean.replace(digitMatch[1], String(currentNum + 1));
+  }
+  const romanMap: Record<string, string> = {
+    I: 'II',
+    II: 'III',
+    III: 'IV',
+    IV: 'V',
+    V: 'VI',
+    VI: 'Lulus (Alumni)',
+    VII: 'VIII',
+    VIII: 'IX',
+    IX: 'Lulus (Alumni)',
+    X: 'XI',
+    XI: 'XII',
+    XII: 'Lulus (Alumni)',
+  };
+  const romanMatch = /\b(XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\b/.exec(clean);
+  if (romanMatch) {
+    const next = romanMap[romanMatch[1]];
+    if (next === 'Lulus (Alumni)') return next;
+    if (next) return clean.replace(romanMatch[1], next);
+  }
+  return '';
 }
 
 export const StudentListPage: React.FC<StudentListPageProps> = ({
@@ -68,6 +104,11 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   const [detailStudent, setDetailStudent] = useState<StudentRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<StudentListItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [promoteOpen, setPromoteOpen] = useState(false);
+  const [promoteSource, setPromoteSource] = useState('');
+  const [promoteTarget, setPromoteTarget] = useState('');
+  const [promoting, setPromoting] = useState(false);
 
   const fetchList = useCallback(async () => {
     setLoading(true);
@@ -141,6 +182,54 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
     }
   };
 
+  const handleOpenPromote = () => {
+    const initialSource = selectedRombel || rombels[0] || '';
+    setPromoteSource(initialSource);
+    setPromoteTarget(suggestNextRombel(initialSource));
+    setErrorMsg(null);
+    setPromoteOpen(true);
+  };
+
+  const handleConfirmPromote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const src = promoteSource.trim();
+    const dst = promoteTarget.trim();
+    if (!src || !dst) {
+      setErrorMsg('Pilih rombel asal dan isi rombel tujuan terlebih dahulu.');
+      return;
+    }
+    if (src === dst) {
+      setErrorMsg('Rombel tujuan harus berbeda dari rombel asal.');
+      return;
+    }
+
+    setPromoting(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await promoteRombel({
+        sourceRombel: src,
+        targetRombel: dst,
+      });
+      setPromoteOpen(false);
+      if (selectedRombel === src) {
+        setSelectedRombel('');
+      }
+      setSuccessMsg(
+        `${res.updatedCount} siswa berhasil dipindahkan dari "${res.sourceRombel}" ke "${res.targetRombel}".`
+      );
+      await fetchList();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memproses kenaikan kelas / pemindahan rombel.'
+      );
+    } finally {
+      setPromoting(false);
+    }
+  };
+
   return (
     <div className="pt-4 sm:pt-6 space-y-4">
       {/* Header Data Siswa */}
@@ -170,6 +259,16 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
 
         {isOperator && (
           <div className="relative z-10 flex flex-wrap items-center gap-2">
+            {rombels.length > 0 && (
+              <button
+                type="button"
+                onClick={handleOpenPromote}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <ArrowRightLeft className="w-4 h-4" />
+                Naik / Pindah Rombel
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setImportOpen(true)}
@@ -587,6 +686,104 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
             Hapus data siswa <strong>{deleteTarget.nama}</strong>?
           </p>
         )}
+      </ModalShell>
+
+      {/* Modal Kenaikan Kelas / Pemindahan Rombel Massal */}
+      <ModalShell
+        isOpen={Boolean(promoteOpen && isOperator)}
+        onClose={() => setPromoteOpen(false)}
+        disableClose={promoting}
+        title="Kenaikan Kelas / Pindah Rombel"
+        titleId="modal-promote-rombel-title"
+        subtitle="Pindahkan seluruh siswa dari satu kelas/rombel ke rombel berikutnya sekaligus."
+        maxWidthClass="max-w-lg"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center">
+            <ArrowRightLeft className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={promoting}
+              onClick={() => setPromoteOpen(false)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="promote-rombel-form"
+              disabled={promoting || !promoteSource.trim() || !promoteTarget.trim()}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              {promoting ? 'Memindahkan...' : 'Proses Pemindahan'}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="promote-rombel-form"
+          onSubmit={handleConfirmPromote}
+          className="space-y-4"
+        >
+          <div>
+            <label
+              htmlFor="promote-source-rombel"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Kelas / Rombel Asal *
+            </label>
+            <select
+              id="promote-source-rombel"
+              value={promoteSource}
+              onChange={(e) => {
+                const nextSrc = e.target.value;
+                setPromoteSource(nextSrc);
+                const suggested = suggestNextRombel(nextSrc);
+                if (suggested) setPromoteTarget(suggested);
+              }}
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            >
+              {rombels.map((rombel) => (
+                <option key={rombel} value={rombel}>
+                  {rombel}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="promote-target-rombel"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Kelas / Rombel Tujuan *
+            </label>
+            <input
+              id="promote-target-rombel"
+              type="text"
+              list="promote-target-suggestions"
+              value={promoteTarget}
+              onChange={(e) => setPromoteTarget(e.target.value)}
+              placeholder="Contoh: Kelas 2, Kelas 6A, atau Lulus (Alumni)"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+            <datalist id="promote-target-suggestions">
+              {rombels
+                .filter((r) => r !== promoteSource)
+                .map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              <option value="Lulus (Alumni)" />
+            </datalist>
+            <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+              Seluruh siswa aktif pada rombel asal akan otomatis dipindahkan ke rombel tujuan dan disinkronkan ke cloud.
+            </p>
+          </div>
+        </form>
       </ModalShell>
     </div>
   );

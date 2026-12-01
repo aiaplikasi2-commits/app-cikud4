@@ -160,3 +160,24 @@ export async function commitDapodikImport(payload: {
   await syncServerSnapshotIfOperator(buildAuthHeaders());
   return result;
 }
+
+export async function promoteRombel(payload: {
+  sourceRombel: string;
+  targetRombel: string;
+  studentIds?: string[];
+}): Promise<{ updatedCount: number; sourceRombel: string; targetRombel: string }> {
+  const response = await apiFetch('/api/students/promote-rombel', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const result = await readJsonSafe<{
+    updatedCount: number;
+    sourceRombel: string;
+    targetRombel: string;
+  }>(response, 'Gagal memproses kenaikan kelas / pemindahan rombel siswa.');
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return result;
+}
+

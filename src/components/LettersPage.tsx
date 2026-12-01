@@ -26,7 +26,9 @@ import {
 } from '../types/letter';
 import type { SchoolSettings } from '../types/settings';
 import type { StudentListItem, StudentRecord } from '../types/student';
+import type { TeacherListItem, TeacherRecord } from '../types/teacher';
 import { getStudentDetail, listStudents } from '../lib/studentApi';
+import { getTeacherDetail, listTeachers } from '../lib/teacherApi';
 import {
   createLetter,
   deleteLetter,
@@ -52,6 +54,8 @@ interface LettersPageProps {
   settings: SchoolSettings;
   initialStudent?: StudentRecord | null;
   onClearInitialStudent?: () => void;
+  initialTeacher?: TeacherRecord | null;
+  onClearInitialTeacher?: () => void;
   onBack: () => void;
   onNavigateSettings: () => void;
   onNavigateStudents: () => void;
@@ -59,10 +63,27 @@ interface LettersPageProps {
 
 type LettersTab = 'editor' | 'archive';
 
+function buildTeacherAssignmentBody(
+  teacher?: Partial<TeacherRecord> | null,
+  schoolName?: string
+): string {
+  const nama = teacher?.nama?.trim() || '[Nama Guru / Tendik]';
+  const nip = teacher?.nip?.trim() || teacher?.nuptk?.trim() || '-';
+  const pangkat = teacher?.pangkatGolongan?.trim() || '-';
+  const jabatan =
+    teacher?.jabatan?.trim() || teacher?.jenisPtk?.trim() || 'Guru / Tenaga Kependidikan';
+  const unit =
+    teacher?.unitKerja?.trim() || schoolName?.trim() || 'Sekolah';
+
+  return `Kepala ${unit} dengan ini menugaskan kepada:\n\nNama             : ${nama}\nNIP / NUPTK      : ${nip}\nPangkat / Gol.   : ${pangkat}\nJabatan          : ${jabatan}\nUnit Kerja       : ${unit}\n\nUntuk melaksanakan tugas kedinasan berupa [uraian kegiatan / tugas] pada tanggal [tanggal pelaksanaan] di [tempat pelaksanaan].\n\nDemikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab dan melaporkan hasilnya setelah selesai bertugas.`;
+}
+
 export const LettersPage: React.FC<LettersPageProps> = ({
   settings,
   initialStudent,
   onClearInitialStudent,
+  initialTeacher,
+  onClearInitialTeacher,
   onBack,
   onNavigateSettings,
   onNavigateStudents,
@@ -85,6 +106,12 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [studentSearch, setStudentSearch] = useState('');
   const [loadingStudents, setLoadingStudents] = useState(true);
   const [loadingStudentDetail, setLoadingStudentDetail] = useState(false);
+
+  // Linked teacher/tendik directory for custom letters (Surat Tugas, etc.)
+  const [teacherOptions, setTeacherOptions] = useState<TeacherListItem[]>([]);
+  const [selectedTeacherId, setSelectedTeacherId] = useState('');
+  const [loadingTeachers, setLoadingTeachers] = useState(true);
+  const [loadingTeacherDetail, setLoadingTeacherDetail] = useState(false);
 
   const filteredStudentOptions = useMemo(() => {
     const q = studentSearch.trim().toLowerCase();
@@ -176,6 +203,19 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       .finally(() => {
         if (active) setLoadingStudents(false);
       });
+
+    setLoadingTeachers(true);
+    listTeachers()
+      .then((res) => {
+        if (active) setTeacherOptions(res.teachers);
+      })
+      .catch(() => {
+        // Non-fatal if teacher directory is empty
+      })
+      .finally(() => {
+        if (active) setLoadingTeachers(false);
+      });
+
     return () => {
       active = false;
     };
@@ -222,6 +262,101 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     setFormData((prev) => applyStudentToLetterData(prev, initialStudent));
     onClearInitialStudent?.();
   }, [initialStudent, onClearInitialStudent]);
+
+  useEffect(() => {
+    if (!initialTeacher) return;
+    setEditingId(null);
+    setSelectedType('SURAT_LAIN_LAIN');
+    setActiveTab('editor');
+    setSelectedTeacherId(initialTeacher.id);
+    setErrorMsg(null);
+    setFormData((prev) => ({
+      ...prev,
+      paperSize: 'A4',
+      customTitle: 'SURAT TUGAS',
+      customSubject: 'Surat Tugas Mengajar / Tugas Kedinasan',
+      customAttachment: '-',
+      customRecipient: initialTeacher.nama,
+      customBody: buildTeacherAssignmentBody(
+        initialTeacher,
+        settings.identity.schoolName
+      ),
+      customUseSettingsSigner: true,
+    }));
+    setSuccessMsg(`Template Surat Tugas untuk "${initialTeacher.nama}" dimuat.`);
+    onClearInitialTeacher?.();
+  }, [initialTeacher, onClearInitialTeacher, settings.identity.schoolName]);
+
+  const handleSelectTeacherForCustomLetter = async (teacherId: string) => {
+    setSelectedTeacherId(teacherId);
+    if (!teacherId) return;
+    setLoadingTeacherDetail(true);
+    setErrorMsg(null);
+    try {
+      const detail = await getTeacherDetail(teacherId);
+      setFormData((prev) => ({
+        ...prev,
+        paperSize: 'A4',
+        customTitle: 'SURAT TUGAS',
+        customSubject: prev.customSubject || 'Surat Tugas Mengajar / Tugas Kedinasan',
+        customRecipient: detail.nama,
+        customBody: buildTeacherAssignmentBody(detail, settings.identity.schoolName),
+      }));
+      setSuccessMsg(`Data Guru/PTK "${detail.nama}" dimasukkan ke Surat Tugas.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengambil data Guru/PTK.'
+      );
+    } finally {
+      setLoadingTeacherDetail(false);
+    }
+  };
+
+  const applyCustomTemplatePreset = (
+    preset: 'SURAT_TUGAS' | 'AKTIF_SISWA' | 'UNDANGAN_RAPAT'
+  ) => {
+    const schoolLabel = settings.identity.schoolName?.trim() || 'Sekolah';
+    if (preset === 'SURAT_TUGAS') {
+      const picked = teacherOptions.find((t) => t.id === selectedTeacherId);
+      setFormData((prev) => ({
+        ...prev,
+        paperSize: 'A4',
+        customTitle: 'SURAT TUGAS',
+        customSubject: 'Surat Tugas Mengajar / Tugas Kedinasan',
+        customAttachment: '-',
+        customRecipient: picked?.nama || prev.customRecipient || 'Guru / Tenaga Kependidikan',
+        customBody: buildTeacherAssignmentBody(picked || null, schoolLabel),
+      }));
+      return;
+    }
+
+    if (preset === 'AKTIF_SISWA') {
+      const studentName = formData.studentName?.trim() || '[Nama Lengkap Siswa]';
+      const studentClass = formData.targetClass?.trim() || '[Kelas / Rombel]';
+      const nisn = formData.nipdNisn?.trim() || '[NIPD / NISN]';
+      setFormData((prev) => ({
+        ...prev,
+        paperSize: 'A4',
+        customTitle: 'SURAT KETERANGAN AKTIF SEKOLAH',
+        customSubject: 'Keterangan Siswa Aktif',
+        customAttachment: '-',
+        customRecipient: studentName,
+        customBody: `Yang bertanda tangan di bawah ini Kepala ${schoolLabel}, menerangkan dengan sesungguhnya bahwa:\n\nNama Siswa       : ${studentName}\nNIPD / NISN      : ${nisn}\nKelas / Rombel   : ${studentClass}\n\nAdalah benar peserta didik yang terdaftar dan aktif mengikuti kegiatan belajar mengajar di ${schoolLabel} pada Tahun Pelajaran ${settings.identity.academicYear?.trim() || 'berjalan'}.\n\nDemikian surat keterangan ini dibuat agar dapat dipergunakan sebagaimana mestinya.`,
+      }));
+      return;
+    }
+
+    setFormData((prev) => ({
+      ...prev,
+      paperSize: 'A4',
+      customTitle: 'SURAT UNDANGAN',
+      customSubject: 'Undangan Rapat Koordinasi Sekolah',
+      customAttachment: '-',
+      customRecipient:
+        'Bapak/Ibu Guru, Tendik & Orang Tua/Wali Murid\ndi Tempat',
+      customBody: `Dengan hormat,\n\nSehubungan dengan agenda program kerja ${schoolLabel}, kami mengundang Bapak/Ibu untuk hadir pada:\n\nHari / Tanggal   : [Hari, Tanggal]\nWaktu            : 08.00 WIB s.d. selesai\nTempat           : Ruang Rapat / Aula ${schoolLabel}\nAcara            : Rapat Koordinasi Sekolah\n\nMengingat pentingnya agenda tersebut, kami mengharapkan kehadiran Bapak/Ibu tepat pada waktunya.\n\nDemikian undangan ini kami sampaikan. Atas perhatian dan kehadirannya kami ucapkan terima kasih.`,
+    }));
+  };
 
   const handleSelectStudentFromDirectory = async (studentId: string) => {
     if (!studentId) {
@@ -892,6 +1027,65 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                     <SettingsIcon className="w-3.5 h-3.5" />
                     Ubah di Pengaturan
                   </button>
+                </div>
+
+                {/* Template Cepat & Tarik Data Guru/PTK */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#17325C]">
+                      Template Cepat &amp; Tarik Data Guru/PTK
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => applyCustomTemplatePreset('SURAT_TUGAS')}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1 text-[11px] font-bold text-indigo-800 cursor-pointer whitespace-nowrap"
+                      >
+                        Template Surat Tugas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyCustomTemplatePreset('AKTIF_SISWA')}
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800 cursor-pointer whitespace-nowrap"
+                      >
+                        Ket. Aktif Siswa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyCustomTemplatePreset('UNDANGAN_RAPAT')}
+                        className="rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-blue-800 cursor-pointer whitespace-nowrap"
+                      >
+                        Undangan Rapat
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
+                    <label
+                      htmlFor="custom-letter-teacher-picker"
+                      className="text-[11px] font-semibold text-slate-600"
+                    >
+                      Isi otomatis Surat Tugas dari Data Guru &amp; Tendik ({teacherOptions.length}):
+                    </label>
+                    <select
+                      id="custom-letter-teacher-picker"
+                      value={selectedTeacherId}
+                      disabled={loadingTeachers || loadingTeacherDetail}
+                      onChange={(e) => handleSelectTeacherForCustomLetter(e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    >
+                      <option value="">
+                        {loadingTeachers
+                          ? 'Memuat daftar Guru/PTK...'
+                          : '— Pilih Guru / Tendik (Opsional) —'}
+                      </option>
+                      {teacherOptions.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nama}
+                          {t.jabatan || t.jenisPtk ? ` · ${t.jabatan || t.jenisPtk}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 {/* Judul, Lampiran, Perihal & Tujuan */}

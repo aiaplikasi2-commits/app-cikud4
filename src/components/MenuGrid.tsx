@@ -9,6 +9,9 @@ import {
   ManajemenAkunIcon,
   AgendaHarianIcon,
   LaporanIcon,
+  KeuanganIcon,
+  SarprasIcon,
+  PiketArsipIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -100,10 +103,43 @@ export const BASE_MENU_ITEMS: MenuItem[] = [
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <AgendaHarianIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
+  {
+    id: 'sarpras',
+    title: 'Sarpras & Buku',
+    description: 'Inventaris & Pustaka',
+    cardClass:
+      'bg-gradient-to-br from-[#5BD1FF] via-[#0284C7] to-[#075985] border-[#7DD3FC]/80 shadow-[0_10px_24px_-6px_rgba(7,89,133,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(7,89,133,0.6)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.4)]',
+    descClass: 'text-sky-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.22)',
+    icon: <SarprasIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'layanan-arsip',
+    title: 'Piket & Arsip',
+    description: 'Absen PTK, Tamu, UKS',
+    cardClass:
+      'bg-gradient-to-br from-[#FF7EB3] via-[#E11D74] to-[#9D174D] border-[#FBCFE8]/75 shadow-[0_10px_24px_-6px_rgba(157,23,77,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(157,23,77,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(65,10,30,0.42)]',
+    descClass: 'text-pink-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.22)',
+    icon: <PiketArsipIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
 ];
 
 export const OPERATOR_MENU_ITEMS: MenuItem[] = [
   ...BASE_MENU_ITEMS,
+  {
+    id: 'keuangan',
+    title: 'Keuangan BOS',
+    description: 'BKU & Realisasi',
+    cardClass:
+      'bg-gradient-to-br from-[#FCD34D] via-[#D97706] to-[#B45309] border-[#FDE68A]/85 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(180,83,9,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(65,30,5,0.45)]',
+    descClass: 'text-amber-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.26)',
+    icon: <KeuanganIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
   {
     id: 'laporan',
     title: 'Laporan',
@@ -129,7 +165,9 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
 ];
 
 export const GURU_MENU_ITEMS: MenuItem[] = BASE_MENU_ITEMS.filter((item) =>
-  ['siswa', 'guru', 'absen-siswa', 'agenda-harian'].includes(item.id)
+  ['siswa', 'guru', 'absen-siswa', 'agenda-harian', 'sarpras', 'layanan-arsip'].includes(
+    item.id
+  )
 );
 
 interface MenuGridProps {
@@ -144,7 +182,11 @@ export const MenuGrid: React.FC<MenuGridProps> = ({
   items = OPERATOR_MENU_ITEMS,
 }) => {
   const desktopColsClass =
-    items.length === 4 ? 'sm:grid-cols-4' : 'sm:grid-cols-3';
+    items.length === 4
+      ? 'sm:grid-cols-4'
+      : items.length >= 10
+        ? 'sm:grid-cols-3 lg:grid-cols-4'
+        : 'sm:grid-cols-3';
 
   return (
     <section aria-label="Menu Utama" className="w-full">

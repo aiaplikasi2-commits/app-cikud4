@@ -467,6 +467,189 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidFinanceEntry(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'txDate', 'type', 'fundSource', 'category',
+          'description', 'proofNumber', 'amount', 'notes', 'createdByName',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'txDate', 'type', 'fundSource', 'category',
+          'description', 'proofNumber', 'amount', 'notes', 'createdByName',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.txDate, 20)
+        && data.type in ['MASUK', 'KELUAR']
+        && data.fundSource in ['BOS_REGULER', 'BOP_DAERAH', 'KOMITE', 'LAINNYA']
+        && data.category in [
+          'OPERASIONAL_SEKOLAH', 'BELANJA_BARANG_JASA', 'BELANJA_MODAL_SARPRAS',
+          'HONOR_PEGAWAI', 'PEMELIHARAAN', 'KEGIATAN_SISWA', 'PENERIMAAN_DANA', 'LAINNYA'
+        ]
+        && isValidStr(data.description, 240) && data.description.size() >= 1
+        && isValidStr(data.proofNumber, 80)
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000000
+        && isValidStr(data.notes, 500)
+        && isValidStr(data.createdByName, 150)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'itemCode', 'name', 'category', 'roomLocation',
+          'quantity', 'unit', 'condition', 'acquisitionYear', 'fundSource',
+          'unitValue', 'notes', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'itemCode', 'name', 'category', 'roomLocation',
+          'quantity', 'unit', 'condition', 'acquisitionYear', 'fundSource',
+          'unitValue', 'notes', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.itemCode, 60)
+        && isValidStr(data.name, 200) && data.name.size() >= 1
+        && data.category in [
+          'MEBELAIR', 'ELEKTRONIK_IT', 'ALAT_PERAGA',
+          'FASILITAS_RUANG', 'OLAHRAGA_SENI', 'LAINNYA'
+        ]
+        && isValidStr(data.roomLocation, 120)
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000
+        && isValidStr(data.unit, 40)
+        && data.condition in ['BAIK', 'RUSAK_RINGAN', 'RUSAK_BERAT']
+        && isValidStr(data.acquisitionYear, 10)
+        && data.fundSource in ['BOS', 'PEMDA', 'HIBAH', 'LAINNYA']
+        && data.unitValue is number && data.unitValue >= 0 && data.unitValue <= 100000000000
+        && isValidStr(data.notes, 500)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLibraryBook(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'bookCode', 'title', 'author', 'publisher',
+          'category', 'totalStock', 'shelfLocation', 'notes',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'bookCode', 'title', 'author', 'publisher',
+          'category', 'totalStock', 'shelfLocation', 'notes',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.bookCode, 60)
+        && isValidStr(data.title, 240) && data.title.size() >= 1
+        && isValidStr(data.author, 160)
+        && isValidStr(data.publisher, 160)
+        && data.category in ['BUKU_PAKET', 'FIKSI', 'REFERENSI', 'PENUNJANG', 'LAINNYA']
+        && data.totalStock is number && data.totalStock >= 0 && data.totalStock <= 100000
+        && isValidStr(data.shelfLocation, 80)
+        && isValidStr(data.notes, 400)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLibraryLoan(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'bookId', 'bookTitle', 'borrowerType', 'borrowerId',
+          'borrowerName', 'borrowerClassOrRole', 'quantity', 'loanDate',
+          'dueDate', 'returnDate', 'status', 'notes',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'bookId', 'bookTitle', 'borrowerType', 'borrowerId',
+          'borrowerName', 'borrowerClassOrRole', 'quantity', 'loanDate',
+          'dueDate', 'returnDate', 'status', 'notes',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.bookId, 128) && data.bookId.size() >= 1
+        && isValidStr(data.bookTitle, 240)
+        && data.borrowerType in ['SISWA', 'GURU', 'TENDIK']
+        && isValidStr(data.borrowerId, 128)
+        && isValidStr(data.borrowerName, 180) && data.borrowerName.size() >= 1
+        && isValidStr(data.borrowerClassOrRole, 80)
+        && data.quantity is number && data.quantity >= 1 && data.quantity <= 10000
+        && isValidStr(data.loanDate, 20)
+        && isValidStr(data.dueDate, 20)
+        && isValidStr(data.returnDate, 20)
+        && data.status in ['DIPINJAM', 'DIKEMBALIKAN', 'HILANG']
+        && isValidStr(data.notes, 300)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolOpsEntry(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'kind', 'recordDate', 'title', 'data', 'entries',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'kind', 'recordDate', 'title', 'data', 'entries',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.kind in ['STAFF_SHEET', 'GUEST_LOG', 'INCIDENT_LOG', 'SCHOOL_DOC']
+        && isValidStr(data.recordDate, 20)
+        && isValidStr(data.title, 240) && data.title.size() >= 1
+        && data.data is map && data.data.size() <= 30
+        && data.data.keys().hasOnly([
+          'date', 'dutyNotes', 'updatedBy',
+          'visitDate', 'visitTime', 'guestName', 'institution', 'visitorType',
+          'purpose', 'metWith', 'phone', 'notes', 'createdByName',
+          'incidentDate', 'studentId', 'studentName', 'className', 'category',
+          'description', 'handling', 'recordedByName',
+          'documentNumber', 'documentDate', 'academicYear',
+          'fileName', 'fileOriginalName', 'fileMimeType', 'fileSize', 'uploadedByName'
+        ])
+        && data.entries is map && data.entries.size() <= 150
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolDocChunk(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'docId', 'chunkIndex', 'totalChunks',
+          'fileName', 'originalName', 'mimeType', 'size', 'dataUrlChunk',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'docId', 'chunkIndex', 'totalChunks',
+          'fileName', 'originalName', 'mimeType', 'size', 'dataUrlChunk',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidId(data.docId)
+        && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 32
+        && data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 32
+        && isValidStr(data.fileName, 200) && data.fileName.size() >= 1
+        && isValidStr(data.originalName, 200)
+        && data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp']
+        && data.size is number && data.size >= 0 && data.size <= 10485760
+        && isValidStr(data.dataUrlChunk, 750000) && data.dataUrlChunk.size() >= 1
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || existing().ownerUid == request.auth.uid);
@@ -760,6 +943,152 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(reportId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /financeEntries/{entryId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidFinanceEntry(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == entryId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidFinanceEntry(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'txDate', 'type', 'fundSource', 'category', 'description',
+              'proofNumber', 'amount', 'notes', 'createdByName',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /inventoryItems/{itemId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(itemId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(itemId) && isValidInventoryItem(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == itemId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(itemId) && isValidInventoryItem(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'itemCode', 'name', 'category', 'roomLocation', 'quantity',
+              'unit', 'condition', 'acquisitionYear', 'fundSource', 'unitValue',
+              'notes', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(itemId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /libraryBooks/{bookId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(bookId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(bookId) && isValidLibraryBook(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == bookId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(bookId) && isValidLibraryBook(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'bookCode', 'title', 'author', 'publisher', 'category',
+              'totalStock', 'shelfLocation', 'notes', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(bookId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /libraryLoans/{loanId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(loanId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(loanId) && isValidLibraryLoan(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == loanId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(loanId) && isValidLibraryLoan(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'bookId', 'bookTitle', 'borrowerType', 'borrowerId', 'borrowerName',
+              'borrowerClassOrRole', 'quantity', 'loanDate', 'dueDate',
+              'returnDate', 'status', 'notes', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(loanId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /schoolOps/{opId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(opId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(opId) && isValidSchoolOpsEntry(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == opId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(opId) && isValidSchoolOpsEntry(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'kind', 'recordDate', 'title', 'data', 'entries', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(opId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /schoolDocChunks/{chunkId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && isValidSchoolDocChunk(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == chunkId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && isValidSchoolDocChunk(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'docId', 'chunkIndex', 'totalChunks', 'fileName', 'originalName',
+              'mimeType', 'size', 'dataUrlChunk', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

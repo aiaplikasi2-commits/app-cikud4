@@ -12,6 +12,7 @@ import type {
 import type { KgbReminderItem } from '../src/types/kgb.ts';
 import type { LetterRecord } from '../src/types/letter.ts';
 import type { StudentRecord } from '../src/types/student.ts';
+import type { StaffAttendanceSheet } from '../src/types/schoolOps.ts';
 import { diffDaysIso, getTodayJakartaIso } from './kgbStore.ts';
 
 function normalizeNameKey(name: string): string {
@@ -200,6 +201,8 @@ export function buildDashboardInfoPayload(deps: {
   students: StudentRecord[];
   dinasManualReports: DinasReportRecord[];
   kgbReminders: KgbReminderItem[];
+  todayStaffSheet?: StaffAttendanceSheet | null;
+  teachersCount?: number;
 }): DashboardInfoPayload {
   const todayDate = getTodayJakartaIso();
   const tomorrowDate = shiftIsoDate(todayDate, 1);
@@ -465,6 +468,16 @@ export function buildDashboardInfoPayload(deps: {
     (d) => d.status === 'SUDAH_DIKIRIM'
   ).length;
 
+  const staffEntries = Object.values(deps.todayStaffSheet?.entries || {});
+  const recordedEntries = staffEntries.filter((e) => Boolean(e.status));
+  const presentCount = recordedEntries.filter((e) => e.status === 'HADIR').length;
+  const dutyOfficers = staffEntries
+    .filter((e) => e.isDutyOfficer && e.teacherName)
+    .map((e) => ({
+      name: e.teacherName,
+      roleLabel: e.roleLabel || 'Guru Piket',
+    }));
+
   return {
     school: deps.school,
     todayDate,
@@ -501,6 +514,13 @@ export function buildDashboardInfoPayload(deps: {
       dinasCompletedCount,
       dinasOverdueCount: overdueCount,
       dinasApproachingCount: approachingDeadlineCount,
+    },
+    staffSummary: {
+      totalStaff: Math.max(deps.teachersCount ?? 0, staffEntries.length),
+      recordedCount: recordedEntries.length,
+      presentCount,
+      dutyOfficers,
+      dutyNotes: deps.todayStaffSheet?.dutyNotes || '',
     },
   };
 }

@@ -732,6 +732,66 @@ export function createStudentStore(storageDir: string) {
     return { restored, updated };
   }
 
+  function promoteRombel(options: {
+    sourceRombel: string;
+    targetRombel: string;
+    studentIds?: string[];
+  }): { updatedCount: number; sourceRombel: string; targetRombel: string } {
+    const src = cleanStr(options.sourceRombel).replace(/\s+/g, ' ');
+    const dst = cleanStr(options.targetRombel).replace(/\s+/g, ' ');
+    if (!src || !dst) {
+      throw new StudentStoreError(
+        400,
+        'Rombel asal dan rombel tujuan wajib diisi.'
+      );
+    }
+    if (src.toLowerCase() === dst.toLowerCase()) {
+      throw new StudentStoreError(
+        400,
+        'Rombel tujuan harus berbeda dari rombel asal.'
+      );
+    }
+
+    const idFilter =
+      Array.isArray(options.studentIds) && options.studentIds.length > 0
+        ? new Set(options.studentIds.map((id) => String(id).trim()).filter(Boolean))
+        : null;
+
+    const all = readAll();
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (let i = 0; i < all.length; i++) {
+      const s = all[i];
+      if (s.rombelSaatIni.trim().replace(/\s+/g, ' ').toLowerCase() !== src.toLowerCase()) {
+        continue;
+      }
+      if (idFilter && !idFilter.has(s.id)) {
+        continue;
+      }
+      all[i] = {
+        ...s,
+        rombelSaatIni: dst,
+        updatedAt: nowIso,
+      };
+      updatedCount++;
+    }
+
+    if (updatedCount === 0) {
+      throw new StudentStoreError(
+        404,
+        'Tidak ada siswa yang sesuai untuk diproses kenaikan kelas.'
+      );
+    }
+
+    writeAllAtomic(all);
+    return {
+      updatedCount,
+      sourceRombel: src,
+      targetRombel: dst,
+    };
+  }
+
   return {
     getAllRaw,
     restoreRawStudents,
@@ -742,5 +802,6 @@ export function createStudentStore(storageDir: string) {
     updateStudentWithAudit,
     deleteStudent,
     commitDapodikImport,
+    promoteRombel,
   };
 }

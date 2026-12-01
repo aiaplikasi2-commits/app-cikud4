@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileClock, Link2, Pencil, ShieldCheck, User } from 'lucide-react';
+import { FileClock, FileText, Link2, Pencil, ShieldCheck, User } from 'lucide-react';
 import type { UserRole } from '../types/auth';
 import type { TeacherRecord } from '../types/teacher';
 import { ModalShell } from './ModalShell';
@@ -11,6 +11,7 @@ interface TeacherDetailModalProps {
   onEdit?: () => void;
   onOpenLinkModal?: () => void;
   onOpenKgbProfile?: () => void;
+  onCreateAssignmentLetter?: () => void;
 }
 
 type TeacherTabId = 'ringkasan' | 'identitas' | 'kepegawaian' | 'administrasi';
@@ -100,6 +101,7 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
   onEdit,
   onOpenLinkModal,
   onOpenKgbProfile,
+  onCreateAssignmentLetter,
 }) => {
   const [activeTab, setActiveTab] = useState<TeacherTabId>('ringkasan');
   const isOperator = userRole === 'OPERATOR';
@@ -156,6 +158,16 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
           >
             <FileClock className="w-3.5 h-3.5" />
             Riwayat SK KGB
+          </button>
+        )}
+        {isOperator && onCreateAssignmentLetter && (
+          <button
+            type="button"
+            onClick={onCreateAssignmentLetter}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-3 py-2 text-xs font-bold text-indigo-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Buat Surat Tugas
           </button>
         )}
         {isOperator && onOpenLinkModal && (

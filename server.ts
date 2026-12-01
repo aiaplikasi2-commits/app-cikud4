@@ -47,7 +47,7 @@ import {
   createNotificationStore,
   NotificationStoreError,
 } from './server/notificationStore.ts';
-import { createKgbStore, KgbStoreError } from './server/kgbStore.ts';
+import { createKgbStore, getTodayJakartaIso, KgbStoreError } from './server/kgbStore.ts';
 import {
   buildKgbExcelWorkbookBuffer,
   buildTeacherKgbPdfBuffer,
@@ -56,6 +56,17 @@ import {
   createDinasReportStore,
   DinasReportStoreError,
 } from './server/dinasReportStore.ts';
+import { createFinanceStore, FinanceStoreError } from './server/financeStore.ts';
+import { createSarprasStore, SarprasStoreError } from './server/sarprasStore.ts';
+import {
+  createSchoolOpsStore,
+  SchoolOpsStoreError,
+} from './server/schoolOpsStore.ts';
+import {
+  buildFinanceExcelBuffer,
+  buildInventoryExcelBuffer,
+  buildStaffAttendanceExcelBuffer,
+} from './server/adminExcelBuilder.ts';
 import { buildDashboardInfoPayload } from './server/dashboardInfoService.ts';
 import {
   DinasVoiceTtsError,
@@ -359,6 +370,9 @@ async function startServer() {
   const notificationStore = createNotificationStore(STORAGE_DIR);
   const kgbStore = createKgbStore(STORAGE_DIR);
   const dinasReportStore = createDinasReportStore(STORAGE_DIR);
+  const financeStore = createFinanceStore(STORAGE_DIR);
+  const sarprasStore = createSarprasStore(STORAGE_DIR);
+  const schoolOpsStore = createSchoolOpsStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -410,6 +424,10 @@ async function startServer() {
       kgb: kgbStore.getAllRaw(),
       kgbFiles: kgbStore.exportFilePayloads(),
       dinasReports: dinasReportStore.getAllRaw(),
+      finance: financeStore.getAllRaw(),
+      sarpras: sarprasStore.getSnapshot(),
+      schoolOps: schoolOpsStore.getSnapshot(),
+      schoolDocFiles: schoolOpsStore.getDocumentSyncPayloads(),
     };
   }
 
@@ -441,6 +459,10 @@ async function startServer() {
       kgb?: unknown;
       kgbFiles?: unknown;
       dinasReports?: unknown[];
+      finance?: unknown[];
+      sarpras?: Record<string, any>;
+      schoolOps?: Record<string, any>;
+      schoolDocFiles?: unknown[];
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -603,6 +625,20 @@ async function startServer() {
     const dinasReports = dinasReportStore.restoreRawReports(
       body.dinasReports || []
     );
+    const financeRestored = Array.isArray(body.finance)
+      ? financeStore.mergeFromCloud(body.finance as any[])
+      : 0;
+    const sarprasRestored =
+      body.sarpras && typeof body.sarpras === 'object'
+        ? sarprasStore.mergeSnapshot(body.sarpras as any)
+        : 0;
+    const schoolOpsRestored =
+      body.schoolOps && typeof body.schoolOps === 'object'
+        ? schoolOpsStore.mergeSnapshot(
+            body.schoolOps as any,
+            Array.isArray(body.schoolDocFiles) ? (body.schoolDocFiles as any[]) : undefined
+          )
+        : 0;
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -626,7 +662,10 @@ async function startServer() {
       (kgb.restored || 0) +
       (kgb.updated || 0) +
       (dinasReports.restored || 0) +
-      (dinasReports.updated || 0);
+      (dinasReports.updated || 0) +
+      financeRestored +
+      sarprasRestored +
+      schoolOpsRestored;
 
     return {
       settingsUpdated,
@@ -639,6 +678,9 @@ async function startServer() {
       notifications,
       kgb,
       dinasReports,
+      finance: financeRestored,
+      sarpras: sarprasRestored,
+      schoolOps: schoolOpsRestored,
       totalRestoredCount,
     };
   }
@@ -1828,6 +1870,33 @@ async function startServer() {
           return;
         }
         res.status(500).json({ error: 'Gagal menghapus data siswa.' });
+      }
+    }
+  );
+
+  // Batch promote / move rombel (OPERATOR ONLY)
+  app.post(
+    '/api/students/promote-rombel',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '1mb' }),
+    (req, res) => {
+      try {
+        const result = studentStore.promoteRombel({
+          sourceRombel: String(req.body?.sourceRombel ?? ''),
+          targetRombel: String(req.body?.targetRombel ?? ''),
+          studentIds: Array.isArray(req.body?.studentIds)
+            ? req.body.studentIds.map((x: unknown) => String(x ?? ''))
+            : undefined,
+        });
+        firestoreBridge.schedulePush();
+        res.json(result);
+      } catch (err) {
+        if (err instanceof StudentStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memproses kenaikan kelas / pemindahan rombel.' });
       }
     }
   );
@@ -3659,6 +3728,7 @@ async function startServer() {
 
         const teachers = teacherStore.getAllRaw();
         const kgbOverview = kgbStore.getOverview(teachers);
+        const todayStaffSheet = schoolOpsStore.getStaffSheet(getTodayJakartaIso());
         const payload = buildDashboardInfoPayload({
           school: getPublicSchoolInfo(),
           agendaSnapshot: agendaStore.getAllRaw(),
@@ -3666,6 +3736,8 @@ async function startServer() {
           students: studentStore.getAllRaw(),
           dinasManualReports: dinasReportStore.listReports(),
           kgbReminders: kgbOverview.reminders,
+          todayStaffSheet,
+          teachersCount: teachers.length,
         });
         res.json(payload);
       } catch {
@@ -3962,11 +4034,706 @@ async function startServer() {
         notifications: restored.notifications,
         kgb: restored.kgb,
         dinasReports: restored.dinasReports,
+        finance: restored.finance,
+        sarpras: restored.sarpras,
+        schoolOps: restored.schoolOps,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
     }
   });
+
+  // =========================================================================
+  // KEUANGAN SEKOLAH & BOS (OPERATOR ONLY)
+  // =========================================================================
+
+  app.get('/api/finance', requireAuth, requireRole('OPERATOR'), (req, res) => {
+    try {
+      const result = financeStore.list({
+        month: typeof req.query.month === 'string' ? req.query.month : '',
+        fundSource:
+          typeof req.query.fundSource === 'string' ? req.query.fundSource : '',
+        type: typeof req.query.type === 'string' ? req.query.type : '',
+        search: typeof req.query.search === 'string' ? req.query.search : '',
+      });
+      res.json(result);
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat data keuangan sekolah.' });
+    }
+  });
+
+  app.get(
+    '/api/finance/export-excel',
+    requireAuth,
+    requireRole('OPERATOR'),
+    async (req, res) => {
+      try {
+        const month = typeof req.query.month === 'string' ? req.query.month : '';
+        const fundSource =
+          typeof req.query.fundSource === 'string' ? req.query.fundSource : '';
+        const type = typeof req.query.type === 'string' ? req.query.type : '';
+        const data = financeStore.list({ month, fundSource, type });
+        const settings = readSettings();
+        const parts: string[] = [];
+        if (month) parts.push(`Bulan ${month}`);
+        if (fundSource && fundSource !== 'ALL') {
+          parts.push(`Sumber ${fundSource.replace(/_/g, ' ')}`);
+        }
+        if (type && type !== 'ALL') {
+          parts.push(type === 'MASUK' ? 'Pemasukan' : 'Pengeluaran');
+        }
+        const buffer = await buildFinanceExcelBuffer({
+          settings,
+          entries: data.entries,
+          summary: data.summary,
+          filterLabel: parts.length > 0 ? parts.join(' · ') : 'Semua Periode',
+        });
+        const filename = `BKU-Keuangan-${month || 'Semua'}.xlsx`;
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.send(buffer);
+      } catch {
+        res.status(500).json({ error: 'Gagal membuat file Excel BKU keuangan.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/finance',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const entry = financeStore.create(
+          req.body || {},
+          req.authUser?.fullName || req.authUser?.username || 'Operator'
+        );
+        firestoreBridge.schedulePush();
+        res.status(201).json({ entry });
+      } catch (err) {
+        if (err instanceof FinanceStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan transaksi keuangan.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/finance/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const entry = financeStore.update(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ entry });
+      } catch (err) {
+        if (err instanceof FinanceStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui transaksi keuangan.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/finance/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        financeStore.remove(req.params.id);
+        void firestoreBridge.deleteFinance(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof FinanceStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus transaksi keuangan.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // SARPRAS & PERPUSTAKAAN BUKU ROUTES (OPERATOR & GURU)
+  // =========================================================================
+
+  app.get(
+    '/api/sarpras/inventory',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const allItems = sarprasStore.listInventory();
+        const rooms = Array.from(
+          new Set(allItems.map((i) => i.roomLocation.trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b, 'id'));
+        const items = sarprasStore.listInventory({
+          condition:
+            typeof req.query.condition === 'string' ? req.query.condition : '',
+          category:
+            typeof req.query.category === 'string' ? req.query.category : '',
+          room: typeof req.query.room === 'string' ? req.query.room : '',
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+        });
+        res.json({ items, rooms });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data inventaris sarpras.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/sarpras/inventory/export-excel',
+    requireAuth,
+    requireRole('OPERATOR'),
+    async (req, res) => {
+      try {
+        const condition =
+          typeof req.query.condition === 'string' ? req.query.condition : '';
+        const category =
+          typeof req.query.category === 'string' ? req.query.category : '';
+        const room = typeof req.query.room === 'string' ? req.query.room : '';
+        const items = sarprasStore.listInventory({ condition, category, room });
+        const settings = readSettings();
+        const parts: string[] = [];
+        if (room && room !== 'ALL') parts.push(`Ruang ${room}`);
+        if (condition && condition !== 'ALL') {
+          parts.push(`Kondisi ${condition.replace(/_/g, ' ')}`);
+        }
+        const buffer = await buildInventoryExcelBuffer({
+          settings,
+          items,
+          filterLabel: parts.length > 0 ? parts.join(' · ') : 'Semua Ruangan',
+        });
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="Inventaris-Sarpras-Sekolah.xlsx"'
+        );
+        res.send(buffer);
+      } catch {
+        res.status(500).json({ error: 'Gagal membuat file Excel inventaris.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/sarpras/inventory',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const item = sarprasStore.createInventory(req.body || {});
+        firestoreBridge.schedulePush();
+        res.status(201).json({ item });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menambahkan data inventaris.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/sarpras/inventory/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const item = sarprasStore.updateInventory(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ item });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui data inventaris.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/sarpras/inventory/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        sarprasStore.removeInventory(req.params.id);
+        void firestoreBridge.deleteInventory(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus data inventaris.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/sarpras/books',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const search = typeof req.query.search === 'string' ? req.query.search : '';
+        res.json({ books: sarprasStore.listBooks(search) });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat katalog buku perpustakaan.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/sarpras/books',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const book = sarprasStore.createBook(req.body || {});
+        firestoreBridge.schedulePush();
+        res.status(201).json({ book });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menambahkan data buku.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/sarpras/books/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const book = sarprasStore.updateBook(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ book });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui data buku.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/sarpras/books/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        sarprasStore.removeBook(req.params.id);
+        void firestoreBridge.deleteBook(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus data buku.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/sarpras/loans',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const loans = sarprasStore.listLoans({
+          status: typeof req.query.status === 'string' ? req.query.status : '',
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+        });
+        res.json({ loans });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat catatan peminjaman buku.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/sarpras/loans',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const loan = sarprasStore.createLoan(req.body || {});
+        firestoreBridge.schedulePush();
+        res.status(201).json({ loan });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mencatat peminjaman buku.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/sarpras/loans/:id',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const loan = sarprasStore.updateLoanStatus(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ loan });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui status peminjaman.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/sarpras/loans/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        sarprasStore.removeLoan(req.params.id);
+        void firestoreBridge.deleteLoan(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof SarprasStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus catatan peminjaman.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // LAYANAN PIKET, PRESENSI PTK, BUKU TAMU & BRANKAS ARSIP (OPERATOR & GURU)
+  // =========================================================================
+
+  app.get(
+    '/api/school-ops/staff-attendance',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const date =
+          typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date.trim())
+            ? req.query.date.trim()
+            : getTodayJakartaIso();
+        const sheet = schoolOpsStore.getStaffSheet(date);
+        const staff = teacherStore
+          .getAllRaw()
+          .map((t) => ({
+            id: t.id,
+            nama: t.nama,
+            nip: t.nip || '',
+            roleLabel: t.jabatan || t.jenisPtk || 'Guru',
+          }))
+          .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+        res.json({ date, sheet, staff });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat presensi harian PTK & Piket.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/school-ops/staff-attendance',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const sheet = schoolOpsStore.saveStaffSheet({
+          date: String(req.body?.date ?? ''),
+          dutyNotes: req.body?.dutyNotes,
+          updatedBy: req.authUser?.fullName || req.authUser?.username || 'Operator',
+          entries: Array.isArray(req.body?.entries) ? req.body.entries : [],
+        });
+        firestoreBridge.schedulePush();
+        res.json({ sheet });
+      } catch (err) {
+        if (err instanceof SchoolOpsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan presensi PTK & Piket.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/school-ops/staff-attendance/export-excel',
+    requireAuth,
+    requireRole('OPERATOR'),
+    async (req, res) => {
+      try {
+        const rawMonth = typeof req.query.month === 'string' ? req.query.month.trim() : '';
+        const month = /^\d{4}-\d{2}$/.test(rawMonth)
+          ? rawMonth
+          : getTodayJakartaIso().slice(0, 7);
+        const sheets = schoolOpsStore.getMonthlyStaffSheets(month);
+        const teachers = teacherStore.getAllRaw();
+        const settings = readSettings();
+        const buffer = await buildStaffAttendanceExcelBuffer({
+          settings,
+          month,
+          teachers,
+          sheets,
+        });
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="Rekap-Absen-PTK-${month}.xlsx"`
+        );
+        res.send(buffer);
+      } catch {
+        res.status(500).json({ error: 'Gagal membuat file Excel rekap PTK.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/school-ops/guests',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const search = typeof req.query.search === 'string' ? req.query.search : '';
+        res.json({ guests: schoolOpsStore.listGuests(search) });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat buku tamu sekolah.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/school-ops/guests',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const guest = schoolOpsStore.createGuest(
+          req.body || {},
+          req.authUser?.fullName || req.authUser?.username || 'Petugas Piket'
+        );
+        firestoreBridge.schedulePush();
+        res.status(201).json({ guest });
+      } catch (err) {
+        if (err instanceof SchoolOpsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan data buku tamu.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/school-ops/guests/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        schoolOpsStore.removeGuest(req.params.id);
+        void firestoreBridge.deleteSchoolOp(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof SchoolOpsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus data buku tamu.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/school-ops/incidents',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const incidents = schoolOpsStore.listIncidents({
+          category:
+            typeof req.query.category === 'string' ? req.query.category : '',
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+        });
+        res.json({ incidents });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat catatan kejadian / UKS.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/school-ops/incidents',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const incident = schoolOpsStore.createIncident(
+          req.body || {},
+          req.authUser?.fullName || req.authUser?.username || 'Petugas Piket'
+        );
+        firestoreBridge.schedulePush();
+        res.status(201).json({ incident });
+      } catch (err) {
+        if (err instanceof SchoolOpsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan catatan kejadian / UKS.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/school-ops/incidents/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        schoolOpsStore.removeIncident(req.params.id);
+        void firestoreBridge.deleteSchoolOp(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof SchoolOpsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus catatan kejadian / UKS.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/school-ops/documents',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const documents = schoolOpsStore.listDocuments({
+          category:
+            typeof req.query.category === 'string' ? req.query.category : '',
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+        });
+        res.json({ documents });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat brankas dokumen sekolah.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/school-ops/documents',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '10mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const document = schoolOpsStore.createDocument({
+          ...(req.body || {}),
+          uploadedByName:
+            req.authUser?.fullName || req.authUser?.username || 'Operator',
+        });
+        firestoreBridge.schedulePush();
+        res.status(201).json({ document });
+      } catch (err) {
+        if (err instanceof SchoolOpsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mengunggah dokumen sekolah.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/school-ops/documents/:id/file',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const fileInfo = schoolOpsStore.getDocumentFile(req.params.id);
+        if (!fileInfo) {
+          res.status(404).json({ error: 'Berkas dokumen tidak ditemukan.' });
+          return;
+        }
+        const safeOriginal = path
+          .basename(fileInfo.record.fileOriginalName || fileInfo.record.fileName)
+          .replace(/["\r\n]/g, '_');
+        res.setHeader(
+          'Content-Type',
+          fileInfo.record.fileMimeType || 'application/octet-stream'
+        );
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${safeOriginal}"`
+        );
+        res.sendFile(fileInfo.filePath);
+      } catch {
+        res.status(500).json({ error: 'Gagal membaca berkas dokumen.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/school-ops/documents/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        schoolOpsStore.removeDocument(req.params.id);
+        void firestoreBridge.deleteSchoolDoc(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof SchoolOpsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus dokumen sekolah.' });
+      }
+    }
+  );
 
   // Ensure unknown /api routes always return JSON instead of falling through to SPA HTML
   app.use('/api', (_req, res) => {

@@ -833,6 +833,62 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
         </div>
       )}
 
+      {/* 2B. RINGKASAN GURU PIKET & KEHADIRAN PTK HARI INI */}
+      {data?.staffSummary &&
+        (data.staffSummary.totalStaff > 0 ||
+          data.staffSummary.dutyOfficers.length > 0 ||
+          Boolean(data.staffSummary.dutyNotes)) && (
+          <section
+            aria-label="Guru Piket dan Kehadiran PTK Hari Ini"
+            className="shrink-0 bg-white/95 border-b border-slate-200 px-3 sm:px-5 lg:px-6 py-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+              <span className="inline-flex items-center gap-1.5 font-extrabold text-[#0D274D] shrink-0">
+                <UserCheck className="w-3.5 h-3.5 text-[#1D63D8]" aria-hidden="true" />
+                Guru Piket Hari Ini:
+              </span>
+              {data.staffSummary.dutyOfficers.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  {data.staffSummary.dutyOfficers.slice(0, 4).map((officer, idx) => (
+                    <span
+                      key={`${officer.name}-${idx}`}
+                      className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50/70 px-2 py-0.5 text-[11px] font-bold text-[#17325C]"
+                    >
+                      {officer.name}
+                      {officer.roleLabel ? ` (${officer.roleLabel})` : ''}
+                    </span>
+                  ))}
+                  {data.staffSummary.dutyOfficers.length > 4 && (
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      +{data.staffSummary.dutyOfficers.length - 4} lainnya
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-slate-500 font-medium">
+                  Belum dijadwalkan di menu Piket
+                </span>
+              )}
+              {data.staffSummary.dutyNotes && (
+                <span className="hidden xl:inline text-[11px] text-slate-600 truncate max-w-md">
+                  · {data.staffSummary.dutyNotes}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 font-bold tabular-nums text-slate-700">
+              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
+                PTK Hadir: {data.staffSummary.presentCount}/{data.staffSummary.totalStaff}
+              </span>
+              {data.staffSummary.recordedCount === 0 && (
+                <span className="text-[11px] font-medium text-slate-500">
+                  (Presensi hari ini belum direkap)
+                </span>
+              )}
+            </div>
+          </section>
+        )}
+
       {/* 3. GRID UTAMA 3 PANEL (FIT 1 LAYAR TV 16:9 TANPA SCROLL) */}
       <main
         className={`flex-1 min-h-0 p-3 sm:p-4 lg:p-4 grid ${

@@ -38,6 +38,9 @@ export type AppNavigationTarget =
   | 'surat'
   | 'agenda-harian'
   | 'laporan'
+  | 'keuangan'
+  | 'sarpras'
+  | 'layanan-arsip'
   | 'notifikasi-admin'
   | 'profil';
 

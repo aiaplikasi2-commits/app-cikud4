@@ -54,6 +54,12 @@ function getJakartaTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map((n) => Number.parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d) + deltaDays * 86_400_000);
+  return dt.toISOString().slice(0, 10);
+}
+
 function isValidIsoDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [y, m, d] = value.split('-').map((n) => Number.parseInt(n, 10));
@@ -369,9 +375,13 @@ export function createAgendaStore(storageDir: string) {
 
   function computeSummary(visibleItems: AgendaRecord[]): AgendaSummary {
     const todayDate = getJakartaTodayIso();
+    const tomorrowDate = shiftIsoDate(todayDate, 1);
     const sorted = [...visibleItems].sort(compareAgendaOrder);
 
     const todayAgendas = sorted.filter((item) => item.date === todayDate);
+    const tomorrowAgendas = sorted.filter(
+      (item) => item.date === tomorrowDate && item.status !== 'DIBATALKAN'
+    );
     const upcomingAgendas = sorted
       .filter(
         (item) =>
@@ -393,7 +403,9 @@ export function createAgendaStore(storageDir: string) {
 
     return {
       todayDate,
+      tomorrowDate,
       todayCount: todayAgendas.length,
+      tomorrowCount: tomorrowAgendas.length,
       ongoingCount,
       doneCount,
       plannedCount,
@@ -404,6 +416,7 @@ export function createAgendaStore(storageDir: string) {
           item.status !== 'SELESAI'
       ).length,
       todayAgendas,
+      tomorrowAgendas,
       upcomingAgendas,
     };
   }

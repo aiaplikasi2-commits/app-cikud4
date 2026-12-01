@@ -4,12 +4,14 @@ import type { AuthUser, PublicSchoolInfo } from '../types/auth';
 import { SchoolHeader } from './SchoolHeader';
 import { GURU_MENU_ITEMS, MenuGrid, MenuItem } from './MenuGrid';
 import { AdminAvatarIcon } from './MenuIcons';
+import { AgendaReminderBanner } from './AgendaReminderBanner';
 
 interface TeacherDashboardProps {
   user: AuthUser;
   school: PublicSchoolInfo;
   selectedMenuId: string | null;
   onSelectMenu: (menu: MenuItem) => void;
+  onOpenAgenda?: () => void;
   onOpenProfil?: () => void;
   onLogout: () => void;
   loggingOut?: boolean;
@@ -20,6 +22,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   school,
   selectedMenuId,
   onSelectMenu,
+  onOpenAgenda,
   onOpenProfil,
   onLogout,
   loggingOut = false,
@@ -116,6 +119,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </div>
         )}
       </section>
+
+      {/* Pengingat Agenda Hari Ini & Besok */}
+      {onOpenAgenda && <AgendaReminderBanner onOpenAgenda={onOpenAgenda} />}
 
       {/* Menu Khusus Guru */}
       <MenuGrid

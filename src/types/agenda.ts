@@ -83,12 +83,15 @@ export interface AgendaInputPayload {
 
 export interface AgendaSummary {
   todayDate: string;
+  tomorrowDate: string;
   todayCount: number;
+  tomorrowCount: number;
   ongoingCount: number;
   doneCount: number;
   plannedCount: number;
   upcomingCount: number;
   todayAgendas: AgendaRecord[];
+  tomorrowAgendas: AgendaRecord[];
   upcomingAgendas: AgendaRecord[];
 }
 

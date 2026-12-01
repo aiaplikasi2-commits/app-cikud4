@@ -17,6 +17,7 @@ import { StudentListPage } from './components/StudentListPage';
 import { LettersPage } from './components/LettersPage';
 import { AttendancePage } from './components/AttendancePage';
 import { AgendaHarianPage } from './components/AgendaHarianPage';
+import { AgendaReminderBanner } from './components/AgendaReminderBanner';
 import { ReportsPage } from './components/ReportsPage';
 import { AdminNotificationsPage } from './components/AdminNotificationsPage';
 import { InformationDashboard } from './components/InformationDashboard';
@@ -625,6 +626,12 @@ export default function App() {
                 school={publicSchool}
                 selectedMenuId={selectedMenuId}
                 onSelectMenu={handleSelectGuruMenu}
+                onOpenAgenda={() => {
+                  setSelectedMenuId('agenda-harian');
+                  setGuruView('agenda-harian');
+                  navigateUrl('/agenda-harian');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
                 onOpenProfil={() => handleSelectTab('profil')}
                 onLogout={handleLogout}
                 loggingOut={loggingOut}
@@ -794,6 +801,16 @@ export default function App() {
             <SchoolHeader
               identity={effectiveHeaderIdentity}
               logoUrl={effectiveLogoUrl}
+            />
+
+            {/* Pengingat Agenda Hari Ini & Besok */}
+            <AgendaReminderBanner
+              onOpenAgenda={() => {
+                setSelectedMenuId('agenda-harian');
+                setOperatorView('agenda-harian');
+                navigateUrl('/agenda-harian');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
             />
 
             {/* Menu Utama Operator */}

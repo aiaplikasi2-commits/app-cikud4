@@ -32,6 +32,12 @@ function isValidIsoDate(val: string): boolean {
   );
 }
 
+function shiftIsoDate(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d) + deltaDays * 86_400_000);
+  return dt.toISOString().slice(0, 10);
+}
+
 function compareAgendaToday(a: AgendaRecord, b: AgendaRecord): number {
   const ta = a.startTime || '23:59';
   const tb = b.startTime || '23:59';
@@ -196,13 +202,30 @@ export function buildDashboardInfoPayload(deps: {
   kgbReminders: KgbReminderItem[];
 }): DashboardInfoPayload {
   const todayDate = getTodayJakartaIso();
+  const tomorrowDate = shiftIsoDate(todayDate, 1);
   const serverTimeIso = new Date().toISOString();
 
-  // 1. Agenda Hari Ini (hanya agenda sekolah yang berlangsung hari ini)
+  // 1. Pengingat Agenda Hari Ini & Besok (agenda sekolah aktif, tidak dibatalkan)
   const agendasTodayRaw = deps.agendaSnapshot.items
-    .filter((item) => item.visibility === 'SCHOOL' && item.date === todayDate)
+    .filter(
+      (item) =>
+        item.visibility === 'SCHOOL' &&
+        item.date === todayDate &&
+        item.status !== 'DIBATALKAN'
+    )
     .sort(compareAgendaToday);
   const agendasToday = agendasTodayRaw.map(mapAgendaToDashboardItem);
+
+  const agendasTomorrowRaw = deps.agendaSnapshot.items
+    .filter(
+      (item) =>
+        item.visibility === 'SCHOOL' &&
+        item.date === tomorrowDate &&
+        item.status !== 'DIBATALKAN'
+    )
+    .sort(compareAgendaToday);
+  const agendasTomorrow = agendasTomorrowRaw.map(mapAgendaToDashboardItem);
+
   const agendaOngoingCount = agendasToday.filter(
     (a) => a.status === 'BERLANGSUNG'
   ).length;
@@ -445,8 +468,10 @@ export function buildDashboardInfoPayload(deps: {
   return {
     school: deps.school,
     todayDate,
+    tomorrowDate,
     serverTimeIso,
     agendasToday,
+    agendasTomorrow,
     mutasiStudents,
     dinasReports: dinasItems,
     warnings: {
@@ -463,6 +488,8 @@ export function buildDashboardInfoPayload(deps: {
     },
     stats: {
       agendaTodayCount: agendasToday.length,
+      agendaTomorrowCount: agendasTomorrow.length,
+      agendaReminderCount: agendasToday.length + agendasTomorrow.length,
       agendaOngoingCount,
       mutasiTotalCount: mutasiStudents.length,
       mutasiMasukCount,

@@ -1,3 +1,7 @@
+export const config = {
+  path: ['/api/*', '/uploads/*'],
+};
+
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
   'keep-alive',
@@ -39,7 +43,8 @@ function normalizeBackendUrl(raw: string): string {
   let cleaned = raw
     .trim()
     .replace(/^['"]+|['"]+$/g, '')
-    .replace(/\/+$/, '');
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
   if (!cleaned) return '';
   if (!/^https?:\/\//i.test(cleaned)) {
     const isLocal =
@@ -50,12 +55,29 @@ function normalizeBackendUrl(raw: string): string {
 }
 
 function getBackendBaseUrl(): string {
-  const keys = ['BACKEND_URL', 'API_BASE_URL', 'VITE_API_BASE_URL'];
+  const keys = ['BACKEND_URL', 'API_BASE_URL', 'VITE_API_BASE_URL', 'APP_URL'];
   for (const key of keys) {
     const normalized = normalizeBackendUrl(readRuntimeEnv(key));
     if (normalized) return normalized;
   }
   return '';
+}
+
+function resolveIncomingPath(req: Request, incomingUrl: URL): string {
+  let pathname = incomingUrl.pathname || '/';
+  const fnPrefix = '/.netlify/functions/api-proxy';
+  if (pathname === fnPrefix) {
+    const originalHeader =
+      req.headers.get('x-nf-original-path') ||
+      req.headers.get('x-forwarded-uri') ||
+      '';
+    if (originalHeader.startsWith('/api/') || originalHeader.startsWith('/uploads/')) {
+      pathname = originalHeader.split('?')[0];
+    }
+  } else if (pathname.startsWith(`${fnPrefix}/`)) {
+    pathname = pathname.slice(fnPrefix.length) || '/';
+  }
+  return pathname;
 }
 
 function sanitizeSetCookieForProxy(cookieStr: string): string {
@@ -90,9 +112,10 @@ export default async (req: Request): Promise<Response> => {
     );
   }
 
-  const basePath = parsedBackend.pathname.replace(/\/+$/, '');
+  const basePath = parsedBackend.pathname.replace(/\/+$/, '').replace(/\/api$/i, '');
+  const resolvedPath = resolveIncomingPath(req, incomingUrl);
   const targetUrl = new URL(
-    `${parsedBackend.origin}${basePath}${incomingUrl.pathname}${incomingUrl.search}`
+    `${parsedBackend.origin}${basePath}${resolvedPath}${incomingUrl.search}`
   );
 
   const forwardHeaders = new Headers();

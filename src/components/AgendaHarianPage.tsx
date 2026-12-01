@@ -60,6 +60,7 @@ import {
 
 export type AgendaViewMode =
   | 'HARI_INI'
+  | 'BESOK'
   | 'PER_TANGGAL'
   | 'MINGGUAN'
   | 'BULANAN'
@@ -115,6 +116,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
 }) => {
   const isOperator = user.role === 'OPERATOR';
   const todayIso = useMemo(() => getLocalTodayIso(), []);
+  const tomorrowIso = useMemo(() => shiftIsoDate(todayIso, 1), [todayIso]);
 
   // Server data states
   const [items, setItems] = useState<AgendaRecord[]>([]);
@@ -565,6 +567,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (viewMode === 'HARI_INI' && item.date !== todayIso) return false;
+      if (viewMode === 'BESOK' && item.date !== tomorrowIso) return false;
       if (viewMode === 'PER_TANGGAL' && item.date !== selectedDate) return false;
       if (
         viewMode === 'MINGGUAN' &&
@@ -600,6 +603,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
     items,
     viewMode,
     todayIso,
+    tomorrowIso,
     selectedDate,
     weekBounds.start,
     weekBounds.end,
@@ -618,6 +622,9 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
 
   const activeTodayAlerts = (summary?.todayAgendas || []).filter(
     (item) => item.status === 'BERLANGSUNG' || item.status === 'DIRENCANAKAN'
+  );
+  const activeTomorrowAlerts = (summary?.tomorrowAgendas || []).filter(
+    (item) => item.status !== 'DIBATALKAN' && item.status !== 'SELESAI'
   );
 
   const selectedDateAgendas = useMemo(
@@ -646,6 +653,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
 
   const viewModeTabs: Array<{ id: AgendaViewMode; label: string }> = [
     { id: 'HARI_INI', label: 'Hari Ini' },
+    { id: 'BESOK', label: 'Besok' },
     { id: 'PER_TANGGAL', label: 'Per Tanggal' },
     { id: 'MINGGUAN', label: 'Mingguan' },
     { id: 'BULANAN', label: 'Bulanan' },
@@ -754,10 +762,10 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
           </div>
           <div className="rounded-xl border border-sky-200 bg-sky-50/75 px-3.5 py-2.5">
             <p className="text-[11px] font-semibold text-sky-800">
-              Agenda Mendatang
+              Agenda Besok
             </p>
             <p className="mt-0.5 text-xl font-extrabold text-sky-900 tabular-nums">
-              {summary?.upcomingCount ?? 0}
+              {summary?.tomorrowCount ?? 0}
             </p>
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2.5">
@@ -783,36 +791,79 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
         </div>
       )}
 
-      {/* In-App Reminder Banner */}
-      {remindersEnabled && activeTodayAlerts.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950 shadow-xs">
-          <div className="flex items-start gap-2.5">
-            <Bell className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold">Pengingat Agenda Hari Ini: </span>
-              <span>
-                {activeTodayAlerts
-                  .slice(0, 2)
-                  .map(
-                    (a) =>
-                      `${a.title}${a.startTime ? ` (${a.startTime} WIB)` : ''}`
-                  )
-                  .join(' · ')}
-                {activeTodayAlerts.length > 2
-                  ? ` (+${activeTodayAlerts.length - 2} kegiatan lainnya)`
-                  : ''}
-              </span>
+      {/* In-App Reminder Banner (Hari Ini & Besok) */}
+      {remindersEnabled &&
+        (activeTodayAlerts.length > 0 || activeTomorrowAlerts.length > 0) && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-4 py-3 text-xs sm:text-sm text-amber-950 shadow-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-extrabold text-amber-950">
+                <Bell className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>Pengingat Agenda Hari Ini &amp; Besok</span>
+              </div>
+              <div className="flex items-center gap-3">
+                {activeTodayAlerts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('HARI_INI')}
+                    className="text-xs font-bold text-amber-900 underline hover:text-amber-950 cursor-pointer whitespace-nowrap"
+                  >
+                    Fokus Hari Ini
+                  </button>
+                )}
+                {activeTomorrowAlerts.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('BESOK')}
+                    className="text-xs font-bold text-indigo-800 underline hover:text-indigo-950 cursor-pointer whitespace-nowrap"
+                  >
+                    Lihat Besok
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              {activeTodayAlerts.length > 0 && (
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="inline-flex items-center rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-amber-900">
+                    Hari Ini
+                  </span>
+                  <span>
+                    {activeTodayAlerts
+                      .slice(0, 2)
+                      .map(
+                        (a) =>
+                          `${a.title}${a.startTime ? ` (${a.startTime} WIB)` : ''}`
+                      )
+                      .join(' · ')}
+                    {activeTodayAlerts.length > 2
+                      ? ` (+${activeTodayAlerts.length - 2} kegiatan lainnya)`
+                      : ''}
+                  </span>
+                </div>
+              )}
+              {activeTomorrowAlerts.length > 0 && (
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="inline-flex items-center rounded border border-indigo-300 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-indigo-900">
+                    Besok
+                  </span>
+                  <span>
+                    {activeTomorrowAlerts
+                      .slice(0, 2)
+                      .map(
+                        (a) =>
+                          `${a.title}${a.startTime ? ` (${a.startTime} WIB)` : ''}`
+                      )
+                      .join(' · ')}
+                    {activeTomorrowAlerts.length > 2
+                      ? ` (+${activeTomorrowAlerts.length - 2} kegiatan lainnya)`
+                      : ''}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setViewMode('HARI_INI')}
-            className="text-xs font-bold text-amber-900 underline hover:text-amber-950 cursor-pointer whitespace-nowrap"
-          >
-            Fokus Hari Ini
-          </button>
-        </div>
-      )}
+        )}
 
       {/* Success & Error Feedback */}
       {successMsg && (

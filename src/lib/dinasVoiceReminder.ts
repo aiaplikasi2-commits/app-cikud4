@@ -1,4 +1,5 @@
 import type {
+  DashboardAgendaItem,
   DashboardDinasItem,
   DinasReportStatus,
 } from '../types/dashboardInfo';
@@ -105,13 +106,80 @@ function getSpokenDeadlineClause(item: DashboardDinasItem): string {
   return `, dengan batas waktu pengiriman tanggal ${formatSpokenDate(item.deadlineDate)}`;
 }
 
+export interface AgendaSpeechReminderInput {
+  today: DashboardAgendaItem[];
+  tomorrow: DashboardAgendaItem[];
+}
+
+function buildAgendaSpeechClause(
+  agendaReminders?: AgendaSpeechReminderInput
+): string {
+  if (!agendaReminders) return '';
+  const activeToday = agendaReminders.today.filter(
+    (a) => a.status !== 'SELESAI' && a.status !== 'DIBATALKAN'
+  );
+  const activeTomorrow = agendaReminders.tomorrow.filter(
+    (a) => a.status !== 'SELESAI' && a.status !== 'DIBATALKAN'
+  );
+
+  if (activeToday.length === 0 && activeTomorrow.length === 0) {
+    return '';
+  }
+
+  const parts: string[] = [];
+  if (activeToday.length > 0) {
+    const sample = activeToday
+      .slice(0, 2)
+      .map(
+        (a) =>
+          `${cleanNameForNaturalSpeech(a.title)}${
+            a.startTime ? ` pukul ${a.startTime.replace(':', ' lewat ')}` : ''
+          }`
+      )
+      .join(' dan ');
+    const more =
+      activeToday.length > 2
+        ? `, serta ${activeToday.length - 2} agenda lainnya`
+        : '';
+    parts.push(
+      `untuk hari ini terdapat ${activeToday.length} agenda, yaitu ${sample}${more}`
+    );
+  }
+  if (activeTomorrow.length > 0) {
+    const sample = activeTomorrow
+      .slice(0, 2)
+      .map(
+        (a) =>
+          `${cleanNameForNaturalSpeech(a.title)}${
+            a.startTime ? ` pukul ${a.startTime.replace(':', ' lewat ')}` : ''
+          }`
+      )
+      .join(' dan ');
+    const more =
+      activeTomorrow.length > 2
+        ? `, serta ${activeTomorrow.length - 2} agenda lainnya`
+        : '';
+    parts.push(
+      `untuk besok terdapat ${activeTomorrow.length} agenda, yaitu ${sample}${more}`
+    );
+  }
+
+  return `Sebagai pengingat agenda sekolah, ${parts.join(', sedangkan ')}.`;
+}
+
 export function buildDinasReminderSpeechText(
   unsentReports: DashboardDinasItem[],
-  isTest = false
+  isTest = false,
+  agendaReminders?: AgendaSpeechReminderInput
 ): string {
+  const agendaClause = buildAgendaSpeechClause(agendaReminders);
+
   if (unsentReports.length === 0) {
+    if (agendaClause) {
+      return `Mohon perhatian, Bapak dan Ibu. ${agendaClause} Terima kasih.`;
+    }
     return isTest
-      ? 'Tes suara pengingat aktif. Saat ini seluruh laporan dokumen ke Dinas sudah diselesaikan dan dikirimkan. Terima kasih.'
+      ? 'Tes suara pengingat aktif. Saat ini seluruh laporan dokumen ke Dinas sudah diselesaikan dan dikirimkan, serta belum ada agenda aktif hari ini maupun besok. Terima kasih.'
       : '';
   }
 
@@ -122,7 +190,8 @@ export function buildDinasReminderSpeechText(
       ? `, yang ditujukan kepada ${cleanNameForNaturalSpeech(item.recipient)}`
       : '';
     const deadlineClause = getSpokenDeadlineClause(item);
-    return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat satu laporan yang perlu ditindaklanjuti, yaitu ${docName}${recipientClause}, statusnya ${getSpokenStatus(item.status)}${deadlineClause}. Mohon segera diselesaikan dan dikirimkan sesuai tujuan. Terima kasih.`;
+    const agendaSuffix = agendaClause ? ` ${agendaClause}` : '';
+    return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat satu laporan yang perlu ditindaklanjuti, yaitu ${docName}${recipientClause}, statusnya ${getSpokenStatus(item.status)}${deadlineClause}. Mohon segera diselesaikan dan dikirimkan sesuai tujuan.${agendaSuffix} Terima kasih.`;
   }
 
   const topItems = unsentReports.slice(0, 3);
@@ -152,8 +221,9 @@ export function buildDinasReminderSpeechText(
   const extraCount = unsentReports.length - topItems.length;
   const extraClause =
     extraCount > 0 ? `, serta ${extraCount} laporan lainnya` : '';
+  const agendaSuffix = agendaClause ? ` ${agendaClause}` : '';
 
-  return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat ${unsentReports.length} laporan yang belum dikirim atau belum selesai. Di antaranya: ${namesList}${extraClause}. Mohon segera ditindaklanjuti sebelum batas waktu pengiriman. Terima kasih.`;
+  return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat ${unsentReports.length} laporan yang belum dikirim atau belum selesai. Di antaranya: ${namesList}${extraClause}. Mohon segera ditindaklanjuti sebelum batas waktu pengiriman.${agendaSuffix} Terima kasih.`;
 }
 
 async function playLoudBroadcastChime(): Promise<boolean> {
@@ -502,10 +572,14 @@ export interface SpeakReminderResult {
 
 export async function playDinasVoiceReminder(
   unsentReports: DashboardDinasItem[],
-  options?: { isTest?: boolean }
+  options?: { isTest?: boolean; agendaReminders?: AgendaSpeechReminderInput }
 ): Promise<SpeakReminderResult> {
   const isTest = Boolean(options?.isTest);
-  const text = buildDinasReminderSpeechText(unsentReports, isTest);
+  const text = buildDinasReminderSpeechText(
+    unsentReports,
+    isTest,
+    options?.agendaReminders
+  );
   if (!text) {
     return { played: false, blockedByAutoplay: false };
   }

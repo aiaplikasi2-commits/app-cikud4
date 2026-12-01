@@ -93,6 +93,8 @@ export interface DashboardDinasWarningSummary {
 
 export interface DashboardInfoStats {
   agendaTodayCount: number;
+  agendaTomorrowCount: number;
+  agendaReminderCount: number;
   agendaOngoingCount: number;
   mutasiTotalCount: number;
   mutasiMasukCount: number;
@@ -109,8 +111,10 @@ export interface DashboardInfoStats {
 export interface DashboardInfoPayload {
   school: PublicSchoolInfo;
   todayDate: string; // YYYY-MM-DD (Asia/Jakarta)
+  tomorrowDate: string; // YYYY-MM-DD (Asia/Jakarta)
   serverTimeIso: string;
   agendasToday: DashboardAgendaItem[];
+  agendasTomorrow: DashboardAgendaItem[];
   mutasiStudents: DashboardMutasiItem[];
   dinasReports: DashboardDinasItem[];
   warnings: DashboardDinasWarningSummary;

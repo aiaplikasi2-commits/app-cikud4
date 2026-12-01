@@ -441,6 +441,32 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDinasReport(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'documentName', 'recipient', 'reportDate',
+          'deadlineDate', 'status', 'notes', 'sentDate',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'documentName', 'recipient', 'reportDate',
+          'deadlineDate', 'status', 'notes', 'sentDate',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.documentName, 220) && data.documentName.size() >= 1
+        && isValidStr(data.recipient, 200)
+        && isValidStr(data.reportDate, 20)
+        && isValidStr(data.deadlineDate, 20)
+        && data.status in ['BELUM_DIKERJAKAN', 'SEDANG_DIKERJAKAN', 'SUDAH_SELESAI', 'SUDAH_DIKIRIM']
+        && isValidStr(data.notes, 500)
+        && isValidStr(data.sentDate, 20)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || existing().ownerUid == request.auth.uid);
@@ -710,6 +736,30 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /dinasReports/{reportId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(reportId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(reportId) && isValidDinasReport(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == reportId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(reportId) && isValidDinasReport(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'documentName', 'recipient', 'reportDate', 'deadlineDate',
+              'status', 'notes', 'sentDate', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(reportId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

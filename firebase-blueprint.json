@@ -496,6 +496,45 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DinasReport": {
+      "title": "DinasReport",
+      "description": "Laporan dan dokumen administrasi sekolah yang harus dikirim ke Dinas beserta status dan deadline",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "documentName": { "type": "string", "maxLength": 220 },
+        "recipient": { "type": "string", "maxLength": 200 },
+        "reportDate": { "type": "string", "maxLength": 20 },
+        "deadlineDate": { "type": "string", "maxLength": 20 },
+        "status": {
+          "type": "string",
+          "enum": ["BELUM_DIKERJAKAN", "SEDANG_DIKERJAKAN", "SUDAH_SELESAI", "SUDAH_DIKIRIM"],
+          "maxLength": 30
+        },
+        "notes": { "type": "string", "maxLength": 500 },
+        "sentDate": { "type": "string", "maxLength": 20 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "documentName",
+        "recipient",
+        "reportDate",
+        "deadlineDate",
+        "status",
+        "notes",
+        "sentDate",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -542,6 +581,10 @@
     "/schools/{schoolId}/kgbFiles/{chunkId}": {
       "schema": { "$ref": "#/entities/KgbFileChunk" },
       "description": "Koleksi arsip dokumen SK KGB (PDF atau foto) yang terenkode aman untuk sinkronisasi online"
+    },
+    "/schools/{schoolId}/dinasReports/{reportId}": {
+      "schema": { "$ref": "#/entities/DinasReport" },
+      "description": "Koleksi laporan dan dokumen sekolah yang ditujukan ke Dinas beserta deadline dan status pengiriman"
     }
   }
 }

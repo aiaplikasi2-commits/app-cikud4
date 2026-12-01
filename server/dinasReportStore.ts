@@ -251,7 +251,60 @@ export function createDinasReportStore(storageDir: string) {
     writeAllAtomic(remaining);
   }
 
+  function getAllRaw(): DinasReportRecord[] {
+    return readAll();
+  }
+
+  function restoreRawReports(records: unknown[]): {
+    restored: number;
+    updated: number;
+  } {
+    if (!Array.isArray(records) || records.length === 0) {
+      return { restored: 0, updated: 0 };
+    }
+    const all = readAll();
+    const byId = new Map<string, number>();
+    all.forEach((item, idx) => byId.set(item.id, idx));
+
+    let restored = 0;
+    let updated = 0;
+
+    for (const raw of records) {
+      if (!raw || typeof raw !== 'object') continue;
+      const candidate = raw as Partial<DinasReportRecord>;
+      const id = cleanStr(candidate.id, 100);
+      const documentName = cleanStr(candidate.documentName, 220);
+      if (!id || !documentName) continue;
+
+      const normalized = normalizeStoredRecord({ ...candidate, id, documentName });
+      const existingIdx = byId.get(id);
+      if (existingIdx === undefined) {
+        byId.set(id, all.length);
+        all.push(normalized);
+        restored++;
+      } else {
+        const existing = all[existingIdx];
+        const existingTime =
+          Date.parse(existing.updatedAt || existing.createdAt) || 0;
+        const incomingTime =
+          Date.parse(normalized.updatedAt || normalized.createdAt) || 0;
+        if (incomingTime > existingTime) {
+          all[existingIdx] = normalized;
+          updated++;
+        }
+      }
+    }
+
+    if (restored > 0 || updated > 0) {
+      writeAllAtomic(all);
+    }
+
+    return { restored, updated };
+  }
+
   return {
+    getAllRaw,
+    restoreRawReports,
     listReports,
     createReport,
     updateReport,

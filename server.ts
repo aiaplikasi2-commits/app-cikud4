@@ -61,6 +61,8 @@ import {
   DinasVoiceTtsError,
   synthesizeNaturalDinasReminderAudio,
 } from './server/dinasVoiceTts.ts';
+import { getApp, getApps, initializeApp as initAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import type {
   AttendanceContextInfo,
   AttendanceKetColumnMode,
@@ -358,6 +360,38 @@ async function startServer() {
     studentStore,
   });
 
+  const FIREBASE_ADMIN_EMAIL = 'aiaplikasi2@gmail.com';
+  let cachedFirebaseProjectId: string | null = null;
+  function getFirebaseProjectId(): string {
+    if (cachedFirebaseProjectId !== null) return cachedFirebaseProjectId;
+    try {
+      const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+      const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as {
+        projectId?: string;
+      };
+      cachedFirebaseProjectId = String(raw.projectId ?? '').trim();
+    } catch {
+      cachedFirebaseProjectId = '';
+    }
+    return cachedFirebaseProjectId;
+  }
+
+  async function verifyFirebaseGoogleIdToken(
+    idToken: string
+  ): Promise<{ uid: string; email: string; emailVerified: boolean } | null> {
+    const trimmed = idToken.trim();
+    if (!trimmed) return null;
+    const projectId = getFirebaseProjectId();
+    if (!projectId) return null;
+    const app = getApps().length ? getApp() : initAdminApp({ projectId });
+    const decoded = await getAdminAuth(app).verifyIdToken(trimmed);
+    return {
+      uid: decoded.uid,
+      email: String(decoded.email ?? '').trim().toLowerCase(),
+      emailVerified: Boolean(decoded.email_verified),
+    };
+  }
+
   interface PendingImportPreview {
     userId: string;
     filename: string;
@@ -405,7 +439,7 @@ async function startServer() {
         );
         res.setHeader(
           'Access-Control-Allow-Headers',
-          'Content-Type, Authorization, X-Filename'
+          'Content-Type, Authorization, X-Filename, X-Firebase-Id-Token'
         );
         res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
         res.setHeader('Vary', 'Origin');
@@ -3540,27 +3574,50 @@ async function startServer() {
         notifications: notificationStore.getAllRaw(),
         kgb: kgbStore.getAllRaw(),
         kgbFiles: kgbStore.exportFilePayloads(),
+        dinasReports: dinasReportStore.getAllRaw(),
       });
     } catch {
       res.status(500).json({ error: 'Gagal menyiapkan snapshot data sekolah.' });
     }
   });
 
-  app.post('/api/sync/restore', express.json({ limit: '25mb' }), (req, res) => {
+  app.post('/api/sync/restore', express.json({ limit: '25mb' }), async (req, res) => {
     try {
       const hasOperator = authStore.hasAnyOperator();
-      if (hasOperator) {
-        const token = extractToken(req);
-        const user = authStore.getUserFromToken(token);
-        if (!user) {
-          res.status(401).json({
-            error: 'Sesi tidak valid. Silakan login sebagai Operator untuk memulihkan data.',
-          });
-          return;
-        }
+      const token = extractToken(req);
+      const user = authStore.getUserFromToken(token);
+      if (user) {
         if (user.role !== 'OPERATOR') {
           res.status(403).json({
             error: 'Akses ditolak. Hanya Operator yang dapat memulihkan snapshot data.',
+          });
+          return;
+        }
+      } else {
+        const rawFirebaseToken = req.headers['x-firebase-id-token'];
+        const firebaseIdToken =
+          typeof rawFirebaseToken === 'string' ? rawFirebaseToken.trim() : '';
+        if (!firebaseIdToken) {
+          res.status(401).json({
+            error: 'Sesi tidak valid. Silakan login sebagai Operator atau hubungkan akun Google untuk memulihkan data.',
+          });
+          return;
+        }
+        let verified: { uid: string; email: string; emailVerified: boolean } | null = null;
+        try {
+          verified = await verifyFirebaseGoogleIdToken(firebaseIdToken);
+        } catch {
+          verified = null;
+        }
+        if (!verified || !verified.emailVerified) {
+          res.status(401).json({
+            error: 'Verifikasi akun Google gagal atau belum terverifikasi.',
+          });
+          return;
+        }
+        if (hasOperator && verified.email !== FIREBASE_ADMIN_EMAIL) {
+          res.status(403).json({
+            error: 'Akses ditolak. Akun Google ini tidak memiliki izin memulihkan database sekolah.',
           });
           return;
         }
@@ -3592,6 +3649,7 @@ async function startServer() {
         notifications?: unknown;
         kgb?: unknown;
         kgbFiles?: unknown;
+        dinasReports?: unknown[];
       };
 
       const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -3751,6 +3809,9 @@ async function startServer() {
         body.notifications
       );
       const kgbResult = kgbStore.restoreRawKgb(body.kgb, body.kgbFiles);
+      const dinasReportsResult = dinasReportStore.restoreRawReports(
+        body.dinasReports || []
+      );
 
       res.json({
         ok: true,
@@ -3763,6 +3824,7 @@ async function startServer() {
         agendas: agendasResult,
         notifications: notificationsResult,
         kgb: kgbResult,
+        dinasReports: dinasReportsResult,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });

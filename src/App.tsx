@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Bell, LogOut, WifiOff } from 'lucide-react';
 import { SchoolHeader } from './components/SchoolHeader';
 import { AdminAvatarIcon } from './components/MenuIcons';
@@ -29,7 +29,9 @@ import {
 import { EMPTY_SCHOOL_SETTINGS, SchoolSettings } from './types/settings';
 import type { AuthUser, PublicSchoolInfo } from './types/auth';
 import type { StudentRecord } from './types/student';
-import { fetchAuthStatus, logoutUser } from './lib/authApi';
+import { buildAuthHeaders, fetchAuthStatus, logoutUser } from './lib/authApi';
+import { auth, onAuthStateChanged } from './lib/firebase';
+import { runFullCloudSync } from './lib/firestoreSync';
 import { fetchAdminUnreadCount } from './lib/notificationApi';
 import { loadSchoolSettings } from './lib/settingsStorage';
 import { PWAPromptBanner } from './components/PWAPromptBanner';
@@ -139,6 +141,17 @@ export default function App() {
   const [letterPreselectedStudent, setLetterPreselectedStudent] =
     useState<StudentRecord | null>(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [googleCloudUid, setGoogleCloudUid] = useState<string | null>(() =>
+    auth.currentUser?.emailVerified ? auth.currentUser.uid : null
+  );
+  const lastAutoSyncedKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setGoogleCloudUid(u && u.emailVerified ? u.uid : null);
+    });
+    return () => unsub();
+  }, []);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -299,6 +312,59 @@ export default function App() {
     };
   }, [currentUser]);
 
+  // Auto-sync Firestore when Operator is logged in and Google Cloud session is active
+  useEffect(() => {
+    if (!currentUser || currentUser.role !== 'OPERATOR' || !googleCloudUid || !isOnline) {
+      return;
+    }
+    const syncKey = `${currentUser.id}:${googleCloudUid}`;
+    if (lastAutoSyncedKeyRef.current === syncKey) {
+      return;
+    }
+    lastAutoSyncedKeyRef.current = syncKey;
+
+    let cancelled = false;
+    runFullCloudSync(buildAuthHeaders(), true)
+      .then((summary) => {
+        if (cancelled) return;
+        const r = summary.restoredFromCloud;
+        const hasRestoredItems =
+          r.settingsUpdated ||
+          r.accounts > 0 ||
+          r.students > 0 ||
+          r.teachers > 0 ||
+          r.letters > 0 ||
+          r.attendance > 0 ||
+          r.agendas > 0 ||
+          r.notifications > 0 ||
+          r.kgb > 0 ||
+          r.dinasReports > 0;
+        if (hasRestoredItems) {
+          void loadSchoolSettings()
+            .then((loaded) => {
+              if (!cancelled) {
+                setSettings(loaded);
+                setPublicSchool({
+                  schoolName: loaded.identity.schoolName,
+                  city: loaded.identity.city,
+                  department: loaded.identity.department,
+                  logoUrl: loaded.files.logo?.url ?? null,
+                });
+              }
+            })
+            .catch(() => undefined);
+          void refreshUnreadNotifications();
+        }
+      })
+      .catch(() => {
+        // Keep app interactive even if background cloud sync fails transiently
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser, googleCloudUid, isOnline, refreshUnreadNotifications]);
+
   const handleSettingsChange = (next: SchoolSettings) => {
     setSettings(next);
     setPublicSchool({
@@ -327,6 +393,7 @@ export default function App() {
     try {
       await logoutUser();
     } finally {
+      lastAutoSyncedKeyRef.current = null;
       setCurrentUser(null);
       setSettings(EMPTY_SCHOOL_SETTINGS);
       setUnreadNotifCount(0);
@@ -462,6 +529,7 @@ export default function App() {
             setResetToken(null);
             navigateUrl('/login', true);
           }}
+          onRestoredFromCloud={() => refreshAuth(true)}
           onAuthenticated={handleAuthenticated}
         />
       </>

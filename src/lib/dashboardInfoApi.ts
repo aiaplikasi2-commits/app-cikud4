@@ -4,6 +4,10 @@ import type {
   DinasReportRecord,
 } from '../types/dashboardInfo';
 import { apiFetch, buildAuthHeaders, readJsonSafe } from './authApi';
+import {
+  deleteDinasReportFromCloud,
+  syncServerSnapshotIfOperator,
+} from './firestoreSync';
 
 export async function fetchDashboardInfo(): Promise<DashboardInfoPayload> {
   const response = await apiFetch('/api/dashboard-info', {
@@ -45,6 +49,7 @@ export async function createDinasReport(
     response,
     'Gagal menambahkan laporan dokumen Dinas.'
   );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
   return data.report;
 }
 
@@ -65,6 +70,7 @@ export async function updateDinasReport(
     response,
     'Gagal memperbarui status laporan dokumen Dinas.'
   );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
   return data.report;
 }
 
@@ -81,4 +87,5 @@ export async function deleteDinasReport(id: string): Promise<void> {
     response,
     'Gagal menghapus laporan dokumen Dinas.'
   );
+  await deleteDinasReportFromCloud(id).catch(() => undefined);
 }

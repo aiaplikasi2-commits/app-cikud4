@@ -40,7 +40,17 @@ import type {
   KgbReminderConfig,
   KgbStoreSnapshot,
 } from '../types/kgb';
-import { auth, db, handleFirestoreError, OperationType } from './firebase';
+import type {
+  DinasReportRecord,
+  DinasReportStatus,
+} from '../types/dashboardInfo';
+import {
+  auth,
+  db,
+  handleFirestoreError,
+  OperationType,
+  signInWithGoogleForCloudSync,
+} from './firebase';
 import { resolveApiUrl } from './authApi';
 
 const SCHOOL_ID = 'main';
@@ -55,6 +65,7 @@ const AGENDAS_COL_PATH = `schools/${SCHOOL_ID}/agendas`;
 const NOTIFICATIONS_COL_PATH = `schools/${SCHOOL_ID}/notifications`;
 const KGB_COL_PATH = `schools/${SCHOOL_ID}/kgb`;
 const KGB_FILES_COL_PATH = `schools/${SCHOOL_ID}/kgbFiles`;
+const DINAS_REPORTS_COL_PATH = `schools/${SCHOOL_ID}/dinasReports`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
@@ -81,6 +92,7 @@ export interface ServerSyncSnapshot {
   notifications?: AdminNotificationStoreSnapshot;
   kgb?: KgbStoreSnapshot;
   kgbFiles?: KgbFileSyncPayload[];
+  dinasReports?: DinasReportRecord[];
 }
 
 export interface CloudSyncSummary {
@@ -94,6 +106,7 @@ export interface CloudSyncSummary {
     agendas: number;
     notifications: number;
     kgb: number;
+    dinasReports: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -106,6 +119,7 @@ export interface CloudSyncSummary {
     agendas: number;
     notifications: number;
     kgb: number;
+    dinasReports: number;
     assets: number;
   };
 }
@@ -1065,6 +1079,51 @@ function clampKgbNum(val: unknown, min: number, max: number, fallback = 0): numb
   return Math.max(min, Math.min(max, num));
 }
 
+function sanitizeDinasReportStatus(val: unknown): DinasReportStatus {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'SEDANG_DIKERJAKAN') return 'SEDANG_DIKERJAKAN';
+  if (s === 'SUDAH_SELESAI') return 'SUDAH_SELESAI';
+  if (s === 'SUDAH_DIKIRIM') return 'SUDAH_DIKIRIM';
+  return 'BELUM_DIKERJAKAN';
+}
+
+function buildDinasReportPayload(
+  report: DinasReportRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(report.id, 128),
+    documentName: cut(report.documentName, 220) || 'Laporan Dinas',
+    recipient: cut(report.recipient, 200),
+    reportDate: cut(report.reportDate, 20),
+    deadlineDate: cut(report.deadlineDate, 20),
+    status: sanitizeDinasReportStatus(report.status),
+    notes: cut(report.notes, 500),
+    sentDate: cut(report.sentDate, 20),
+    clientCreatedAt: cut(report.createdAt, 64),
+    clientUpdatedAt: cut(report.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudDinasReportDoc(data: DocumentData): DinasReportRecord {
+  return {
+    id: String(data.id ?? ''),
+    documentName: String(data.documentName ?? ''),
+    recipient: String(data.recipient ?? ''),
+    reportDate: String(data.reportDate ?? ''),
+    deadlineDate: String(data.deadlineDate ?? ''),
+    status: sanitizeDinasReportStatus(data.status),
+    notes: String(data.notes ?? ''),
+    sentDate: String(data.sentDate ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
 function buildKgbConfigPayload(
   config: KgbReminderConfig,
   ownerUid: string,
@@ -1381,6 +1440,7 @@ export async function syncSnapshotToCloud(
   agendas: number;
   notifications: number;
   kgb: number;
+  dinasReports: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -1394,6 +1454,7 @@ export async function syncSnapshotToCloud(
       agendas: 0,
       notifications: 0,
       kgb: 0,
+      dinasReports: 0,
       assets: 0,
     };
   }
@@ -1411,6 +1472,7 @@ export async function syncSnapshotToCloud(
     existingNotifications,
     existingKgb,
     existingKgbFiles,
+    existingDinasReports,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -1422,6 +1484,7 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(NOTIFICATIONS_COL_PATH, ['schools', SCHOOL_ID, 'notifications']),
     fetchExistingMap(KGB_COL_PATH, ['schools', SCHOOL_ID, 'kgb']),
     fetchExistingMap(KGB_FILES_COL_PATH, ['schools', SCHOOL_ID, 'kgbFiles']),
+    fetchExistingMap(DINAS_REPORTS_COL_PATH, ['schools', SCHOOL_ID, 'dinasReports']),
   ]);
 
   const ops: Array<{
@@ -1438,7 +1501,8 @@ export async function syncSnapshotToCloud(
       | 'agenda'
       | 'notification'
       | 'kgb'
-      | 'kgbFile';
+      | 'kgbFile'
+      | 'dinasReport';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -1681,6 +1745,21 @@ export async function syncSnapshotToCloud(
     }
   }
 
+  for (const rep of snapshot.dinasReports || []) {
+    if (!rep?.id) continue;
+    const prev = existingDinasReports.get(rep.id);
+    if (prev && prev.clientUpdatedAt === rep.updatedAt) {
+      continue;
+    }
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    ops.push({
+      path: `${DINAS_REPORTS_COL_PATH}/${rep.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'dinasReports', rep.id),
+      data: buildDinasReportPayload(rep, effectiveOwner, prev?.createdAt),
+      kind: 'dinasReport',
+    });
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -1720,6 +1799,7 @@ export async function syncSnapshotToCloud(
     agendas: 0,
     notifications: 0,
     kgb: 0,
+    dinasReports: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -1737,6 +1817,7 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'agenda') counts.agendas++;
       if (op.kind === 'notification') counts.notifications++;
       if (op.kind === 'kgb') counts.kgb++;
+      if (op.kind === 'dinasReport') counts.dinasReports++;
     }
     try {
       await batch.commit();
@@ -1778,6 +1859,7 @@ export async function fetchCloudSnapshot(): Promise<{
   notifications: AdminNotificationStoreSnapshot;
   kgb: KgbStoreSnapshot;
   kgbFiles: KgbFileSyncPayload[];
+  dinasReports: DinasReportRecord[];
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -1813,6 +1895,7 @@ export async function fetchCloudSnapshot(): Promise<{
       notifications: { items: [], deletedIds: [] },
       kgb: emptyKgbSnapshot,
       kgbFiles: [],
+      dinasReports: [],
     };
   }
 
@@ -1837,6 +1920,7 @@ export async function fetchCloudSnapshot(): Promise<{
       notifications: { items: [], deletedIds: [] },
       kgb: emptyKgbSnapshot,
       kgbFiles: [],
+      dinasReports: [],
     };
   }
 
@@ -1851,6 +1935,7 @@ export async function fetchCloudSnapshot(): Promise<{
     notificationsMap,
     kgbMap,
     kgbFilesMap,
+    dinasReportsMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -1862,6 +1947,7 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(NOTIFICATIONS_COL_PATH, ['schools', SCHOOL_ID, 'notifications']),
     fetchExistingMap(KGB_COL_PATH, ['schools', SCHOOL_ID, 'kgb']),
     fetchExistingMap(KGB_FILES_COL_PATH, ['schools', SCHOOL_ID, 'kgbFiles']),
+    fetchExistingMap(DINAS_REPORTS_COL_PATH, ['schools', SCHOOL_ID, 'dinasReports']),
   ]);
 
   const sd = schoolSnap.data();
@@ -1966,6 +2052,14 @@ export async function fetchCloudSnapshot(): Promise<{
   });
   const kgbFiles = reassembleKgbFileChunks(kgbFilesMap);
 
+  const dinasReports: DinasReportRecord[] = [];
+  dinasReportsMap.forEach((val) => {
+    const parsed = fromCloudDinasReportDoc(val);
+    if (parsed.id && parsed.documentName) {
+      dinasReports.push(parsed);
+    }
+  });
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -2005,7 +2099,8 @@ export async function fetchCloudSnapshot(): Promise<{
     agendaItems.length > 0 ||
     notifications.length > 0 ||
     hasKgbConfig ||
-    kgbItems.length > 0;
+    kgbItems.length > 0 ||
+    dinasReports.length > 0;
 
   return {
     hasData,
@@ -2025,6 +2120,7 @@ export async function fetchCloudSnapshot(): Promise<{
       deletedFileIds: [],
     },
     kgbFiles,
+    dinasReports,
   };
 }
 
@@ -2063,6 +2159,7 @@ async function executeFullCloudSync(
       agendas: 0,
       notifications: 0,
       kgb: 0,
+      dinasReports: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -2075,6 +2172,7 @@ async function executeFullCloudSync(
       agendas: 0,
       notifications: 0,
       kgb: 0,
+      dinasReports: 0,
       assets: 0,
     },
   };
@@ -2099,67 +2197,84 @@ async function executeFullCloudSync(
         notifications: cloud.notifications,
         kgb: cloud.kgb,
         kgbFiles: cloud.kgbFiles,
+        dinasReports: cloud.dinasReports,
       }),
     });
 
-    if (restoreRes.ok) {
-      const restoreData = (await restoreRes.json()) as {
-        settingsUpdated?: boolean;
-        accounts?: { restored?: number; updated?: number };
-        students?: { restored?: number; updated?: number };
-        teachers?: { restored?: number; updated?: number };
-        letters?: { restored?: number; updated?: number };
-        attendance?: {
-          homerooms?: number;
-          sheetsRestored?: number;
-          sheetsUpdated?: number;
-        };
-        agendas?: {
-          configUpdated?: boolean;
-          restored?: number;
-          updated?: number;
-        };
-        notifications?: {
-          restored?: number;
-          updated?: number;
-        };
-        kgb?: {
-          configUpdated?: boolean;
-          restored?: number;
-          updated?: number;
-        };
-      };
-      summary.restoredFromCloud.settingsUpdated = Boolean(
-        restoreData.settingsUpdated
-      );
-      summary.restoredFromCloud.accounts =
-        (restoreData.accounts?.restored || 0) +
-        (restoreData.accounts?.updated || 0);
-      summary.restoredFromCloud.students =
-        (restoreData.students?.restored || 0) +
-        (restoreData.students?.updated || 0);
-      summary.restoredFromCloud.teachers =
-        (restoreData.teachers?.restored || 0) +
-        (restoreData.teachers?.updated || 0);
-      summary.restoredFromCloud.letters =
-        (restoreData.letters?.restored || 0) +
-        (restoreData.letters?.updated || 0);
-      summary.restoredFromCloud.attendance =
-        (restoreData.attendance?.homerooms || 0) +
-        (restoreData.attendance?.sheetsRestored || 0) +
-        (restoreData.attendance?.sheetsUpdated || 0);
-      summary.restoredFromCloud.agendas =
-        (restoreData.agendas?.restored || 0) +
-        (restoreData.agendas?.updated || 0) +
-        (restoreData.agendas?.configUpdated ? 1 : 0);
-      summary.restoredFromCloud.notifications =
-        (restoreData.notifications?.restored || 0) +
-        (restoreData.notifications?.updated || 0);
-      summary.restoredFromCloud.kgb =
-        (restoreData.kgb?.restored || 0) +
-        (restoreData.kgb?.updated || 0) +
-        (restoreData.kgb?.configUpdated ? 1 : 0);
+    if (!restoreRes.ok) {
+      let errMsg = `Gagal memulihkan data dari cloud (HTTP ${restoreRes.status}).`;
+      try {
+        const errBody = (await restoreRes.json()) as { error?: string };
+        if (errBody?.error) errMsg = errBody.error;
+      } catch {
+        // Ignore parse error
+      }
+      throw new Error(errMsg);
     }
+
+    const restoreData = (await restoreRes.json()) as {
+      settingsUpdated?: boolean;
+      accounts?: { restored?: number; updated?: number };
+      students?: { restored?: number; updated?: number };
+      teachers?: { restored?: number; updated?: number };
+      letters?: { restored?: number; updated?: number };
+      attendance?: {
+        homerooms?: number;
+        sheetsRestored?: number;
+        sheetsUpdated?: number;
+      };
+      agendas?: {
+        configUpdated?: boolean;
+        restored?: number;
+        updated?: number;
+      };
+      notifications?: {
+        restored?: number;
+        updated?: number;
+      };
+      kgb?: {
+        configUpdated?: boolean;
+        restored?: number;
+        updated?: number;
+      };
+      dinasReports?: {
+        restored?: number;
+        updated?: number;
+      };
+    };
+    summary.restoredFromCloud.settingsUpdated = Boolean(
+      restoreData.settingsUpdated
+    );
+    summary.restoredFromCloud.accounts =
+      (restoreData.accounts?.restored || 0) +
+      (restoreData.accounts?.updated || 0);
+    summary.restoredFromCloud.students =
+      (restoreData.students?.restored || 0) +
+      (restoreData.students?.updated || 0);
+    summary.restoredFromCloud.teachers =
+      (restoreData.teachers?.restored || 0) +
+      (restoreData.teachers?.updated || 0);
+    summary.restoredFromCloud.letters =
+      (restoreData.letters?.restored || 0) +
+      (restoreData.letters?.updated || 0);
+    summary.restoredFromCloud.attendance =
+      (restoreData.attendance?.homerooms || 0) +
+      (restoreData.attendance?.sheetsRestored || 0) +
+      (restoreData.attendance?.sheetsUpdated || 0);
+    summary.restoredFromCloud.agendas =
+      (restoreData.agendas?.restored || 0) +
+      (restoreData.agendas?.updated || 0) +
+      (restoreData.agendas?.configUpdated ? 1 : 0);
+    summary.restoredFromCloud.notifications =
+      (restoreData.notifications?.restored || 0) +
+      (restoreData.notifications?.updated || 0);
+    summary.restoredFromCloud.kgb =
+      (restoreData.kgb?.restored || 0) +
+      (restoreData.kgb?.updated || 0) +
+      (restoreData.kgb?.configUpdated ? 1 : 0);
+    summary.restoredFromCloud.dinasReports =
+      (restoreData.dinasReports?.restored || 0) +
+      (restoreData.dinasReports?.updated || 0);
   }
 
   if (isOperatorSession) {
@@ -2190,6 +2305,28 @@ export function runFullCloudSync(
     }
   );
   return inFlightSyncPromise;
+}
+
+export async function restoreCloudSnapshotFromLogin(): Promise<{
+  summary: CloudSyncSummary;
+  googleEmail: string;
+}> {
+  let user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    user = await signInWithGoogleForCloudSync();
+  }
+  if (!user || !user.emailVerified) {
+    throw new Error('Akun Google belum terverifikasi untuk memulihkan database.');
+  }
+  const idToken = await user.getIdToken();
+  const summary = await runFullCloudSync(
+    { 'X-Firebase-Id-Token': idToken },
+    false
+  );
+  return {
+    summary,
+    googleEmail: user.email || '',
+  };
 }
 
 export async function deleteSchoolAssetFromCloud(
@@ -2358,5 +2495,18 @@ export async function deleteKgbFileChunksFromCloud(
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, KGB_FILES_COL_PATH);
     }
+  }
+}
+
+export async function deleteDinasReportFromCloud(
+  reportId: string
+): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || !reportId) return;
+  const path = `${DINAS_REPORTS_COL_PATH}/${reportId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'dinasReports', reportId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }

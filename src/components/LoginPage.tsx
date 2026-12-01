@@ -4,12 +4,14 @@ import {
   ArrowLeft,
   Building2,
   CheckCircle2,
+  CloudDownload,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   LogIn,
   Mail,
+  RefreshCw,
   ShieldCheck,
   User,
 } from 'lucide-react';
@@ -22,6 +24,16 @@ import {
   setupInitialOperator,
   validateResetToken,
 } from '../lib/authApi';
+import {
+  auth,
+  onAuthStateChanged,
+  signOutFromCloudSync,
+  type FirebaseUser,
+} from '../lib/firebase';
+import {
+  restoreCloudSnapshotFromLogin,
+  type CloudSyncSummary,
+} from '../lib/firestoreSync';
 
 interface LoginPageProps {
   school: PublicSchoolInfo;
@@ -29,6 +41,7 @@ interface LoginPageProps {
   initialNotice?: string | null;
   resetToken?: string | null;
   onClearResetToken?: () => void;
+  onRestoredFromCloud?: () => Promise<void> | void;
   onAuthenticated: (user: AuthUser) => void;
 }
 
@@ -40,6 +53,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   initialNotice,
   resetToken,
   onClearResetToken,
+  onRestoredFromCloud,
   onAuthenticated,
 }) => {
   const [logoError, setLogoError] = useState(false);
@@ -84,6 +98,23 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Google Cloud restore state
+  const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(
+    () => auth.currentUser
+  );
+  const [cloudRestoring, setCloudRestoring] = useState(false);
+  const [cloudFeedback, setCloudFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setGoogleUser(u);
+    });
+    return () => unsub();
+  }, []);
 
   const effectiveLogoSrc =
     resolveAssetUrl(school.logoUrl) || '/assets/aistudio/logo_1128ead8.png';
@@ -319,6 +350,82 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const formatCloudRestoreSummary = (
+    summary: CloudSyncSummary,
+    googleEmail: string
+  ): { ok: boolean; message: string } => {
+    const r = summary.restoredFromCloud;
+    const labelEmail = googleEmail || 'Google Cloud';
+    if (!r.hasData) {
+      return {
+        ok: false,
+        message: `Akun ${labelEmail} terhubung, tetapi belum ditemukan data cadangan sekolah di akun Google ini. Coba ganti ke akun Google lain yang menyimpan cadangan lama.`,
+      };
+    }
+
+    const parts: string[] = [];
+    if (r.accounts > 0) parts.push(`${r.accounts} akun`);
+    if (r.students > 0) parts.push(`${r.students} siswa`);
+    if (r.teachers > 0) parts.push(`${r.teachers} guru`);
+    if (r.kgb > 0) parts.push(`${r.kgb} riwayat KGB`);
+    if (r.letters > 0) parts.push(`${r.letters} surat`);
+    if (r.attendance > 0) parts.push(`${r.attendance} absensi`);
+    if (r.agendas > 0) parts.push(`${r.agendas} agenda`);
+    if (r.dinasReports > 0) parts.push(`${r.dinasReports} laporan dinas`);
+    if (r.notifications > 0) parts.push(`${r.notifications} notifikasi`);
+    if (r.assets > 0) parts.push(`${r.assets} aset gambar`);
+    if (parts.length === 0 && r.settingsUpdated) {
+      parts.push('identitas sekolah');
+    }
+
+    if (parts.length === 0) {
+      return {
+        ok: true,
+        message: `Data sekolah dari ${labelEmail} sudah termuat dan sinkron. Silakan login menggunakan akun Operator atau Guru Anda.`,
+      };
+    }
+
+    return {
+      ok: true,
+      message: `Berhasil memulihkan data dari ${labelEmail}: ${parts.join(', ')}. Silakan login dengan akun Operator atau Guru lama Anda.`,
+    };
+  };
+
+  const handleRestoreFromGoogle = async () => {
+    setCloudRestoring(true);
+    setCloudFeedback(null);
+    setErrorMsg(null);
+    try {
+      const { summary, googleEmail } = await restoreCloudSnapshotFromLogin();
+      const formatted = formatCloudRestoreSummary(summary, googleEmail);
+      setCloudFeedback({
+        type: formatted.ok ? 'success' : 'error',
+        message: formatted.message,
+      });
+      await onRestoredFromCloud?.();
+    } catch (err) {
+      const rawMsg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal memulihkan data dari Google Cloud.';
+      const friendly = rawMsg.includes('popup-closed-by-user')
+        ? 'Popup login Google ditutup sebelum selesai.'
+        : rawMsg;
+      setCloudFeedback({
+        type: 'error',
+        message: friendly,
+      });
+    } finally {
+      setCloudRestoring(false);
+    }
+  };
+
+  const handleSwitchGoogleAccount = async () => {
+    setCloudFeedback(null);
+    await signOutFromCloudSync().catch(() => undefined);
+    await handleRestoreFromGoogle();
   };
 
   return (
@@ -878,6 +985,75 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   Akun Guru hanya dibuat dan dikelola oleh Operator sekolah.
                 </p>
               </form>
+            )}
+
+            {(needsInitialSetup || mode === 'login') && (
+              <div className="mt-5 pt-4 border-t border-slate-200/80 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#17325C]">
+                    Pemulihan Data Lama (Google Cloud)
+                  </p>
+                  {googleUser?.email && (
+                    <span className="text-[11px] font-medium text-emerald-700 truncate max-w-[170px]">
+                      {googleUser.email}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Sudah pernah menyimpan data sekolah di perangkat lain? Login
+                  dengan akun Google untuk menarik kembali data siswa, guru, KGB,
+                  surat, laporan, dan pengaturan sekolah.
+                </p>
+
+                {cloudFeedback && (
+                  <div
+                    role={cloudFeedback.type === 'error' ? 'alert' : 'status'}
+                    className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium ${
+                      cloudFeedback.type === 'success'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-700'
+                    }`}
+                  >
+                    {cloudFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                    )}
+                    <span>{cloudFeedback.message}</span>
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="button"
+                    disabled={cloudRestoring || submitting}
+                    onClick={handleRestoreFromGoogle}
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-blue-50/90 hover:bg-blue-100 disabled:opacity-60 px-3.5 py-2.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer"
+                  >
+                    {cloudRestoring ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-700" />
+                    ) : (
+                      <CloudDownload className="w-3.5 h-3.5 text-blue-700" />
+                    )}
+                    {cloudRestoring
+                      ? 'Memulihkan Data Cloud...'
+                      : googleUser
+                        ? 'Pulihkan Data dari Google'
+                        : 'Login Google & Pulihkan Data'}
+                  </button>
+
+                  {googleUser && (
+                    <button
+                      type="button"
+                      disabled={cloudRestoring || submitting}
+                      onClick={handleSwitchGoogleAccount}
+                      className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-2.5 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                    >
+                      Ganti Akun
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>

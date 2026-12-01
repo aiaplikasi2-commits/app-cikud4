@@ -61,6 +61,12 @@ import {
   DinasVoiceTtsError,
   synthesizeNaturalDinasReminderAudio,
 } from './server/dinasVoiceTts.ts';
+import {
+  createFirestoreBridge,
+  type BridgeAssetPayload,
+  type BridgeRestoreIncoming,
+  type BridgeSnapshotPayload,
+} from './server/firestoreBridge.ts';
 import { getApp, getApps, initializeApp as initAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import type {
@@ -360,6 +366,289 @@ async function startServer() {
     studentStore,
   });
 
+  function buildBridgeSnapshot(): BridgeSnapshotPayload {
+    const settings = readSettings();
+    const assets: BridgeAssetPayload[] = [];
+
+    for (const slot of VALID_SLOTS) {
+      const meta = settings.files[slot];
+      if (!meta?.filename) continue;
+      const safeName = path.basename(meta.filename);
+      const fullPath = path.resolve(UPLOADS_DIR, safeName);
+      if (!fullPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(fullPath)) {
+        continue;
+      }
+      try {
+        const buf = fs.readFileSync(fullPath);
+        const mime = MIME_TO_EXT[meta.mimeType] ? meta.mimeType : 'image/png';
+        const dataUrl = `data:${mime};base64,${buf.toString('base64')}`;
+        if (dataUrl.length <= 900_000) {
+          assets.push({
+            slot,
+            filename: safeName,
+            originalName: meta.originalName || safeName,
+            mimeType: mime,
+            size: buf.length,
+            dataUrl,
+          });
+        }
+      } catch {
+        // Skip unreadable file
+      }
+    }
+
+    return {
+      settings,
+      assets,
+      accounts: authStore.exportRawUsers(),
+      students: studentStore.getAllRaw(),
+      teachers: teacherStore.getAllRaw(),
+      letters: letterStore.getAllRaw(),
+      attendance: attendanceStore.getAllRaw(),
+      agendas: agendaStore.getAllRaw(),
+      notifications: notificationStore.getAllRaw(),
+      kgb: kgbStore.getAllRaw(),
+      kgbFiles: kgbStore.exportFilePayloads(),
+      dinasReports: dinasReportStore.getAllRaw(),
+    };
+  }
+
+  function applyBridgeRestore(incoming: Partial<BridgeRestoreIncoming>) {
+    ensureStorageDirs();
+    const body = (incoming || {}) as {
+      settings?: Partial<SchoolSettings>;
+      assets?: Array<{
+        slot?: string;
+        filename?: string;
+        originalName?: string;
+        mimeType?: string;
+        size?: number;
+        dataUrl?: string;
+      }>;
+      accounts?: unknown[];
+      students?: unknown[];
+      teachers?: unknown[];
+      letters?: unknown[];
+      attendance?: {
+        homerooms?: Record<string, any>;
+        sheets?: unknown[];
+      };
+      agendas?: {
+        config?: Record<string, any>;
+        items?: unknown[];
+      };
+      notifications?: unknown;
+      kgb?: unknown;
+      kgbFiles?: unknown;
+      dinasReports?: unknown[];
+    };
+
+    const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
+    if (Array.isArray(body.assets)) {
+      for (const asset of body.assets) {
+        if (!asset || typeof asset !== 'object') continue;
+        const slot = String(asset.slot ?? '');
+        if (!isValidSlot(slot)) continue;
+        const dataUrl = String(asset.dataUrl ?? '');
+        const match = /^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=]+)$/.exec(
+          dataUrl
+        );
+        if (!match) continue;
+
+        const mimeType = match[1];
+        const ext = MIME_TO_EXT[mimeType] || 'png';
+        const rawFilename = String(asset.filename ?? `${slot}.${ext}`);
+        const safeBase = path
+          .basename(rawFilename)
+          .replace(/[^a-zA-Z0-9._-]/g, '_');
+        const safeFilename = safeBase || `${slot}.${ext}`;
+        const destPath = path.resolve(UPLOADS_DIR, safeFilename);
+        if (!destPath.startsWith(UPLOADS_DIR + path.sep)) continue;
+
+        const buffer = Buffer.from(match[2], 'base64');
+        if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) continue;
+
+        fs.writeFileSync(destPath, buffer);
+        restoredFiles[slot] = {
+          slot,
+          filename: safeFilename,
+          originalName: String(asset.originalName ?? safeFilename).slice(0, 200),
+          mimeType,
+          size: buffer.length,
+          url: `/uploads/${safeFilename}`,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    }
+
+    let settingsUpdated = false;
+    const currentSettings = readSettings();
+    const incomingSettings = body.settings;
+    if (incomingSettings && typeof incomingSettings === 'object') {
+      const localTime = currentSettings.updatedAt
+        ? Date.parse(currentSettings.updatedAt) || 0
+        : 0;
+      const incomingTime = incomingSettings.updatedAt
+        ? Date.parse(incomingSettings.updatedAt) || 0
+        : 0;
+      const localIsEmpty =
+        !currentSettings.identity.schoolName &&
+        !currentSettings.identity.city &&
+        !currentSettings.identity.department &&
+        !currentSettings.principal.name &&
+        !currentSettings.operator.name;
+
+      const nextFiles = { ...currentSettings.files };
+      for (const slot of VALID_SLOTS) {
+        if (!nextFiles[slot] && restoredFiles[slot]) {
+          nextFiles[slot] = restoredFiles[slot]!;
+          settingsUpdated = true;
+        }
+      }
+
+      if (localIsEmpty || incomingTime > localTime) {
+        const mergedSettings: SchoolSettings = {
+          identity: {
+            schoolName: String(
+              incomingSettings.identity?.schoolName ??
+                currentSettings.identity.schoolName
+            ),
+            city: String(
+              incomingSettings.identity?.city ?? currentSettings.identity.city
+            ),
+            department: String(
+              incomingSettings.identity?.department ??
+                currentSettings.identity.department
+            ),
+            academicYear: String(
+              incomingSettings.identity?.academicYear ??
+                currentSettings.identity.academicYear
+            ),
+          },
+          principal: {
+            name: String(
+              incomingSettings.principal?.name ??
+                currentSettings.principal.name
+            ),
+            position: String(
+              incomingSettings.principal?.position ??
+                currentSettings.principal.position
+            ),
+            nip: String(
+              incomingSettings.principal?.nip ??
+                currentSettings.principal.nip
+            ),
+          },
+          operator: {
+            name: String(
+              incomingSettings.operator?.name ?? currentSettings.operator.name
+            ),
+            position: String(
+              incomingSettings.operator?.position ??
+                currentSettings.operator.position
+            ),
+            nip: String(
+              incomingSettings.operator?.nip ?? currentSettings.operator.nip
+            ),
+          },
+          files: {
+            logo: restoredFiles.logo ?? nextFiles.logo,
+            kop: restoredFiles.kop ?? nextFiles.kop,
+            ttd: restoredFiles.ttd ?? nextFiles.ttd,
+            stempel: restoredFiles.stempel ?? nextFiles.stempel,
+          },
+          updatedAt:
+            incomingSettings.updatedAt ||
+            currentSettings.updatedAt ||
+            new Date().toISOString(),
+        };
+        writeSettingsAtomic(mergedSettings);
+        settingsUpdated = true;
+      } else if (settingsUpdated) {
+        writeSettingsAtomic({
+          ...currentSettings,
+          files: nextFiles,
+          updatedAt: currentSettings.updatedAt || new Date().toISOString(),
+        });
+      }
+    } else if (Object.keys(restoredFiles).length > 0) {
+      const nextFiles = { ...currentSettings.files };
+      for (const slot of VALID_SLOTS) {
+        if (!nextFiles[slot] && restoredFiles[slot]) {
+          nextFiles[slot] = restoredFiles[slot]!;
+          settingsUpdated = true;
+        }
+      }
+      if (settingsUpdated) {
+        writeSettingsAtomic({
+          ...currentSettings,
+          files: nextFiles,
+          updatedAt: currentSettings.updatedAt || new Date().toISOString(),
+        });
+      }
+    }
+
+    const accounts = authStore.restoreRawUsers(body.accounts || []);
+    const students = studentStore.restoreRawStudents(body.students || []);
+    const teachers = teacherStore.restoreRawTeachers(body.teachers || []);
+    const letters = letterStore.restoreRawLetters(body.letters || []);
+    const attendance = attendanceStore.restoreRawAttendance(
+      body.attendance || {}
+    );
+    const agendas = agendaStore.restoreRawAgendas(body.agendas || {});
+    const notifications = notificationStore.restoreRawNotifications(
+      body.notifications
+    );
+    const kgb = kgbStore.restoreRawKgb(body.kgb, body.kgbFiles);
+    const dinasReports = dinasReportStore.restoreRawReports(
+      body.dinasReports || []
+    );
+
+    const totalRestoredCount =
+      (settingsUpdated ? 1 : 0) +
+      (accounts.restored || 0) +
+      (accounts.updated || 0) +
+      (students.restored || 0) +
+      (students.updated || 0) +
+      (teachers.restored || 0) +
+      (teachers.updated || 0) +
+      (letters.restored || 0) +
+      (letters.updated || 0) +
+      (attendance.homerooms || 0) +
+      (attendance.sheetsRestored || 0) +
+      (attendance.sheetsUpdated || 0) +
+      (agendas.configUpdated ? 1 : 0) +
+      (agendas.restored || 0) +
+      (agendas.updated || 0) +
+      (notifications.restored || 0) +
+      (notifications.updated || 0) +
+      (kgb.configUpdated ? 1 : 0) +
+      (kgb.restored || 0) +
+      (kgb.updated || 0) +
+      (dinasReports.restored || 0) +
+      (dinasReports.updated || 0);
+
+    return {
+      settingsUpdated,
+      accounts,
+      students,
+      teachers,
+      letters,
+      attendance,
+      agendas,
+      notifications,
+      kgb,
+      dinasReports,
+      totalRestoredCount,
+    };
+  }
+
+  const firestoreBridge = createFirestoreBridge({
+    getSnapshot: buildBridgeSnapshot,
+    applyIncomingRestore: (incoming) =>
+      applyBridgeRestore(incoming).totalRestoredCount,
+  });
+
   const FIREBASE_ADMIN_EMAIL = 'aiaplikasi2@gmail.com';
   let cachedFirebaseProjectId: string | null = null;
   function getFirebaseProjectId(): string {
@@ -538,7 +827,10 @@ async function startServer() {
   });
 
   // Auth status check
-  app.get('/api/auth/status', (req, res) => {
+  app.get('/api/auth/status', async (req, res) => {
+    if (authStore.needsInitialOperatorSetup()) {
+      await firestoreBridge.syncIfDue();
+    }
     const token = extractToken(req);
     const rawUser = authStore.getUserFromToken(token);
     const user = rawUser ? classAssignment.enrichAuthUser(rawUser) : null;
@@ -547,6 +839,7 @@ async function startServer() {
       authenticated: Boolean(user),
       user,
       school: getPublicSchoolInfo(),
+      cloudSync: firestoreBridge.getStatus(),
     });
   });
 
@@ -555,6 +848,7 @@ async function startServer() {
     try {
       const result = authStore.setupInitialOperator(req.body || {});
       setSessionCookie(req, res, result.token);
+      firestoreBridge.schedulePush();
       res.status(201).json(result);
     } catch (err) {
       if (err instanceof AuthError) {
@@ -729,6 +1023,7 @@ async function startServer() {
           });
         }
 
+        firestoreBridge.schedulePush();
         res.json({
           user: enrichedUser,
           teacherProfile,
@@ -767,6 +1062,7 @@ async function startServer() {
           req.authUser!.id,
           String(req.body?.assignedClass ?? '')
         );
+        firestoreBridge.schedulePush();
         res.json({ user });
       } catch (err) {
         if (
@@ -793,6 +1089,7 @@ async function startServer() {
       try {
         const result = authStore.changeOwnPassword(req.authUser!.id, req.body || {});
         setSessionCookie(req, res, result.token);
+        firestoreBridge.schedulePush();
         res.json({
           ...result,
           user: classAssignment.enrichAuthUser(result.user),
@@ -925,6 +1222,7 @@ async function startServer() {
     (req, res) => {
       try {
         authStore.confirmPasswordReset(req.body || {});
+        firestoreBridge.schedulePush();
         res.json({
           ok: true,
           message:
@@ -996,6 +1294,7 @@ async function startServer() {
           classAssignment
             .enrichTeacherAccountList(authStore.listTeacherAccounts())
             .find((a) => a.id === created.id) || created;
+        firestoreBridge.schedulePush();
         res.status(201).json({ account: enriched });
       } catch (err) {
         if (err instanceof ClassAssignmentError || err instanceof AuthError) {
@@ -1028,6 +1327,7 @@ async function startServer() {
             // Keep created accounts atomic even if teacher link batch fails
           }
         }
+        firestoreBridge.schedulePush();
         res.status(201).json(result);
       } catch (err) {
         if (err instanceof AuthError) {
@@ -1073,6 +1373,7 @@ async function startServer() {
           classAssignment
             .enrichTeacherAccountList(authStore.listTeacherAccounts())
             .find((a) => a.id === req.params.id) || account;
+        firestoreBridge.schedulePush();
         res.json({ account: enriched });
       } catch (err) {
         if (err instanceof ClassAssignmentError || err instanceof AuthError) {
@@ -1096,6 +1397,7 @@ async function startServer() {
           confirmPassword: req.body?.confirmPassword,
           mustChangePassword: Boolean(req.body?.mustChangePassword),
         });
+        firestoreBridge.schedulePush();
         res.json({ account });
       } catch (err) {
         if (err instanceof AuthError) {
@@ -1154,6 +1456,7 @@ async function startServer() {
           return;
         }
         const account = authStore.setTeacherStatus(req.params.id, status);
+        firestoreBridge.schedulePush();
         res.json({ account });
       } catch (err) {
         if (err instanceof AuthError) {
@@ -1174,6 +1477,8 @@ async function startServer() {
         const existingUser = authStore.getUserById(req.params.id);
         authStore.deleteTeacherAccount(req.params.id);
         classAssignment.cleanupOnAccountDelete(existingUser);
+        void firestoreBridge.deleteAccount(req.params.id);
+        firestoreBridge.schedulePush();
         res.json({ ok: true });
       } catch (err) {
         if (err instanceof AuthError) {
@@ -1225,6 +1530,7 @@ async function startServer() {
       };
 
       writeSettingsAtomic(updated);
+      firestoreBridge.schedulePush();
       res.json(updated);
     } catch {
       res.status(500).json({ error: 'Gagal menyimpan pengaturan sekolah.' });
@@ -1300,6 +1606,7 @@ async function startServer() {
           removeUploadedFile(previousFile);
         }
 
+        firestoreBridge.schedulePush();
         res.json(updated);
       } catch {
         res.status(500).json({ error: 'Gagal menyimpan file ke penyimpanan.' });
@@ -1331,6 +1638,8 @@ async function startServer() {
       writeSettingsAtomic(updated);
       removeUploadedFile(existingFile);
 
+      void firestoreBridge.deleteAsset(slot);
+      firestoreBridge.schedulePush();
       res.json(updated);
     } catch {
       res.status(500).json({ error: 'Gagal menghapus file dari penyimpanan.' });
@@ -1419,6 +1728,7 @@ async function startServer() {
     (req, res) => {
       try {
         const student = studentStore.createStudent(req.body || {});
+        firestoreBridge.schedulePush();
         res.status(201).json({ student });
       } catch (err) {
         if (err instanceof StudentStoreError) {
@@ -1484,11 +1794,13 @@ async function startServer() {
             });
           }
 
+          firestoreBridge.schedulePush();
           res.json({ student, changedFields });
           return;
         }
 
         const student = studentStore.updateStudent(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
         res.json({ student });
       } catch (err) {
         if (err instanceof StudentStoreError) {
@@ -1508,6 +1820,7 @@ async function startServer() {
     (req, res) => {
       try {
         studentStore.deleteStudent(req.params.id);
+        void firestoreBridge.deleteStudent(req.params.id);
         res.json({ ok: true });
       } catch (err) {
         if (err instanceof StudentStoreError) {
@@ -1634,6 +1947,7 @@ async function startServer() {
           perRowDecisions,
         });
         importPreviewCache.delete(previewId);
+        firestoreBridge.schedulePush();
         res.json(result);
       } catch {
         res.status(500).json({ error: 'Gagal menyimpan hasil import data siswa.' });
@@ -1849,6 +2163,7 @@ async function startServer() {
           perRowDecisions,
         });
         teacherImportPreviewCache.delete(previewId);
+        firestoreBridge.schedulePush();
         res.json(result);
       } catch {
         res.status(500).json({ error: 'Gagal menyimpan hasil import data guru.' });
@@ -1931,6 +2246,7 @@ async function startServer() {
             teacher.assignedClass
           );
         }
+        firestoreBridge.schedulePush();
         res.status(201).json({ teacher });
       } catch (err) {
         if (err instanceof ClassAssignmentError || err instanceof TeacherStoreError) {
@@ -1966,6 +2282,7 @@ async function startServer() {
             String(body.assignedClass ?? '')
           );
         }
+        firestoreBridge.schedulePush();
         res.json({ teacher });
       } catch (err) {
         if (err instanceof ClassAssignmentError || err instanceof TeacherStoreError) {
@@ -1987,6 +2304,8 @@ async function startServer() {
         classAssignment.cleanupOnTeacherDelete(req.params.id);
         teacherStore.deleteTeacher(req.params.id);
         const kgbCleanup = kgbStore.cleanupForDeletedTeacher(req.params.id);
+        void firestoreBridge.deleteTeacher(req.params.id);
+        firestoreBridge.schedulePush();
         res.json({ ok: true, ...kgbCleanup });
       } catch (err) {
         if (err instanceof TeacherStoreError) {
@@ -2037,6 +2356,7 @@ async function startServer() {
           'OPERATOR',
           authStore.listTeacherAccounts()
         );
+        firestoreBridge.schedulePush();
         res.json({ teacher: refreshedTeacher });
       } catch (err) {
         if (
@@ -2072,6 +2392,7 @@ async function startServer() {
     (req, res) => {
       try {
         const config = kgbStore.updateReminderConfig(req.body || {});
+        firestoreBridge.schedulePush();
         res.json({ config });
       } catch {
         res.status(500).json({ error: 'Gagal memperbarui pengaturan pengingat KGB.' });
@@ -2185,6 +2506,7 @@ async function startServer() {
           authStore.listTeacherAccounts()
         );
         const record = kgbStore.createKgbRecord(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
         res.status(201).json({ record });
       } catch (err) {
         if (err instanceof TeacherStoreError || err instanceof KgbStoreError) {
@@ -2204,6 +2526,7 @@ async function startServer() {
     (req, res) => {
       try {
         const record = kgbStore.updateKgbRecord(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
         res.json({ record });
       } catch (err) {
         if (err instanceof KgbStoreError) {
@@ -2222,6 +2545,8 @@ async function startServer() {
     (req, res) => {
       try {
         const result = kgbStore.deleteKgbRecord(req.params.id);
+        void firestoreBridge.deleteKgb(req.params.id, result.deletedFileId);
+        firestoreBridge.schedulePush();
         res.json({ ok: true, ...result });
       } catch (err) {
         if (err instanceof KgbStoreError) {
@@ -2263,6 +2588,10 @@ async function startServer() {
           mimeType: contentType,
           originalName,
         });
+        if (result.replacedFileId) {
+          void firestoreBridge.deleteKgbDocument(result.replacedFileId);
+        }
+        firestoreBridge.schedulePush();
         res.json(result);
       } catch (err) {
         if (err instanceof KgbStoreError) {
@@ -2307,6 +2636,10 @@ async function startServer() {
     (req, res) => {
       try {
         const result = kgbStore.deleteKgbDocument(req.params.id);
+        if (result.deletedFileId) {
+          void firestoreBridge.deleteKgbDocument(result.deletedFileId);
+        }
+        firestoreBridge.schedulePush();
         res.json({ ok: true, ...result });
       } catch (err) {
         if (err instanceof KgbStoreError) {
@@ -2349,6 +2682,7 @@ async function startServer() {
     (req, res) => {
       try {
         const letter = letterStore.createLetter(req.body || {});
+        firestoreBridge.schedulePush();
         res.status(201).json({ letter });
       } catch (err) {
         if (err instanceof LetterStoreError) {
@@ -2368,6 +2702,7 @@ async function startServer() {
     (req, res) => {
       try {
         const letter = letterStore.updateLetter(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
         res.json({ letter });
       } catch (err) {
         if (err instanceof LetterStoreError) {
@@ -2386,6 +2721,7 @@ async function startServer() {
     (req, res) => {
       try {
         letterStore.deleteLetter(req.params.id);
+        void firestoreBridge.deleteLetter(req.params.id);
         res.json({ ok: true });
       } catch (err) {
         if (err instanceof LetterStoreError) {
@@ -2629,6 +2965,7 @@ async function startServer() {
             entries: body.entries || {},
             updatedBy: req.authUser!.fullName || req.authUser!.username || 'Guru',
           });
+          firestoreBridge.schedulePush();
           res.json(result);
           return;
         }
@@ -2653,6 +2990,7 @@ async function startServer() {
           entries: body.entries || {},
           updatedBy: req.authUser?.fullName || req.authUser?.username || 'Pengguna',
         });
+        firestoreBridge.schedulePush();
         res.json(result);
       } catch (err) {
         if (
@@ -2681,6 +3019,7 @@ async function startServer() {
           teacherName: String(body.teacherName ?? ''),
           teacherNip: String(body.teacherNip ?? ''),
         });
+        firestoreBridge.schedulePush();
         res.json({ homeroom });
       } catch (err) {
         if (
@@ -3006,6 +3345,7 @@ async function startServer() {
           });
         }
 
+        firestoreBridge.schedulePush();
         res.json({ ok: true, updatedDates: changes.length });
       } catch (err) {
         if (
@@ -3144,6 +3484,7 @@ async function startServer() {
     (req, res) => {
       try {
         attendanceStore.deleteSheet(req.params.id);
+        void firestoreBridge.deleteAttendance(req.params.id);
         res.json({ ok: true });
       } catch (err) {
         if (err instanceof AttendanceStoreError) {
@@ -3227,6 +3568,7 @@ async function startServer() {
             eventDate: agenda.date,
           });
         }
+        firestoreBridge.schedulePush();
         res.status(201).json({ agenda });
       } catch (err) {
         if (err instanceof AgendaStoreError) {
@@ -3246,6 +3588,7 @@ async function startServer() {
     (req, res) => {
       try {
         const config = agendaStore.updateConfig(req.body || {});
+        firestoreBridge.schedulePush();
         res.json({ config });
       } catch (err) {
         if (err instanceof AgendaStoreError) {
@@ -3271,6 +3614,7 @@ async function startServer() {
           req.authUser!,
           teachers
         );
+        firestoreBridge.schedulePush();
         res.json({ agenda });
       } catch (err) {
         if (err instanceof AgendaStoreError) {
@@ -3285,6 +3629,7 @@ async function startServer() {
   app.delete('/api/agenda/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
     try {
       agendaStore.deleteAgenda(req.params.id, req.authUser!);
+      void firestoreBridge.deleteAgenda(req.params.id);
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof AgendaStoreError) {
@@ -3377,6 +3722,7 @@ async function startServer() {
     (req, res) => {
       try {
         const report = dinasReportStore.createReport(req.body || {});
+        firestoreBridge.schedulePush();
         res.status(201).json({ report });
       } catch (err) {
         if (err instanceof DinasReportStoreError) {
@@ -3396,6 +3742,7 @@ async function startServer() {
     (req, res) => {
       try {
         const report = dinasReportStore.updateReport(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
         res.json({ report });
       } catch (err) {
         if (err instanceof DinasReportStoreError) {
@@ -3414,6 +3761,7 @@ async function startServer() {
     (req, res) => {
       try {
         dinasReportStore.deleteReport(req.params.id);
+        void firestoreBridge.deleteDinasReport(req.params.id);
         res.json({ ok: true });
       } catch (err) {
         if (err instanceof DinasReportStoreError) {
@@ -3457,6 +3805,7 @@ async function startServer() {
     (req, res) => {
       try {
         const notification = notificationStore.markAsRead(req.params.id);
+        firestoreBridge.schedulePush();
         res.json({ notification, unreadCount: notificationStore.getUnreadCount() });
       } catch (err) {
         if (err instanceof NotificationStoreError) {
@@ -3475,6 +3824,9 @@ async function startServer() {
     (_req, res) => {
       try {
         const result = notificationStore.markAllAsRead();
+        if (result.updatedCount > 0) {
+          firestoreBridge.schedulePush();
+        }
         res.json({ ...result, unreadCount: 0 });
       } catch {
         res.status(500).json({ error: 'Gagal menandai semua notifikasi.' });
@@ -3489,6 +3841,8 @@ async function startServer() {
     (req, res) => {
       try {
         notificationStore.deleteNotification(req.params.id);
+        void firestoreBridge.deleteNotification(req.params.id);
+        firestoreBridge.schedulePush();
         res.json({ ok: true, unreadCount: notificationStore.getUnreadCount() });
       } catch (err) {
         if (err instanceof NotificationStoreError) {
@@ -3508,6 +3862,10 @@ async function startServer() {
       try {
         const mode = req.query.mode === 'read' ? 'read' : 'all';
         const result = notificationStore.clearNotifications(mode);
+        if (result.deletedIds.length > 0) {
+          void firestoreBridge.deleteNotificationsBulk(result.deletedIds);
+          firestoreBridge.schedulePush();
+        }
         res.json({
           ok: true,
           ...result,
@@ -3523,59 +3881,25 @@ async function startServer() {
   // CLOUD FIRESTORE SYNC SNAPSHOT & NON-DESTRUCTIVE RESTORE ROUTES
   // =========================================================================
 
+  app.get('/api/sync/status', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+    res.json({ cloudSync: firestoreBridge.getStatus() });
+  });
+
+  app.post('/api/sync/server-sync', requireAuth, requireRole('OPERATOR'), async (_req, res) => {
+    try {
+      const result = await firestoreBridge.syncNow(false);
+      res.json({
+        ...result,
+        cloudSync: firestoreBridge.getStatus(),
+      });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyinkronkan database dengan server cloud.' });
+    }
+  });
+
   app.get('/api/sync/snapshot', requireAuth, requireRole('OPERATOR'), (_req, res) => {
     try {
-      const settings = readSettings();
-      const assets: Array<{
-        slot: SchoolFileSlot;
-        filename: string;
-        originalName: string;
-        mimeType: string;
-        size: number;
-        dataUrl: string;
-      }> = [];
-
-      for (const slot of VALID_SLOTS) {
-        const meta = settings.files[slot];
-        if (!meta?.filename) continue;
-        const safeName = path.basename(meta.filename);
-        const fullPath = path.resolve(UPLOADS_DIR, safeName);
-        if (!fullPath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(fullPath)) {
-          continue;
-        }
-        try {
-          const buf = fs.readFileSync(fullPath);
-          const mime = MIME_TO_EXT[meta.mimeType] ? meta.mimeType : 'image/png';
-          const dataUrl = `data:${mime};base64,${buf.toString('base64')}`;
-          if (dataUrl.length <= 900_000) {
-            assets.push({
-              slot,
-              filename: safeName,
-              originalName: meta.originalName || safeName,
-              mimeType: mime,
-              size: buf.length,
-              dataUrl,
-            });
-          }
-        } catch {
-          // Skip unreadable file
-        }
-      }
-
-      res.json({
-        settings,
-        assets,
-        accounts: authStore.exportRawUsers(),
-        students: studentStore.getAllRaw(),
-        teachers: teacherStore.getAllRaw(),
-        letters: letterStore.getAllRaw(),
-        attendance: attendanceStore.getAllRaw(),
-        agendas: agendaStore.getAllRaw(),
-        notifications: notificationStore.getAllRaw(),
-        kgb: kgbStore.getAllRaw(),
-        kgbFiles: kgbStore.exportFilePayloads(),
-        dinasReports: dinasReportStore.getAllRaw(),
-      });
+      res.json(buildBridgeSnapshot());
     } catch {
       res.status(500).json({ error: 'Gagal menyiapkan snapshot data sekolah.' });
     }
@@ -3599,7 +3923,7 @@ async function startServer() {
           typeof rawFirebaseToken === 'string' ? rawFirebaseToken.trim() : '';
         if (!firebaseIdToken) {
           res.status(401).json({
-            error: 'Sesi tidak valid. Silakan login sebagai Operator atau hubungkan akun Google untuk memulihkan data.',
+            error: 'Sesi tidak valid. Silakan login sebagai Operator untuk memulihkan data.',
           });
           return;
         }
@@ -3611,220 +3935,33 @@ async function startServer() {
         }
         if (!verified || !verified.emailVerified) {
           res.status(401).json({
-            error: 'Verifikasi akun Google gagal atau belum terverifikasi.',
+            error: 'Verifikasi akun gagal atau belum terverifikasi.',
           });
           return;
         }
         if (hasOperator && verified.email !== FIREBASE_ADMIN_EMAIL) {
           res.status(403).json({
-            error: 'Akses ditolak. Akun Google ini tidak memiliki izin memulihkan database sekolah.',
+            error: 'Akses ditolak. Akun ini tidak memiliki izin memulihkan database sekolah.',
           });
           return;
         }
       }
 
-      ensureStorageDirs();
-      const body = (req.body || {}) as {
-        settings?: Partial<SchoolSettings>;
-        assets?: Array<{
-          slot?: string;
-          filename?: string;
-          originalName?: string;
-          mimeType?: string;
-          size?: number;
-          dataUrl?: string;
-        }>;
-        accounts?: unknown[];
-        students?: unknown[];
-        teachers?: unknown[];
-        letters?: unknown[];
-        attendance?: {
-          homerooms?: Record<string, any>;
-          sheets?: unknown[];
-        };
-        agendas?: {
-          config?: Record<string, any>;
-          items?: unknown[];
-        };
-        notifications?: unknown;
-        kgb?: unknown;
-        kgbFiles?: unknown;
-        dinasReports?: unknown[];
-      };
-
-      const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
-      if (Array.isArray(body.assets)) {
-        for (const asset of body.assets) {
-          if (!asset || typeof asset !== 'object') continue;
-          const slot = String(asset.slot ?? '');
-          if (!isValidSlot(slot)) continue;
-          const dataUrl = String(asset.dataUrl ?? '');
-          const match = /^data:(image\/(?:png|jpeg|jpg));base64,([A-Za-z0-9+/=]+)$/.exec(
-            dataUrl
-          );
-          if (!match) continue;
-
-          const mimeType = match[1];
-          const ext = MIME_TO_EXT[mimeType] || 'png';
-          const rawFilename = String(asset.filename ?? `${slot}.${ext}`);
-          const safeBase = path
-            .basename(rawFilename)
-            .replace(/[^a-zA-Z0-9._-]/g, '_');
-          const safeFilename = safeBase || `${slot}.${ext}`;
-          const destPath = path.resolve(UPLOADS_DIR, safeFilename);
-          if (!destPath.startsWith(UPLOADS_DIR + path.sep)) continue;
-
-          const buffer = Buffer.from(match[2], 'base64');
-          if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) continue;
-
-          fs.writeFileSync(destPath, buffer);
-          restoredFiles[slot] = {
-            slot,
-            filename: safeFilename,
-            originalName: String(asset.originalName ?? safeFilename).slice(0, 200),
-            mimeType,
-            size: buffer.length,
-            url: `/uploads/${safeFilename}`,
-            updatedAt: new Date().toISOString(),
-          };
-        }
-      }
-
-      let settingsUpdated = false;
-      const currentSettings = readSettings();
-      const incomingSettings = body.settings;
-      if (incomingSettings && typeof incomingSettings === 'object') {
-        const localTime = currentSettings.updatedAt
-          ? Date.parse(currentSettings.updatedAt) || 0
-          : 0;
-        const incomingTime = incomingSettings.updatedAt
-          ? Date.parse(incomingSettings.updatedAt) || 0
-          : 0;
-        const localIsEmpty =
-          !currentSettings.identity.schoolName &&
-          !currentSettings.identity.city &&
-          !currentSettings.identity.department &&
-          !currentSettings.principal.name &&
-          !currentSettings.operator.name;
-
-        const nextFiles = { ...currentSettings.files };
-        for (const slot of VALID_SLOTS) {
-          if (!nextFiles[slot] && restoredFiles[slot]) {
-            nextFiles[slot] = restoredFiles[slot]!;
-            settingsUpdated = true;
-          }
-        }
-
-        if (localIsEmpty || incomingTime > localTime) {
-          const mergedSettings: SchoolSettings = {
-            identity: {
-              schoolName: String(
-                incomingSettings.identity?.schoolName ??
-                  currentSettings.identity.schoolName
-              ),
-              city: String(
-                incomingSettings.identity?.city ?? currentSettings.identity.city
-              ),
-              department: String(
-                incomingSettings.identity?.department ??
-                  currentSettings.identity.department
-              ),
-              academicYear: String(
-                incomingSettings.identity?.academicYear ??
-                  currentSettings.identity.academicYear
-              ),
-            },
-            principal: {
-              name: String(
-                incomingSettings.principal?.name ??
-                  currentSettings.principal.name
-              ),
-              position: String(
-                incomingSettings.principal?.position ??
-                  currentSettings.principal.position
-              ),
-              nip: String(
-                incomingSettings.principal?.nip ??
-                  currentSettings.principal.nip
-              ),
-            },
-            operator: {
-              name: String(
-                incomingSettings.operator?.name ?? currentSettings.operator.name
-              ),
-              position: String(
-                incomingSettings.operator?.position ??
-                  currentSettings.operator.position
-              ),
-              nip: String(
-                incomingSettings.operator?.nip ?? currentSettings.operator.nip
-              ),
-            },
-            files: {
-              logo: restoredFiles.logo ?? nextFiles.logo,
-              kop: restoredFiles.kop ?? nextFiles.kop,
-              ttd: restoredFiles.ttd ?? nextFiles.ttd,
-              stempel: restoredFiles.stempel ?? nextFiles.stempel,
-            },
-            updatedAt:
-              incomingSettings.updatedAt ||
-              currentSettings.updatedAt ||
-              new Date().toISOString(),
-          };
-          writeSettingsAtomic(mergedSettings);
-          settingsUpdated = true;
-        } else if (settingsUpdated) {
-          writeSettingsAtomic({
-            ...currentSettings,
-            files: nextFiles,
-            updatedAt: currentSettings.updatedAt || new Date().toISOString(),
-          });
-        }
-      } else if (Object.keys(restoredFiles).length > 0) {
-        const nextFiles = { ...currentSettings.files };
-        for (const slot of VALID_SLOTS) {
-          if (!nextFiles[slot] && restoredFiles[slot]) {
-            nextFiles[slot] = restoredFiles[slot]!;
-            settingsUpdated = true;
-          }
-        }
-        if (settingsUpdated) {
-          writeSettingsAtomic({
-            ...currentSettings,
-            files: nextFiles,
-            updatedAt: currentSettings.updatedAt || new Date().toISOString(),
-          });
-        }
-      }
-
-      const accountsResult = authStore.restoreRawUsers(body.accounts || []);
-      const studentsResult = studentStore.restoreRawStudents(body.students || []);
-      const teachersResult = teacherStore.restoreRawTeachers(body.teachers || []);
-      const lettersResult = letterStore.restoreRawLetters(body.letters || []);
-      const attendanceResult = attendanceStore.restoreRawAttendance(
-        body.attendance || {}
-      );
-      const agendasResult = agendaStore.restoreRawAgendas(body.agendas || {});
-      const notificationsResult = notificationStore.restoreRawNotifications(
-        body.notifications
-      );
-      const kgbResult = kgbStore.restoreRawKgb(body.kgb, body.kgbFiles);
-      const dinasReportsResult = dinasReportStore.restoreRawReports(
-        body.dinasReports || []
-      );
+      const restored = applyBridgeRestore(req.body || {});
+      firestoreBridge.schedulePush();
 
       res.json({
         ok: true,
-        settingsUpdated,
-        accounts: accountsResult,
-        students: studentsResult,
-        teachers: teachersResult,
-        letters: lettersResult,
-        attendance: attendanceResult,
-        agendas: agendasResult,
-        notifications: notificationsResult,
-        kgb: kgbResult,
-        dinasReports: dinasReportsResult,
+        settingsUpdated: restored.settingsUpdated,
+        accounts: restored.accounts,
+        students: restored.students,
+        teachers: restored.teachers,
+        letters: restored.letters,
+        attendance: restored.attendance,
+        agendas: restored.agendas,
+        notifications: restored.notifications,
+        kgb: restored.kgb,
+        dinasReports: restored.dinasReports,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -3874,6 +4011,8 @@ async function startServer() {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
+
+  await firestoreBridge.syncOnStartup();
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server berjalan pada port ${PORT}`);

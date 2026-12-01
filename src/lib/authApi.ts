@@ -4,6 +4,7 @@ import type {
   AuthUser,
   BulkGenerateAccountsResponse,
   ClassOptionItem,
+  CloudSyncStatus,
   ForgotPasswordResponse,
   ResetTokenValidationResponse,
   TeacherAccount,
@@ -508,5 +509,25 @@ export async function deleteTeacherAccount(id: string): Promise<void> {
     'Gagal menghapus akun guru.'
   );
   await deleteAccountFromCloud(id);
+}
+
+export interface ServerCloudSyncResponse {
+  connected: boolean;
+  reason: CloudSyncStatus['reason'];
+  restoredCount: number;
+  pushedCount: number;
+  cloudSync: CloudSyncStatus;
+}
+
+export async function triggerServerCloudSync(): Promise<ServerCloudSyncResponse> {
+  const response = await apiFetch('/api/sync/server-sync', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  return readJsonSafe<ServerCloudSyncResponse>(
+    response,
+    'Gagal menyinkronkan database dengan server cloud.'
+  );
 }
 

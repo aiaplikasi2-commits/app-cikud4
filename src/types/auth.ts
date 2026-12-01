@@ -48,11 +48,20 @@ export interface PublicSchoolInfo {
   logoUrl: string | null;
 }
 
+export type CloudSyncReason = 'OK' | 'PERMISSION_DENIED' | 'UNCONFIGURED' | 'ERROR';
+
+export interface CloudSyncStatus {
+  connected: boolean;
+  reason: CloudSyncReason;
+  lastSyncedAt: string | null;
+}
+
 export interface AuthStatusResponse {
   needsInitialSetup: boolean;
   authenticated: boolean;
   user: AuthUser | null;
   school: PublicSchoolInfo;
+  cloudSync?: CloudSyncStatus;
 }
 
 export interface ForgotPasswordResponse {

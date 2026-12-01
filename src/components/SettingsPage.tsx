@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   Cloud,
-  CloudDownload,
-  LogOut,
   RefreshCw,
   Save,
   UserCheck,
@@ -19,24 +17,14 @@ import type {
   SchoolIdentity,
   SchoolSettings,
 } from '../types/settings';
+import type { CloudSyncStatus } from '../types/auth';
 import {
   deleteSchoolFile,
   loadSchoolSettings,
   saveSchoolTextSettings,
   uploadSchoolFile,
 } from '../lib/settingsStorage';
-import { buildAuthHeaders } from '../lib/authApi';
-import {
-  auth,
-  onAuthStateChanged,
-  signInWithGoogleForCloudSync,
-  signOutFromCloudSync,
-  type FirebaseUser,
-} from '../lib/firebase';
-import {
-  runFullCloudSync,
-  type CloudSyncSummary,
-} from '../lib/firestoreSync';
+import { triggerServerCloudSync } from '../lib/authApi';
 import { FileUploadCard, PendingFileState } from './FileUploadCard';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PengaturanIcon } from './MenuIcons';
@@ -44,6 +32,8 @@ import { TeacherAccountManagement } from './TeacherAccountManagement';
 
 interface SettingsPageProps {
   settings: SchoolSettings;
+  cloudSync?: CloudSyncStatus;
+  onCloudSyncChanged?: (next: CloudSyncStatus) => void;
   onSettingsChange: (updated: SchoolSettings) => void;
   onBack: () => void;
 }
@@ -72,6 +62,8 @@ function isEqualPerson(a: OfficialPerson, b: OfficialPerson): boolean {
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
   settings,
+  cloudSync,
+  onCloudSyncChanged,
   onSettingsChange,
   onBack,
 }) => {
@@ -97,9 +89,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(
-    () => auth.currentUser
-  );
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [cloudFeedback, setCloudFeedback] = useState<{
     type: 'success' | 'error';
@@ -111,11 +100,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     const onOffline = () => setIsOnline(false);
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
-    const unsubAuth = onAuthStateChanged(auth, (u) => setGoogleUser(u));
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
-      unsubAuth();
     };
   }, []);
 
@@ -275,101 +262,50 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setFeedback(null);
   };
 
-  const formatCloudSyncMessage = (
-    summary: CloudSyncSummary,
-    email: string
-  ): string => {
-    const r = summary.restoredFromCloud;
-    const p = summary.pushedToCloud;
-    const restoredTotal =
-      r.accounts +
-      r.students +
-      r.teachers +
-      r.letters +
-      r.attendance +
-      r.agendas +
-      r.notifications +
-      r.kgb +
-      r.dinasReports;
-    const pushedTotal =
-      p.accounts +
-      p.students +
-      p.teachers +
-      p.letters +
-      p.attendance +
-      p.agendas +
-      p.notifications +
-      p.kgb +
-      p.dinasReports +
-      p.assets;
-
-    const pieces: string[] = [];
-    if (restoredTotal > 0 || r.settingsUpdated) {
-      const detail: string[] = [];
-      if (r.accounts > 0) detail.push(`${r.accounts} akun`);
-      if (r.students > 0) detail.push(`${r.students} siswa`);
-      if (r.teachers > 0) detail.push(`${r.teachers} guru`);
-      if (r.kgb > 0) detail.push(`${r.kgb} KGB`);
-      if (r.letters > 0) detail.push(`${r.letters} surat`);
-      if (r.attendance > 0) detail.push(`${r.attendance} absensi`);
-      if (r.agendas > 0) detail.push(`${r.agendas} agenda`);
-      if (r.dinasReports > 0) detail.push(`${r.dinasReports} laporan`);
-      if (r.settingsUpdated) detail.push('identitas/aset sekolah');
-      pieces.push(`Dipulihkan: ${detail.join(', ')}`);
-    }
-    if (pushedTotal > 0) {
-      pieces.push(`Dicadangkan ke cloud: ${pushedTotal} item`);
-    }
-    if (pieces.length === 0) {
-      return `Sinkronisasi Google (${email || 'terhubung'}) selesai. Semua data sudah sama dan terbaru.`;
-    }
-    return `Sinkronisasi Google (${email || 'terhubung'}) berhasil. ${pieces.join(' · ')}.`;
-  };
-
-  const handleCloudConnectOrSync = async () => {
+  const handleServerCloudSync = async () => {
     setCloudSyncing(true);
     setCloudFeedback(null);
     try {
-      let currentGoogle = auth.currentUser;
-      if (!currentGoogle || !currentGoogle.emailVerified) {
-        currentGoogle = await signInWithGoogleForCloudSync();
-      }
-      const summary = await runFullCloudSync(buildAuthHeaders(), true);
+      const result = await triggerServerCloudSync();
+      onCloudSyncChanged?.(result.cloudSync);
       const freshSettings = await loadSchoolSettings();
       onSettingsChange(freshSettings);
-      setCloudFeedback({
-        type: 'success',
-        message: formatCloudSyncMessage(summary, currentGoogle?.email || ''),
-      });
-    } catch (err) {
-      const rawMsg =
-        err instanceof Error
-          ? err.message
-          : 'Gagal menghubungkan atau menyinkronkan Google Cloud.';
-      setCloudFeedback({
-        type: 'error',
-        message: rawMsg.includes('popup-closed-by-user')
-          ? 'Popup login Google ditutup sebelum selesai.'
-          : rawMsg,
-      });
-    } finally {
-      setCloudSyncing(false);
-    }
-  };
 
-  const handleCloudDisconnect = async () => {
-    setCloudSyncing(true);
-    setCloudFeedback(null);
-    try {
-      await signOutFromCloudSync();
-      setCloudFeedback({
-        type: 'success',
-        message: 'Koneksi akun Google untuk sinkronisasi cloud diputuskan.',
-      });
-    } catch {
+      if (result.connected) {
+        const detail: string[] = [];
+        if (result.restoredCount > 0) {
+          detail.push(`${result.restoredCount} data ditarik dari cloud`);
+        }
+        if (result.pushedCount > 0) {
+          detail.push(`${result.pushedCount} data dikirim ke cloud`);
+        }
+        setCloudFeedback({
+          type: 'success',
+          message:
+            detail.length > 0
+              ? `Sinkronisasi database cloud selesai (${detail.join(', ')}).`
+              : 'Database server sudah tersinkronisasi penuh dengan cloud tanpa perlu akun Google.',
+        });
+      } else if (result.reason === 'PERMISSION_DENIED') {
+        setCloudFeedback({
+          type: 'error',
+          message:
+            'Server belum mendapat izin baca/tulis Firestore pada proyek Firebase (PERMISSION_DENIED). Pastikan peran database sudah ditambahkan di Google Cloud IAM.',
+        });
+      } else {
+        setCloudFeedback({
+          type: 'error',
+          message:
+            'Sinkronisasi cloud belum berhasil terhubung. Data tetap aman tersimpan di server aplikasi.',
+        });
+      }
+    } catch (err) {
       setCloudFeedback({
         type: 'error',
-        message: 'Gagal memutuskan koneksi akun Google.',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menyinkronkan database dengan server cloud.',
       });
     } finally {
       setCloudSyncing(false);
@@ -447,9 +383,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       )}
 
-      {/* 1b. Sinkronisasi & Cadangan Database Cloud (Google Firebase) */}
+      {/* 1b. Sinkronisasi Database Cloud (Server Otomatis) */}
       <section
-        aria-label="Sinkronisasi dan Cadangan Google Cloud"
+        aria-label="Sinkronisasi Database Cloud Server Otomatis"
         className="w-full rounded-2xl bg-white border border-blue-200/80 shadow-[0_4px_20px_rgba(15,23,42,0.05)] p-3.5 sm:p-4 space-y-3"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -459,12 +395,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-[15px] font-bold text-slate-900">
-                Sinkronisasi &amp; Cadangan Cloud (Google)
+                Sinkronisasi Database Cloud (Server Otomatis)
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                {googleUser?.email
-                  ? `Terhubung ke ${googleUser.email}. Data sekolah otomatis dicadangkan dan dapat dipulihkan lintas perangkat.`
-                  : 'Hubungkan akun Google untuk memulihkan data lama atau mencadangkan seluruh data sekolah secara online.'}
+                {cloudSync?.connected
+                  ? 'Terhubung otomatis ke database cloud sekolah. Seluruh perangkat langsung tersinkronisasi tanpa perlu menghubungkan akun Google.'
+                  : cloudSync?.reason === 'PERMISSION_DENIED'
+                    ? 'Server menunggu izin akses database Firestore pada proyek Firebase (PERMISSION_DENIED). Data lokal tetap aman.'
+                    : 'Sinkronisasi database cloud dikelola langsung oleh server tanpa perlu login akun Google.'}
               </p>
             </div>
           </div>
@@ -473,32 +411,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button
               type="button"
               disabled={isBusy || !isOnline}
-              onClick={handleCloudConnectOrSync}
+              onClick={handleServerCloudSync}
               className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
-              {cloudSyncing ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <CloudDownload className="w-3.5 h-3.5" />
-              )}
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`}
+              />
               {cloudSyncing
                 ? 'Menyinkronkan...'
-                : googleUser
-                  ? 'Sinkronkan & Pulihkan'
-                  : 'Hubungkan Google & Pulihkan'}
+                : cloudSync?.connected
+                  ? 'Sinkronkan Sekarang'
+                  : 'Coba Sinkronkan Ulang'}
             </button>
-
-            {googleUser && (
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={handleCloudDisconnect}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Putuskan
-              </button>
-            )}
           </div>
         </div>
 

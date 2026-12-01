@@ -31,7 +31,7 @@ export class ErrorBoundary extends React.Component<
       const parsed = JSON.parse(raw) as { error?: string; operationType?: string };
       if (parsed && typeof parsed.error === 'string') {
         if (parsed.error.toLowerCase().includes('permission')) {
-          return 'Akses ke database online ditolak. Pastikan Anda terhubung menggunakan akun Google yang berwenang.';
+          return 'Akses ke database online ditolak. Periksa izin akses Firestore pada proyek Firebase Anda.';
         }
         return parsed.error;
       }

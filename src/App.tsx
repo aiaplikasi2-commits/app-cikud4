@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Bell, LogOut, WifiOff } from 'lucide-react';
+import { AlertCircle, WifiOff } from 'lucide-react';
 import { SchoolHeader } from './components/SchoolHeader';
-import { AdminAvatarIcon } from './components/MenuIcons';
 import {
   MenuGrid,
   MenuItem,
@@ -416,7 +415,7 @@ export default function App() {
       setGuruView('beranda');
       navigateUrl('/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (tab === 'beranda' && currentUser?.role === 'OPERATOR') {
+      if ((tab === 'beranda' || tab === 'profil') && currentUser?.role === 'OPERATOR') {
         void refreshUnreadNotifications();
       }
     },
@@ -452,15 +451,6 @@ export default function App() {
     },
     [currentUser, handleSelectTab, navigateUrl]
   );
-
-  const handleOpenAdminNotifications = useCallback(() => {
-    if (!currentUser || currentUser.role !== 'OPERATOR') return;
-    setActiveTab('beranda');
-    setSelectedMenuId(null);
-    setOperatorView('notifikasi-admin');
-    navigateUrl(getPathForOperatorView('notifikasi-admin'));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [currentUser, navigateUrl]);
 
   const handleSelectOperatorMenu = (menu: MenuItem) => {
     setActiveTab('beranda');
@@ -847,6 +837,7 @@ export default function App() {
             user={currentUser}
             school={publicSchool}
             settings={settings}
+            unreadNotifCount={unreadNotifCount}
             onBackHome={() => handleSelectTab('beranda')}
             onNavigate={handleNavigateTarget}
             onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
@@ -861,55 +852,6 @@ export default function App() {
               identity={effectiveHeaderIdentity}
               logoUrl={effectiveLogoUrl}
             />
-
-            {/* Bilah Akun Operator, Notifikasi Admin & Logout */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/92 backdrop-blur-md border border-white/90 px-3.5 sm:px-4 py-2.5 shadow-[0_6px_24px_rgba(15,35,66,0.06)]">
-              <div className="flex items-center gap-3 min-w-0">
-                <AdminAvatarIcon className="w-10 h-10 shrink-0" />
-                <div className="min-w-0 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="text-sm sm:text-base font-extrabold text-[#17325C] truncate">
-                    {currentUser.fullName}
-                  </span>
-                  <span aria-hidden="true" className="text-slate-300 text-xs">
-                    ·
-                  </span>
-                  <span className="text-xs font-bold text-[#1D63D8] shrink-0">
-                    Operator / Admin
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 ml-auto">
-                <button
-                  type="button"
-                  onClick={handleOpenAdminNotifications}
-                  aria-label={
-                    unreadNotifCount > 0
-                      ? `Notifikasi Admin (${unreadNotifCount} belum dibaca)`
-                      : 'Notifikasi Admin'
-                  }
-                  className="relative inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 px-3 py-2 text-xs font-bold text-[#17325C] transition-colors cursor-pointer min-h-[40px] min-w-[40px] whitespace-nowrap"
-                >
-                  <Bell className="w-4 h-4 text-[#1D63D8]" />
-                  <span className="hidden sm:inline">Notifikasi</span>
-                  {unreadNotifCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white tabular-nums">
-                      {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  disabled={loggingOut}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-[#FF5B4D] to-[#DC3026] hover:brightness-105 disabled:opacity-60 px-4 py-2 text-xs font-bold text-white shadow-[0_4px_14px_rgba(220,48,38,0.28)] active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap min-h-[40px]"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  {loggingOut ? 'Keluar...' : 'Logout'}
-                </button>
-              </div>
-            </div>
 
             {/* Menu Utama Operator */}
             <MenuGrid

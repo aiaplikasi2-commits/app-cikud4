@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Bell,
   BookOpen,
   CheckCircle2,
   Eye,
@@ -14,6 +15,7 @@ import {
   User,
   Users,
 } from 'lucide-react';
+import { AdminAvatarIcon } from './MenuIcons';
 import type { AuthUser, ClassOptionItem, PublicSchoolInfo } from '../types/auth';
 import type { SchoolSettings } from '../types/settings';
 import type { TeacherInputPayload, TeacherRecord } from '../types/teacher';
@@ -44,6 +46,7 @@ interface BottomTabViewsProps {
   user: AuthUser;
   school: PublicSchoolInfo;
   settings?: SchoolSettings;
+  unreadNotifCount?: number;
   onBackHome: () => void;
   onNavigate?: (target: AppNavigationTarget) => void;
   onPasswordChanged: (updatedUser: AuthUser) => void;
@@ -111,7 +114,9 @@ function isMaskedValue(val?: string): boolean {
 export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   user,
   school,
+  unreadNotifCount = 0,
   onBackHome,
+  onNavigate,
   onPasswordChanged,
   onUserUpdated,
   onLogout,
@@ -359,9 +364,13 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
       <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center shrink-0">
-              <Users className="w-5 h-5" />
-            </div>
+            {isOperator ? (
+              <AdminAvatarIcon className="w-11 h-11 shrink-0" />
+            ) : (
+              <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+            )}
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base font-bold text-[#17325C] truncate">
                 {user.fullName}
@@ -371,15 +380,37 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            disabled={loggingOut}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-rose-700 cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            {loggingOut ? 'Keluar...' : 'Logout'}
-          </button>
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
+            {isOperator && onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('notifikasi-admin')}
+                aria-label={
+                  unreadNotifCount > 0
+                    ? `Notifikasi Admin (${unreadNotifCount} belum dibaca)`
+                    : 'Notifikasi Admin'
+                }
+                className="relative inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 px-3 py-2 text-xs font-bold text-[#17325C] transition-colors cursor-pointer min-h-[40px] whitespace-nowrap"
+              >
+                <Bell className="w-4 h-4 text-[#1D63D8]" />
+                <span>Notifikasi</span>
+                {unreadNotifCount > 0 && (
+                  <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white tabular-nums">
+                    {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                  </span>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={loggingOut}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-rose-700 cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              {loggingOut ? 'Keluar...' : 'Logout'}
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2.5 border-t border-slate-100 text-xs">

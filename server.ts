@@ -4,7 +4,6 @@ import http from 'http';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 import type { SchoolFileSlot, SchoolSettings, StoredFileMeta } from './src/types/settings.ts';
 import type { AuthUser, PublicSchoolInfo, UserRole } from './src/types/auth.ts';
 import type { ImportConflictMode, RowImportDecision } from './src/types/student.ts';
@@ -862,6 +861,15 @@ async function startServer() {
       immutable: true,
     })
   );
+
+  // Healthcheck endpoints for Railway, Cloud Run, and load balancers
+  app.get(['/api/health', '/healthz'], (_req, res) => {
+    res.status(200).json({
+      ok: true,
+      status: 'UP',
+      uptimeSeconds: Math.round(process.uptime()),
+    });
+  });
 
   // Public school identity for Login page and Teacher dashboard header
   app.get('/api/school/public', (_req, res) => {
@@ -4760,6 +4768,7 @@ async function startServer() {
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const hmrDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
@@ -4773,16 +4782,60 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    const indexHtmlPath = path.resolve(distDir, 'index.html');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+    }
     app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
+      if (fs.existsSync(indexHtmlPath)) {
+        res.sendFile(indexHtmlPath);
+        return;
+      }
+      res.status(200).json({
+        ok: true,
+        service: 'school-admin-backend',
+      });
     });
   }
 
-  await firestoreBridge.syncOnStartup();
+  httpServer.on('error', (err) => {
+    console.error('Kesalahan HTTP server:', err);
+  });
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server berjalan pada port ${PORT}`);
+  await new Promise<void>((resolve) => {
+    httpServer.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server berjalan pada port ${PORT}`);
+      resolve();
+    });
+  });
+
+  // Sync Firestore in background after HTTP port is open so Railway/Cloud Run healthchecks never time out
+  void firestoreBridge.syncOnStartup().catch((err) => {
+    console.warn('Sinkronisasi awal Firestore dilewati:', err instanceof Error ? err.message : err);
+  });
+
+  const gracefulShutdown = () => {
+    httpServer.close(() => {
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.once('SIGTERM', gracefulShutdown);
+  process.once('SIGINT', gracefulShutdown);
+
+  process.on('unhandledRejection', (reason) => {
+    const msg = reason instanceof Error ? reason.message : String(reason ?? '');
+    if (
+      msg.includes('Could not load the default credentials') ||
+      msg.includes('NO_ADC_FOUND')
+    ) {
+      firestoreBridge.markAdcUnavailable();
+      console.warn(
+        'Server berjalan tanpa Google Cloud Application Default Credentials; sinkronisasi server-side Firestore dinonaktifkan dan penyimpanan lokal/sinkronisasi klien tetap aktif.'
+      );
+      return;
+    }
+    console.error('Unhandled Promise Rejection:', reason);
   });
 }
 

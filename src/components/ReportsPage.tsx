@@ -468,7 +468,12 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
     try {
       await unlockAudioOutput();
       const unsentItems: DashboardDinasItem[] = enrichedReports
-        .filter((m) => m.record.status !== 'SUDAH_DIKIRIM')
+        .filter(
+          (m) =>
+            !m.isCompleted &&
+            m.record.status !== 'SUDAH_SELESAI' &&
+            m.record.status !== 'SUDAH_DIKIRIM'
+        )
         .map((m) => ({
           id: m.record.id,
           documentName: m.record.documentName,
@@ -482,7 +487,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
           isNotStarted: m.record.status === 'BELUM_DIKERJAKAN',
           isIncomplete: m.isIncomplete,
           isCompleted: m.isCompleted,
-          isUnsent: m.record.status !== 'SUDAH_DIKIRIM',
+          isUnsent: m.isIncomplete,
           isOverdue: m.isOverdue,
           isApproachingDeadline: m.isApproachingDeadline,
           daysRemaining: m.daysRemaining,

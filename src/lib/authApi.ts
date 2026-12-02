@@ -16,15 +16,67 @@ import {
 } from './firestoreSync';
 
 const SESSION_TOKEN_STORAGE_KEY = 'school_admin_session_token';
+const CUSTOM_API_BASE_URL_STORAGE_KEY = 'school_admin_api_base_url';
 
-const RAW_API_BASE_URL = String(import.meta.env.VITE_API_BASE_URL ?? '')
-  .trim()
-  .replace(/^['"]+|['"]+$/g, '')
-  .replace(/\/+$/, '')
-  .replace(/\/api$/i, '');
+export function normalizeApiBaseUrl(raw: string): string {
+  let cleaned = String(raw || '')
+    .trim()
+    .replace(/^['"]+|['"]+$/g, '')
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
+  if (!cleaned) return '';
+  if (!/^https?:\/\//i.test(cleaned)) {
+    const isLocal =
+      cleaned.startsWith('localhost') || cleaned.startsWith('127.0.0.1');
+    cleaned = `${isLocal ? 'http' : 'https'}://${cleaned}`;
+  }
+  return cleaned;
+}
+
+const RAW_API_BASE_URL = normalizeApiBaseUrl(
+  String(
+    (import.meta as unknown as { env?: Record<string, unknown> }).env
+      ?.VITE_API_BASE_URL ?? ''
+  )
+);
+
+export function getCustomApiBaseUrl(): string {
+  try {
+    const saved = window.localStorage.getItem(CUSTOM_API_BASE_URL_STORAGE_KEY);
+    return saved ? normalizeApiBaseUrl(saved) : '';
+  } catch {
+    return '';
+  }
+}
+
+export function setCustomApiBaseUrl(raw: string | null): string {
+  const normalized = raw ? normalizeApiBaseUrl(raw) : '';
+  try {
+    if (normalized) {
+      window.localStorage.setItem(CUSTOM_API_BASE_URL_STORAGE_KEY, normalized);
+    } else {
+      window.localStorage.removeItem(CUSTOM_API_BASE_URL_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage access issues
+  }
+  return normalized;
+}
 
 export function getApiBaseUrl(): string {
-  return RAW_API_BASE_URL;
+  return RAW_API_BASE_URL || getCustomApiBaseUrl();
+}
+
+export function isBackendUnavailableMessage(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return (
+    message.includes('Endpoint backend tidak ditemukan') ||
+    message.includes('Backend server belum dihubungkan') ||
+    message.includes('Respons server berupa halaman HTML') ||
+    message.includes('Tidak dapat terhubung ke server backend') ||
+    message.includes('Server backend di Railway') ||
+    message.includes('Application not found')
+  );
 }
 
 export function resolveApiUrl(pathOrUrl: string): string {
@@ -37,7 +89,8 @@ export function resolveApiUrl(pathOrUrl: string): string {
     return pathOrUrl;
   }
   const normalized = pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`;
-  return RAW_API_BASE_URL ? `${RAW_API_BASE_URL}${normalized}` : normalized;
+  const baseUrl = getApiBaseUrl();
+  return baseUrl ? `${baseUrl}${normalized}` : normalized;
 }
 
 export function resolveAssetUrl(pathOrUrl: string | null | undefined): string | null {

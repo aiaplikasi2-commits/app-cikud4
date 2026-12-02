@@ -172,29 +172,35 @@ export function buildDinasReminderSpeechText(
   isTest = false,
   agendaReminders?: AgendaSpeechReminderInput
 ): string {
+  const activeReports = unsentReports.filter(
+    (item) =>
+      !item.isCompleted &&
+      item.status !== 'SUDAH_SELESAI' &&
+      item.status !== 'SUDAH_DIKIRIM'
+  );
   const agendaClause = buildAgendaSpeechClause(agendaReminders);
 
-  if (unsentReports.length === 0) {
+  if (activeReports.length === 0) {
     if (agendaClause) {
       return `Mohon perhatian, Bapak dan Ibu. ${agendaClause} Terima kasih.`;
     }
     return isTest
-      ? 'Tes suara pengingat aktif. Saat ini seluruh laporan dokumen ke Dinas sudah diselesaikan dan dikirimkan, serta belum ada agenda aktif hari ini maupun besok. Terima kasih.'
+      ? 'Tes suara pengingat aktif. Saat ini seluruh laporan dokumen sudah selesai, serta belum ada agenda aktif hari ini maupun besok. Terima kasih.'
       : '';
   }
 
-  if (unsentReports.length === 1) {
-    const item = unsentReports[0];
+  if (activeReports.length === 1) {
+    const item = activeReports[0];
     const docName = cleanNameForNaturalSpeech(item.documentName);
     const recipientClause = item.recipient
       ? `, yang ditujukan kepada ${cleanNameForNaturalSpeech(item.recipient)}`
       : '';
     const deadlineClause = getSpokenDeadlineClause(item);
     const agendaSuffix = agendaClause ? ` ${agendaClause}` : '';
-    return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat satu laporan yang perlu ditindaklanjuti, yaitu ${docName}${recipientClause}, statusnya ${getSpokenStatus(item.status)}${deadlineClause}. Mohon segera diselesaikan dan dikirimkan sesuai tujuan.${agendaSuffix} Terima kasih.`;
+    return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat satu laporan yang perlu ditindaklanjuti, yaitu ${docName}${recipientClause}, statusnya ${getSpokenStatus(item.status)}${deadlineClause}. Mohon segera diselesaikan sesuai tujuan.${agendaSuffix} Terima kasih.`;
   }
 
-  const topItems = unsentReports.slice(0, 3);
+  const topItems = activeReports.slice(0, 3);
   const namesList = topItems
     .map((item, idx) => {
       const docName = cleanNameForNaturalSpeech(item.documentName);
@@ -211,19 +217,19 @@ export function buildDinasReminderSpeechText(
             : !item.isCompleted && item.deadlineDate
               ? `, batas waktu ${formatSpokenDate(item.deadlineDate)}`
               : '';
-      if (idx === topItems.length - 1 && unsentReports.length <= 3) {
+      if (idx === topItems.length - 1 && activeReports.length <= 3) {
         return `dan ${docName}${recipientPart}${deadlinePart}`;
       }
       return `${docName}${recipientPart}${deadlinePart}`;
     })
     .join('; ');
 
-  const extraCount = unsentReports.length - topItems.length;
+  const extraCount = activeReports.length - topItems.length;
   const extraClause =
     extraCount > 0 ? `, serta ${extraCount} laporan lainnya` : '';
   const agendaSuffix = agendaClause ? ` ${agendaClause}` : '';
 
-  return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat ${unsentReports.length} laporan yang belum dikirim atau belum selesai. Di antaranya: ${namesList}${extraClause}. Mohon segera ditindaklanjuti sebelum batas waktu pengiriman.${agendaSuffix} Terima kasih.`;
+  return `Mohon perhatian, Bapak dan Ibu. Ini adalah pengingat laporan dokumen. Saat ini terdapat ${activeReports.length} laporan yang belum selesai. Di antaranya: ${namesList}${extraClause}. Mohon segera diselesaikan sebelum batas waktu pengiriman.${agendaSuffix} Terima kasih.`;
 }
 
 async function playLoudBroadcastChime(): Promise<boolean> {

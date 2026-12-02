@@ -124,6 +124,37 @@ function isDinasRelatedLetter(letter: LetterRecord): boolean {
   );
 }
 
+function resolveEffectiveDinasStatus(
+  status: DinasReportStatus,
+  notes: string
+): DinasReportStatus {
+  if (status === 'SUDAH_SELESAI' || status === 'SUDAH_DIKIRIM') {
+    return status;
+  }
+  const cleanNotes = (notes || '').trim().toLowerCase();
+  if (!cleanNotes) return status;
+  const hasNegation =
+    /\b(?:belum\s+selesai|belum\s+dikirim|tidak\s+selesai|belum\s+tuntas)\b/i.test(
+      cleanNotes
+    );
+  if (hasNegation) return status;
+  if (
+    /\b(?:sudah\s+dikirim|telah\s+dikirim|selesai\s+dikirim|sudah\s+diserahkan)\b/i.test(
+      cleanNotes
+    )
+  ) {
+    return 'SUDAH_DIKIRIM';
+  }
+  if (
+    /\b(?:sudah\s+selesai|telah\s+selesai|selesai\s+dikerjakan|laporan\s+selesai)\b/i.test(
+      cleanNotes
+    )
+  ) {
+    return 'SUDAH_SELESAI';
+  }
+  return status;
+}
+
 function buildDinasItemFlags(params: {
   id: string;
   documentName: string;
@@ -148,13 +179,17 @@ function buildDinasItemFlags(params: {
     ? diffDaysIso(params.todayDate, validDeadline)
     : null;
 
+  const effectiveStatus = resolveEffectiveDinasStatus(
+    params.status,
+    params.notes
+  );
   const isCompleted =
-    params.status === 'SUDAH_SELESAI' || params.status === 'SUDAH_DIKIRIM';
+    effectiveStatus === 'SUDAH_SELESAI' || effectiveStatus === 'SUDAH_DIKIRIM';
   const isIncomplete = !isCompleted;
-  const isUnsent = params.status !== 'SUDAH_DIKIRIM';
-  const isNotStarted = params.status === 'BELUM_DIKERJAKAN';
+  const isUnsent = isIncomplete;
+  const isNotStarted = effectiveStatus === 'BELUM_DIKERJAKAN';
 
-  // Peringatan deadline otomatis berhenti jika status Sudah Selesai atau Sudah Dikirim
+  // Peringatan & notifikasi otomatis berhenti jika status Sudah Selesai atau Sudah Dikirim
   const isOverdue =
     isIncomplete && daysRemaining !== null && daysRemaining < 0;
   const isApproachingDeadline =
@@ -169,7 +204,7 @@ function buildDinasItemFlags(params: {
     recipient: params.recipient,
     reportDate: validReportDate,
     deadlineDate: validDeadline,
-    status: params.status,
+    status: effectiveStatus,
     notes: params.notes,
     sentDate: validSentDate,
     sourceType: params.sourceType,

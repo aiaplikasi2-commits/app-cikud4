@@ -1,7 +1,3 @@
-export const config = {
-  path: ['/api/*', '/uploads/*'],
-};
-
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
   'keep-alive',
@@ -162,6 +158,23 @@ export default async (req: Request): Promise<Response> => {
 
     for (const cookie of setCookies) {
       responseHeaders.append('Set-Cookie', sanitizeSetCookieForProxy(cookie));
+    }
+
+    if (upstream.status === 404) {
+      const isRailwayFallback =
+        upstream.headers.get('x-railway-fallback') === 'true' ||
+        Boolean(upstream.headers.get('x-railway-request-id'));
+      if (isRailwayFallback) {
+        const clone = upstream.clone();
+        const bodyText = await clone.text().catch(() => '');
+        const isOurExpressApi404 = bodyText.includes('Endpoint API tidak ditemukan');
+        if (!isOurExpressApi404) {
+          return jsonError(
+            502,
+            'Server backend di Railway sedang mati atau crashed (Application not found). Periksa Deploy Logs di Railway dan pastikan BACKEND_URL di Netlify mengarah ke domain Railway yang aktif.'
+          );
+        }
+      }
     }
 
     return new Response(upstream.body, {

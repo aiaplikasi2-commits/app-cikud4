@@ -396,7 +396,10 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   const unsentReports = useMemo(
     () =>
       dinasReports.filter(
-        (item) => item.isUnsent || item.status !== 'SUDAH_DIKIRIM'
+        (item) =>
+          !item.isCompleted &&
+          item.status !== 'SUDAH_SELESAI' &&
+          item.status !== 'SUDAH_DIKIRIM'
       ),
     [dinasReports]
   );

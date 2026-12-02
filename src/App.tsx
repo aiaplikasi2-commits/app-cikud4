@@ -199,9 +199,7 @@ export default function App() {
       setPublicSchool(status.school);
       setCloudSync(status.cloudSync);
       setCurrentUser(status.user);
-      if (status.authenticated && status.user) {
-        setLoginNotice(null);
-      }
+      setLoginNotice(null);
     } catch (err) {
       if (!preserveOnTransientError) {
         setCurrentUser(null);
@@ -494,6 +492,7 @@ export default function App() {
             setResetToken(null);
             navigateUrl('/login', true);
           }}
+          onRetryAuth={() => refreshAuth(false)}
           onAuthenticated={handleAuthenticated}
         />
       </>

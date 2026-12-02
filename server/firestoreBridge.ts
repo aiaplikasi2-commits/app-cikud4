@@ -176,6 +176,16 @@ function isPermissionDeniedError(err: unknown): boolean {
   );
 }
 
+function isMissingAdcError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const msg = String((err as { message?: unknown }).message ?? '');
+  return (
+    msg.includes('Could not load the default credentials') ||
+    msg.includes('NO_ADC_FOUND') ||
+    msg.includes('Unable to detect a Project Id')
+  );
+}
+
 function loadFirebaseConfig(): {
   projectId: string;
   firestoreDatabaseId: string;
@@ -2892,7 +2902,12 @@ export function createFirestoreBridge(deps: {
       };
     } catch (err) {
       connected = false;
-      reason = isPermissionDeniedError(err) ? 'PERMISSION_DENIED' : 'ERROR';
+      if (isMissingAdcError(err)) {
+        unconfigured = true;
+        reason = 'UNCONFIGURED';
+      } else {
+        reason = isPermissionDeniedError(err) ? 'PERMISSION_DENIED' : 'ERROR';
+      }
       return {
         connected: false,
         reason,
@@ -2929,6 +2944,9 @@ export function createFirestoreBridge(deps: {
   }
 
   async function syncIfDue(timeoutMs = 2500): Promise<BridgeSyncResult> {
+    if (unconfigured) {
+      return { connected: false, reason: 'UNCONFIGURED', restoredCount: 0, pushedCount: 0 };
+    }
     if (connected) {
       return { connected: true, reason: 'OK', restoredCount: 0, pushedCount: 0 };
     }
@@ -3098,8 +3116,15 @@ export function createFirestoreBridge(deps: {
     };
   }
 
+  function markAdcUnavailable(): void {
+    unconfigured = true;
+    connected = false;
+    reason = 'UNCONFIGURED';
+  }
+
   return {
     getStatus,
+    markAdcUnavailable,
     syncOnStartup,
     syncIfDue,
     syncNow,

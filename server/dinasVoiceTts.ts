@@ -15,15 +15,17 @@ const ttsCache = new Map<string, CachedTtsEntry>();
 let cachedClient: GoogleGenAI | null = null;
 let cachedApiKey = '';
 
-function getGeminiClient(): GoogleGenAI | null {
+function getGeminiTtsClient(): GoogleGenAI | null {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
   if (!cachedClient || cachedApiKey !== apiKey) {
     cachedApiKey = apiKey;
+    // speechMetadata and speechConfig require v1beta (SDK 3.0+ defaults to v1).
     cachedClient = new GoogleGenAI({
       apiKey,
+      apiVersion: 'v1beta',
       httpOptions: {
         headers: {
           'User-Agent': 'aistudio-build',
@@ -48,6 +50,69 @@ function pruneCache(): void {
   }
 }
 
+function isRiffWavBuffer(buf: Buffer): boolean {
+  return (
+    buf.length >= 12 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WAVE'
+  );
+}
+
+function wrapRawPcmAsWav(pcmBuffer: Buffer, sampleRate = 24000): Buffer {
+  const numChannels = 1;
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const dataSize = pcmBuffer.length;
+
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + dataSize, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16); // PCM subchunk size
+  header.writeUInt16LE(1, 20); // AudioFormat = PCM (1)
+  header.writeUInt16LE(numChannels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(dataSize, 40);
+
+  return Buffer.concat([header, pcmBuffer]);
+}
+
+function normalizeAudioAsPlayableWav(
+  audioBase64: string,
+  rawMimeType?: string
+): { audioBase64: string; mimeType: string } {
+  const mime = (rawMimeType || 'audio/wav').trim();
+  const decoded = Buffer.from(audioBase64, 'base64');
+  if (isRiffWavBuffer(decoded)) {
+    return {
+      audioBase64,
+      mimeType: 'audio/wav',
+    };
+  }
+
+  // If Gemini returns raw L16 PCM (e.g. audio/L16;codec=pcm;rate=24000), wrap with WAV header
+  if (/pcm|l16/i.test(mime)) {
+    const rateMatch = /rate=(\d+)/i.exec(mime);
+    const sampleRate = rateMatch ? Number.parseInt(rateMatch[1], 10) || 24000 : 24000;
+    const wavBuf = wrapRawPcmAsWav(decoded, sampleRate);
+    return {
+      audioBase64: wavBuf.toString('base64'),
+      mimeType: 'audio/wav',
+    };
+  }
+
+  return {
+    audioBase64,
+    mimeType: mime || 'audio/wav',
+  };
+}
+
 export class DinasVoiceTtsError extends Error {
   statusCode: number;
 
@@ -60,15 +125,15 @@ export class DinasVoiceTtsError extends Error {
 export async function synthesizeNaturalDinasReminderAudio(
   rawText: string
 ): Promise<{ audioBase64: string; mimeType: string }> {
-  const text = String(rawText ?? '').trim();
+  let text = String(rawText ?? '').trim();
   if (!text) {
     throw new DinasVoiceTtsError(400, 'Teks pengingat suara tidak boleh kosong.');
   }
   if (text.length > 1500) {
-    throw new DinasVoiceTtsError(400, 'Teks pengingat suara terlalu panjang.');
+    text = `${text.slice(0, 1480).trim()}... Terima kasih.`;
   }
 
-  const ai = getGeminiClient();
+  const ai = getGeminiTtsClient();
   if (!ai) {
     throw new DinasVoiceTtsError(
       503,
@@ -113,28 +178,35 @@ export async function synthesizeNaturalDinasReminderAudio(
       },
     });
 
-    const inlineData = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-    const audioBase64 = inlineData?.data;
-    if (!audioBase64) {
+    const parts = response.candidates?.[0]?.content?.parts ?? [];
+    const audioPart = parts.find((part) => Boolean(part.inlineData?.data));
+    const inlineData = audioPart?.inlineData;
+    const rawAudioBase64 = inlineData?.data;
+    if (!rawAudioBase64) {
       throw new DinasVoiceTtsError(
         502,
         'Server suara tidak mengembalikan data audio.'
       );
     }
 
-    const mimeType = inlineData?.mimeType || 'audio/wav';
+    const normalized = normalizeAudioAsPlayableWav(
+      rawAudioBase64,
+      inlineData?.mimeType
+    );
+
     ttsCache.set(cacheKey, {
-      audioBase64,
-      mimeType,
+      audioBase64: normalized.audioBase64,
+      mimeType: normalized.mimeType,
       createdAt: Date.now(),
     });
 
-    return { audioBase64, mimeType };
+    return normalized;
   } catch (err) {
     if (err instanceof DinasVoiceTtsError) {
       throw err;
     }
     const detail = err instanceof Error ? err.message : 'Gagal memproses TTS.';
+    console.warn('[dinasVoiceTts] Gemini TTS error:', detail);
     throw new DinasVoiceTtsError(502, `Gagal menghasilkan suara natural: ${detail}`);
   }
 }

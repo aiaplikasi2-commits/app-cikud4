@@ -269,6 +269,7 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
     isAudioContextSuspended()
   );
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [voiceWarning, setVoiceWarning] = useState<string | null>(null);
   const [lastReminderAt, setLastReminderAt] = useState<number | null>(null);
   const [rotationDeg, setRotationDeg] = useState<ScreenRotationDeg>(() =>
     readSavedRotation()
@@ -435,8 +436,16 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
         });
         if (result.blockedByAutoplay) {
           setAutoplayBlocked(true);
+          if (isTest && result.errorMessage) {
+            setVoiceWarning(result.errorMessage);
+          }
         } else {
           setAutoplayBlocked(false);
+          if (result.voicePlayed) {
+            setVoiceWarning(null);
+          } else if (isTest && result.errorMessage) {
+            setVoiceWarning(result.errorMessage);
+          }
           if (
             unsentReportsRef.current.length > 0 ||
             hasAnyAgendaReminder ||
@@ -773,6 +782,22 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
           </div>
         </div>
       </header>
+
+      {voiceWarning && (
+        <div
+          role="status"
+          className="shrink-0 bg-amber-50 border-b border-amber-200 px-3 sm:px-5 lg:px-6 py-2 flex items-center justify-between gap-2 text-xs text-amber-900 font-medium"
+        >
+          <span>{voiceWarning}</span>
+          <button
+            type="button"
+            onClick={() => setVoiceWarning(null)}
+            className="text-xs font-bold text-amber-900 hover:underline shrink-0 cursor-pointer"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {/* 2. PERINGATAN / CATATAN KHUSUS DOKUMEN DINAS */}
       {warnings?.hasWarnings && (

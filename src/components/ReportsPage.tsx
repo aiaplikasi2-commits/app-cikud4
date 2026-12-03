@@ -465,6 +465,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
   const handleTestVoiceReminder = async () => {
     if (isTestingVoice) return;
     setIsTestingVoice(true);
+    setErrorMsg(null);
     try {
       await unlockAudioOutput();
       const unsentItems: DashboardDinasItem[] = enrichedReports
@@ -493,7 +494,15 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
           daysRemaining: m.daysRemaining,
           updatedAt: m.record.updatedAt,
         }));
-      await playDinasVoiceReminder(unsentItems, { isTest: true });
+      const result = await playDinasVoiceReminder(unsentItems, { isTest: true });
+      if (result.voicePlayed) {
+        setSuccessMsg('Tes suara pengingat berhasil diputar.');
+      } else {
+        setErrorMsg(
+          result.errorMessage ||
+            'Bel berbunyi, tetapi suara pembacaan tidak dapat diputar di browser ini.'
+        );
+      }
     } finally {
       setIsTestingVoice(false);
     }

@@ -6,20 +6,27 @@ import { resolveAssetUrl } from '../lib/authApi';
 interface SchoolHeaderProps {
   identity?: SchoolIdentity;
   logoUrl?: string | null;
+  logoPemdaUrl?: string | null;
 }
 
 export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
   identity,
   logoUrl,
+  logoPemdaUrl,
 }) => {
   const [schoolLogoError, setSchoolLogoError] = useState(false);
   const [regionLogoError, setRegionLogoError] = useState(false);
 
   const effectiveLogoSrc = resolveAssetUrl(logoUrl) || '/assets/aistudio/logo_1128ead8.png';
+  const effectivePemdaSrc = resolveAssetUrl(logoPemdaUrl) || '/assets/aistudio/LOGO_KOTA_44c6ccf7.png';
 
   useEffect(() => {
     setSchoolLogoError(false);
   }, [effectiveLogoSrc]);
+
+  useEffect(() => {
+    setRegionLogoError(false);
+  }, [effectivePemdaSrc]);
 
   const schoolTitle = identity?.schoolName?.trim() || 'Nama Sekolah';
   const cityPart = identity?.city?.trim();
@@ -36,7 +43,7 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
         <div className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center rounded-2xl">
           {!regionLogoError ? (
             <img
-              src="/assets/aistudio/LOGO_KOTA_44c6ccf7.png"
+              src={effectivePemdaSrc}
               alt="Logo Pemerintah Daerah"
               referrerPolicy="no-referrer"
               onError={() => setRegionLogoError(true)}

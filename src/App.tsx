@@ -24,6 +24,7 @@ import { InformationDashboard } from './components/InformationDashboard';
 import { FinancePage } from './components/FinancePage';
 import { SarprasPage } from './components/SarprasPage';
 import { SchoolOpsPage } from './components/SchoolOpsPage';
+import { SppdPage } from './components/SppdPage';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -51,6 +52,7 @@ type OperatorView =
   | 'guru'
   | 'tendik'
   | 'surat'
+  | 'sppd'
   | 'agenda-harian'
   | 'laporan'
   | 'keuangan'
@@ -62,6 +64,7 @@ type GuruView =
   | 'siswa'
   | 'absen-siswa'
   | 'guru'
+  | 'sppd'
   | 'agenda-harian'
   | 'sarpras'
   | 'layanan-arsip';
@@ -70,7 +73,9 @@ const EMPTY_PUBLIC_SCHOOL: PublicSchoolInfo = {
   schoolName: '',
   city: '',
   department: '',
+  address: '',
   logoUrl: null,
+  logoPemdaUrl: null,
 };
 
 function parseOperatorViewFromPath(pathname: string): OperatorView {
@@ -82,6 +87,7 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/guru') return 'guru';
   if (clean === '/tendik') return 'tendik';
   if (clean === '/surat') return 'surat';
+  if (clean === '/sppd') return 'sppd';
   if (clean === '/agenda-harian') return 'agenda-harian';
   if (clean === '/laporan') return 'laporan';
   if (clean === '/keuangan') return 'keuangan';
@@ -96,6 +102,7 @@ function parseGuruViewFromPath(pathname: string): GuruView {
   if (clean === '/siswa') return 'siswa';
   if (clean === '/absen-siswa') return 'absen-siswa';
   if (clean === '/guru') return 'guru';
+  if (clean === '/sppd') return 'sppd';
   if (clean === '/agenda-harian') return 'agenda-harian';
   if (clean === '/sarpras') return 'sarpras';
   if (clean === '/layanan-arsip') return 'layanan-arsip';
@@ -110,6 +117,7 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'guru') return '/guru';
   if (view === 'tendik') return '/tendik';
   if (view === 'surat') return '/surat';
+  if (view === 'sppd') return '/sppd';
   if (view === 'agenda-harian') return '/agenda-harian';
   if (view === 'laporan') return '/laporan';
   if (view === 'keuangan') return '/keuangan';
@@ -309,7 +317,9 @@ export default function App() {
             schoolName: loaded.identity.schoolName,
             city: loaded.identity.city,
             department: loaded.identity.department,
+            address: loaded.identity.address,
             logoUrl: loaded.files.logo?.url ?? null,
+            logoPemdaUrl: loaded.files.logoPemda?.url ?? null,
           });
         }
       })
@@ -336,7 +346,9 @@ export default function App() {
       schoolName: next.identity.schoolName,
       city: next.identity.city,
       department: next.identity.department,
+      address: next.identity.address,
       logoUrl: next.files.logo?.url ?? null,
+      logoPemdaUrl: next.files.logoPemda?.url ?? null,
     });
   };
 
@@ -399,6 +411,7 @@ export default function App() {
         target !== 'siswa' &&
         target !== 'absen-siswa' &&
         target !== 'guru' &&
+        target !== 'sppd' &&
         target !== 'agenda-harian' &&
         target !== 'sarpras' &&
         target !== 'layanan-arsip'
@@ -430,6 +443,7 @@ export default function App() {
       menu.id === 'guru' ||
       menu.id === 'tendik' ||
       menu.id === 'surat' ||
+      menu.id === 'sppd' ||
       menu.id === 'agenda-harian' ||
       menu.id === 'laporan' ||
       menu.id === 'keuangan' ||
@@ -449,6 +463,7 @@ export default function App() {
       menu.id === 'siswa' ||
       menu.id === 'absen-siswa' ||
       menu.id === 'guru' ||
+      menu.id === 'sppd' ||
       menu.id === 'agenda-harian' ||
       menu.id === 'sarpras' ||
       menu.id === 'layanan-arsip'
@@ -535,6 +550,7 @@ export default function App() {
           schoolName: publicSchool.schoolName,
           city: publicSchool.city,
           department: publicSchool.department,
+          address: publicSchool.address || '',
           academicYear: '',
         };
 
@@ -542,6 +558,11 @@ export default function App() {
     currentUser.role === 'OPERATOR'
       ? settings.files.logo?.url ?? publicSchool.logoUrl
       : publicSchool.logoUrl;
+
+  const effectiveLogoPemdaUrl =
+    currentUser.role === 'OPERATOR'
+      ? settings.files.logoPemda?.url ?? publicSchool.logoPemdaUrl
+      : publicSchool.logoPemdaUrl;
 
   const activeViewKey =
     currentUser.role === 'GURU'
@@ -632,6 +653,18 @@ export default function App() {
           ) : guruView === 'layanan-arsip' ? (
             <SchoolOpsPage
               userRole="GURU"
+              onBack={() => {
+                setGuruView('beranda');
+                setActiveTab('beranda');
+                setSelectedMenuId(null);
+                navigateUrl('/');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : guruView === 'sppd' ? (
+            <SppdPage
+              userRole="GURU"
+              settings={settings}
               onBack={() => {
                 setGuruView('beranda');
                 setActiveTab('beranda');
@@ -811,6 +844,24 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
+        ) : operatorView === 'sppd' ? (
+          <SppdPage
+            userRole="OPERATOR"
+            settings={settings}
+            onNavigateSettings={() => {
+              setSelectedMenuId('pengaturan');
+              setOperatorView('pengaturan');
+              navigateUrl('/pengaturan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
         ) : operatorView === 'agenda-harian' ? (
           <AgendaHarianPage
             user={currentUser}
@@ -902,6 +953,7 @@ export default function App() {
             <SchoolHeader
               identity={effectiveHeaderIdentity}
               logoUrl={effectiveLogoUrl}
+              logoPemdaUrl={effectiveLogoPemdaUrl}
             />
 
             {/* Pengingat Agenda Hari Ini & Besok */}

@@ -14,6 +14,13 @@ import type { SchoolFileSlot, SchoolSettings } from '../src/types/settings.ts';
 import type { ParentGuardianInfo, StudentRecord } from '../src/types/student.ts';
 import type { TeacherRecord } from '../src/types/teacher.ts';
 import type { LetterRecord } from '../src/types/letter.ts';
+import {
+  createEmptySppdTransitStage,
+  DEFAULT_SPPD_EXAMINATION_NOTE,
+  type SppdFollower,
+  type SppdRecord,
+  type SppdTransitStage,
+} from '../src/types/sppd.ts';
 import type {
   AttendanceSheetRecord,
   AttendanceStatus,
@@ -111,6 +118,7 @@ export interface BridgeSnapshotPayload {
   students: StudentRecord[];
   teachers: TeacherRecord[];
   letters: LetterRecord[];
+  sppds?: SppdRecord[];
   attendance: AttendanceStorePayload;
   agendas: AgendaStoreSnapshot;
   notifications: AdminNotificationStoreSnapshot;
@@ -130,6 +138,7 @@ export interface BridgeRestoreIncoming {
   students: StudentRecord[];
   teachers: TeacherRecord[];
   letters: LetterRecord[];
+  sppds?: SppdRecord[];
   attendance: AttendanceStorePayload;
   agendas: AgendaStoreSnapshot;
   notifications: AdminNotificationStoreSnapshot;
@@ -291,6 +300,7 @@ function buildSchoolPayload(
     schoolName: cut(settings.identity?.schoolName, 200),
     city: cut(settings.identity?.city, 120),
     department: cut(settings.identity?.department, 200),
+    address: cut(settings.identity?.address, 300),
     academicYear: cut(settings.identity?.academicYear, 40),
     principalName: cut(settings.principal?.name, 150),
     principalPosition: cut(settings.principal?.position, 150),
@@ -945,6 +955,107 @@ function buildKgbFileChunkPayloads(
   });
 }
 
+function cleanSppdTransitStage(raw: Partial<SppdTransitStage> | undefined): SppdTransitStage {
+  const empty = createEmptySppdTransitStage();
+  if (!raw) return empty;
+  return {
+    arrivedAt: cut(raw.arrivedAt, 200),
+    arrivedDate: cut(raw.arrivedDate, 80),
+    arrivedHeadTitle: cut(raw.arrivedHeadTitle, 120) || 'Kepala',
+    arrivedHeadName: cut(raw.arrivedHeadName, 160),
+    arrivedHeadNip: cut(raw.arrivedHeadNip, 80),
+    departedFrom: cut(raw.departedFrom, 200),
+    departedTo: cut(raw.departedTo, 200),
+    departedDate: cut(raw.departedDate, 80),
+    departedHeadTitle: cut(raw.departedHeadTitle, 120) || 'Kepala',
+    departedHeadName: cut(raw.departedHeadName, 160),
+    departedHeadNip: cut(raw.departedHeadNip, 80),
+  };
+}
+
+function buildSppdPayload(
+  s: SppdRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const followers: SppdFollower[] = Array.isArray(s.followers)
+    ? s.followers.slice(0, 20).map((f, idx) => ({
+        id: cut(f?.id, 80) || `follower-${idx + 1}`,
+        name: cut(f?.name, 160),
+        birthDate: cut(f?.birthDate, 80),
+        notes: cut(f?.notes, 200),
+      }))
+    : [];
+  const bp = s.backPage;
+  return {
+    ownerUid,
+    id: cut(s.id, 128),
+    sppdNumber: cut(s.sppdNumber, 120) || '-',
+    sheetNumber: cut(s.sheetNumber, 30) || '01',
+    codeNumber: cut(s.codeNumber, 60),
+    teacherId: cut(s.teacherId, 128),
+    employeeName: cut(s.employeeName, 180) || 'Pegawai',
+    employeeNip: cut(s.employeeNip, 80),
+    destinationPlace: cut(s.destinationPlace, 200),
+    departureDate: cut(s.departureDate, 40),
+    returnDate: cut(s.returnDate, 40),
+    purpose: cut(s.purpose, 600),
+    data: {
+      authorizingOfficer: cut(s.authorizingOfficer, 240),
+      rankGrade: cut(s.rankGrade, 160) || '-',
+      positionInstitution: cut(s.positionInstitution, 200),
+      travelCostLevel: cut(s.travelCostLevel, 160),
+      transportMode: cut(s.transportMode, 160),
+      departurePlace: cut(s.departurePlace, 200),
+      durationDays: Math.max(1, Math.min(365, Math.round(Number(s.durationDays) || 1))),
+      durationText: cut(s.durationText, 60) || '1 Hari',
+      followers,
+      budgetSkpd: cut(s.budgetSkpd, 200),
+      budgetAccountCode: cut(s.budgetAccountCode, 120),
+      otherNotes: cut(s.otherNotes, 500),
+      issuedPlace: cut(s.issuedPlace, 120),
+      issuedDate: cut(s.issuedDate, 40),
+      signerPosition: cut(s.signerPosition, 180),
+      signerName: cut(s.signerName, 160),
+      signerNip: cut(s.signerNip, 80),
+      showKop: s.showKop !== false,
+      showSignatureAssets: s.showSignatureAssets !== false,
+      backPage: {
+        stage1: {
+          departFrom: cut(bp?.stage1?.departFrom, 200),
+          domicile: cut(bp?.stage1?.domicile, 300),
+          destination: cut(bp?.stage1?.destination, 200),
+          departDate: cut(bp?.stage1?.departDate, 80),
+          signerTitle: cut(bp?.stage1?.signerTitle, 180),
+          signerName: cut(bp?.stage1?.signerName, 160),
+          signerNip: cut(bp?.stage1?.signerNip, 80),
+        },
+        stage2: cleanSppdTransitStage(bp?.stage2),
+        stage3: cleanSppdTransitStage(bp?.stage3),
+        stage4: cleanSppdTransitStage(bp?.stage4),
+        stage5: cleanSppdTransitStage(bp?.stage5),
+        stage6: {
+          arrivedAt: cut(bp?.stage6?.arrivedAt, 200),
+          arrivedDate: cut(bp?.stage6?.arrivedDate, 80),
+          signerTitle:
+            cut(bp?.stage6?.signerTitle, 180) ||
+            'Pejabat yang memberi perintah',
+          signerName: cut(bp?.stage6?.signerName, 160),
+          signerNip: cut(bp?.stage6?.signerNip, 80),
+          examinationNote:
+            cut(bp?.stage6?.examinationNote, 600) ||
+            DEFAULT_SPPD_EXAMINATION_NOTE,
+        },
+        section7Notes: cut(bp?.section7Notes, 500),
+      },
+    },
+    clientCreatedAt: cut(s.createdAt, 64),
+    clientUpdatedAt: cut(s.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
 function buildDinasReportPayload(
   report: DinasReportRecord,
   ownerUid: string,
@@ -1097,6 +1208,86 @@ function fromCloudTeacherDoc(data: DocumentData): TeacherRecord {
     tmtBekerja: String(details.tmtBekerja ?? ''),
     pendidikanTerakhir: String(details.pendidikanTerakhir ?? ''),
     catatan: String(details.catatan ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function fromCloudSppdDoc(data: DocumentData): SppdRecord {
+  const d = (data.data || {}) as Record<string, any>;
+  const bp = (d.backPage || {}) as Record<string, any>;
+  const rawFollowers = Array.isArray(d.followers) ? d.followers : [];
+  const followers: SppdFollower[] = rawFollowers.map((f: any, idx: number) => ({
+    id: String(f?.id ?? `follower-${idx + 1}`),
+    name: String(f?.name ?? ''),
+    birthDate: String(f?.birthDate ?? ''),
+    notes: String(f?.notes ?? ''),
+  }));
+  const rawDays = Number(d.durationDays ?? 1);
+  const durationDays = Number.isFinite(rawDays) && rawDays >= 1 ? Math.round(rawDays) : 1;
+
+  return {
+    id: String(data.id ?? ''),
+    sheetNumber: String(data.sheetNumber ?? '01') || '01',
+    codeNumber: String(data.codeNumber ?? ''),
+    sppdNumber: String(data.sppdNumber ?? ''),
+    teacherId:
+      typeof data.teacherId === 'string' && data.teacherId.trim()
+        ? data.teacherId.trim()
+        : null,
+    authorizingOfficer: String(d.authorizingOfficer ?? ''),
+    employeeName: String(data.employeeName ?? ''),
+    employeeNip: String(data.employeeNip ?? ''),
+    rankGrade: String(d.rankGrade ?? '-') || '-',
+    positionInstitution: String(d.positionInstitution ?? ''),
+    travelCostLevel: String(d.travelCostLevel ?? ''),
+    purpose: String(data.purpose ?? ''),
+    transportMode: String(d.transportMode ?? ''),
+    departurePlace: String(d.departurePlace ?? ''),
+    destinationPlace: String(data.destinationPlace ?? ''),
+    departureDate: String(data.departureDate ?? ''),
+    returnDate: String(data.returnDate ?? ''),
+    durationDays,
+    durationText: String(d.durationText ?? `${durationDays} Hari`),
+    followers,
+    budgetSkpd: String(d.budgetSkpd ?? ''),
+    budgetAccountCode: String(d.budgetAccountCode ?? ''),
+    otherNotes: String(d.otherNotes ?? ''),
+    issuedPlace: String(d.issuedPlace ?? ''),
+    issuedDate: String(d.issuedDate ?? ''),
+    signerPosition: String(d.signerPosition ?? ''),
+    signerName: String(d.signerName ?? ''),
+    signerNip: String(d.signerNip ?? ''),
+    showKop: d.showKop !== false,
+    showSignatureAssets: d.showSignatureAssets !== false,
+    backPage: {
+      stage1: {
+        departFrom: String(bp?.stage1?.departFrom ?? ''),
+        domicile: String(bp?.stage1?.domicile ?? ''),
+        destination: String(bp?.stage1?.destination ?? ''),
+        departDate: String(bp?.stage1?.departDate ?? ''),
+        signerTitle: String(bp?.stage1?.signerTitle ?? ''),
+        signerName: String(bp?.stage1?.signerName ?? ''),
+        signerNip: String(bp?.stage1?.signerNip ?? ''),
+      },
+      stage2: cleanSppdTransitStage(bp?.stage2),
+      stage3: cleanSppdTransitStage(bp?.stage3),
+      stage4: cleanSppdTransitStage(bp?.stage4),
+      stage5: cleanSppdTransitStage(bp?.stage5),
+      stage6: {
+        arrivedAt: String(bp?.stage6?.arrivedAt ?? ''),
+        arrivedDate: String(bp?.stage6?.arrivedDate ?? ''),
+        signerTitle:
+          String(bp?.stage6?.signerTitle ?? '') ||
+          'Pejabat yang memberi perintah',
+        signerName: String(bp?.stage6?.signerName ?? ''),
+        signerNip: String(bp?.stage6?.signerNip ?? ''),
+        examinationNote:
+          String(bp?.stage6?.examinationNote ?? '') ||
+          DEFAULT_SPPD_EXAMINATION_NOTE,
+      },
+      section7Notes: String(bp?.section7Notes ?? ''),
+    },
     createdAt: String(data.clientCreatedAt ?? ''),
     updatedAt: String(data.clientUpdatedAt ?? ''),
   };
@@ -2144,6 +2335,7 @@ export function createFirestoreBridge(deps: {
         studentsMap,
         teachersMap,
         lettersMap,
+        sppdsMap,
         attendanceMap,
         agendasMap,
         notificationsMap,
@@ -2162,6 +2354,7 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'students'),
         fetchCollectionMap(db, 'teachers'),
         fetchCollectionMap(db, 'letters'),
+        fetchCollectionMap(db, 'sppds'),
         fetchCollectionMap(db, 'attendance'),
         fetchCollectionMap(db, 'agendas'),
         fetchCollectionMap(db, 'notifications'),
@@ -2190,6 +2383,7 @@ export function createFirestoreBridge(deps: {
           const slot = String(val.slot ?? '') as SchoolFileSlot;
           if (
             (slot === 'logo' ||
+              slot === 'logoPemda' ||
               slot === 'kop' ||
               slot === 'ttd' ||
               slot === 'stempel') &&
@@ -2229,6 +2423,14 @@ export function createFirestoreBridge(deps: {
           const parsed = fromCloudLetterDoc(val);
           if (parsed.id && parsed.letterNumber && parsed.recipientName) {
             letters.push(parsed);
+          }
+        });
+
+        const sppds: SppdRecord[] = [];
+        sppdsMap.forEach((val) => {
+          const parsed = fromCloudSppdDoc(val);
+          if (parsed.id && parsed.sppdNumber && parsed.employeeName) {
+            sppds.push(parsed);
           }
         });
 
@@ -2356,6 +2558,7 @@ export function createFirestoreBridge(deps: {
             schoolName: String(sd.schoolName ?? ''),
             city: String(sd.city ?? ''),
             department: String(sd.department ?? ''),
+            address: String(sd.address ?? ''),
             academicYear: String(sd.academicYear ?? ''),
           },
           principal: {
@@ -2370,6 +2573,7 @@ export function createFirestoreBridge(deps: {
           },
           files: {
             logo: null,
+            logoPemda: null,
             kop: null,
             ttd: null,
             stempel: null,
@@ -2384,6 +2588,7 @@ export function createFirestoreBridge(deps: {
           students,
           teachers,
           letters,
+          sppds,
           attendance: { homerooms, sheets },
           agendas: { config: agendaConfig, items: agendaItems },
           notifications: { items: notifications, deletedIds: [] },
@@ -2411,6 +2616,7 @@ export function createFirestoreBridge(deps: {
         snapshot.students.length > 0 ||
         snapshot.teachers.length > 0 ||
         snapshot.letters.length > 0 ||
+        (snapshot.sppds || []).length > 0 ||
         Object.keys(snapshot.attendance.homerooms || {}).length > 0 ||
         (snapshot.attendance.sheets || []).length > 0 ||
         (snapshot.agendas.items || []).length > 0 ||
@@ -2544,6 +2750,22 @@ export function createFirestoreBridge(deps: {
             ref: schoolRef.collection('letters').doc(letter.id),
             data: buildLetterPayload(
               letter,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const sppd of snapshot.sppds || []) {
+          if (!sppd?.id) continue;
+          const prev = sppdsMap.get(sppd.id);
+          if (prev && prev.clientUpdatedAt === sppd.updatedAt) {
+            continue;
+          }
+          ops.push({
+            ref: schoolRef.collection('sppds').doc(sppd.id),
+            data: buildSppdPayload(
+              sppd,
               String(prev?.ownerUid || ownerUid),
               prev?.createdAt
             ),
@@ -3134,6 +3356,7 @@ export function createFirestoreBridge(deps: {
     deleteStudent: (id: string) => deleteDoc('students', id),
     deleteTeacher: (id: string) => deleteDoc('teachers', id),
     deleteLetter: (id: string) => deleteDoc('letters', id),
+    deleteSppd: (id: string) => deleteDoc('sppds', id),
     deleteAttendance: (id: string) => deleteDoc('attendance', id),
     deleteAgenda: (id: string) => deleteDoc('agendas', id),
     deleteNotification: (id: string) => deleteDoc('notifications', id),

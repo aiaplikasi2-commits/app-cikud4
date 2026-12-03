@@ -45,7 +45,9 @@ export interface PublicSchoolInfo {
   schoolName: string;
   city: string;
   department: string;
+  address?: string;
   logoUrl: string | null;
+  logoPemdaUrl?: string | null;
 }
 
 export type CloudSyncReason = 'OK' | 'PERMISSION_DENIED' | 'UNCONFIGURED' | 'ERROR';

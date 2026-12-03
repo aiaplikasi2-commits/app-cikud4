@@ -28,6 +28,8 @@ import {
   type ParsedTeacherRowInternal,
 } from './server/teacherExcelParser.ts';
 import { createLetterStore, LetterStoreError } from './server/letterStore.ts';
+import { createSppdStore, SppdStoreError } from './server/sppdStore.ts';
+import type { SppdKopContext, SppdRecord } from './src/types/sppd.ts';
 import {
   AttendanceStoreError,
   createAttendanceStore,
@@ -101,7 +103,7 @@ const STORAGE_DIR = process.env.STORAGE_DIR?.trim()
 const UPLOADS_DIR = path.resolve(STORAGE_DIR, 'uploads');
 const SETTINGS_FILE = path.resolve(STORAGE_DIR, 'school-settings.json');
 
-const VALID_SLOTS: SchoolFileSlot[] = ['logo', 'kop', 'ttd', 'stempel'];
+const VALID_SLOTS: SchoolFileSlot[] = ['logo', 'logoPemda', 'kop', 'ttd', 'stempel'];
 const MIME_TO_EXT: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -123,6 +125,7 @@ function createEmptySettings(): SchoolSettings {
       schoolName: '',
       city: '',
       department: '',
+      address: '',
       academicYear: '',
     },
     principal: {
@@ -137,6 +140,7 @@ function createEmptySettings(): SchoolSettings {
     },
     files: {
       logo: null,
+      logoPemda: null,
       kop: null,
       ttd: null,
       stempel: null,
@@ -159,6 +163,7 @@ function readSettings(): SchoolSettings {
         schoolName: String(parsed.identity?.schoolName ?? ''),
         city: String(parsed.identity?.city ?? ''),
         department: String(parsed.identity?.department ?? ''),
+        address: String(parsed.identity?.address ?? ''),
         academicYear: String(parsed.identity?.academicYear ?? ''),
       },
       principal: {
@@ -173,6 +178,7 @@ function readSettings(): SchoolSettings {
       },
       files: {
         logo: parsed.files?.logo ?? defaults.files.logo,
+        logoPemda: parsed.files?.logoPemda ?? defaults.files.logoPemda,
         kop: parsed.files?.kop ?? defaults.files.kop,
         ttd: parsed.files?.ttd ?? defaults.files.ttd,
         stempel: parsed.files?.stempel ?? defaults.files.stempel,
@@ -364,6 +370,7 @@ async function startServer() {
   const studentStore = createStudentStore(STORAGE_DIR);
   const teacherStore = createTeacherStore(STORAGE_DIR);
   const letterStore = createLetterStore(STORAGE_DIR);
+  const sppdStore = createSppdStore(STORAGE_DIR);
   const attendanceStore = createAttendanceStore(STORAGE_DIR);
   const agendaStore = createAgendaStore(STORAGE_DIR);
   const notificationStore = createNotificationStore(STORAGE_DIR);
@@ -417,6 +424,7 @@ async function startServer() {
       students: studentStore.getAllRaw(),
       teachers: teacherStore.getAllRaw(),
       letters: letterStore.getAllRaw(),
+      sppds: sppdStore.getAllRaw(),
       attendance: attendanceStore.getAllRaw(),
       agendas: agendaStore.getAllRaw(),
       notifications: notificationStore.getAllRaw(),
@@ -446,6 +454,7 @@ async function startServer() {
       students?: unknown[];
       teachers?: unknown[];
       letters?: unknown[];
+      sppds?: unknown[];
       attendance?: {
         homerooms?: Record<string, any>;
         sheets?: unknown[];
@@ -541,6 +550,10 @@ async function startServer() {
               incomingSettings.identity?.department ??
                 currentSettings.identity.department
             ),
+            address: String(
+              incomingSettings.identity?.address ??
+                currentSettings.identity.address
+            ),
             academicYear: String(
               incomingSettings.identity?.academicYear ??
                 currentSettings.identity.academicYear
@@ -574,6 +587,7 @@ async function startServer() {
           },
           files: {
             logo: restoredFiles.logo ?? nextFiles.logo,
+            logoPemda: restoredFiles.logoPemda ?? nextFiles.logoPemda,
             kop: restoredFiles.kop ?? nextFiles.kop,
             ttd: restoredFiles.ttd ?? nextFiles.ttd,
             stempel: restoredFiles.stempel ?? nextFiles.stempel,
@@ -613,6 +627,7 @@ async function startServer() {
     const students = studentStore.restoreRawStudents(body.students || []);
     const teachers = teacherStore.restoreRawTeachers(body.teachers || []);
     const letters = letterStore.restoreRawLetters(body.letters || []);
+    const sppds = sppdStore.restoreRawSppds(body.sppds || []);
     const attendance = attendanceStore.restoreRawAttendance(
       body.attendance || {}
     );
@@ -649,6 +664,8 @@ async function startServer() {
       (teachers.updated || 0) +
       (letters.restored || 0) +
       (letters.updated || 0) +
+      (sppds.restored || 0) +
+      (sppds.updated || 0) +
       (attendance.homerooms || 0) +
       (attendance.sheetsRestored || 0) +
       (attendance.sheetsUpdated || 0) +
@@ -672,6 +689,7 @@ async function startServer() {
       students,
       teachers,
       letters,
+      sppds,
       attendance,
       agendas,
       notifications,
@@ -849,7 +867,9 @@ async function startServer() {
       schoolName: settings.identity.schoolName,
       city: settings.identity.city,
       department: settings.identity.department,
+      address: settings.identity.address,
       logoUrl: settings.files.logo?.url ?? null,
+      logoPemdaUrl: settings.files.logoPemda?.url ?? null,
     };
   }
 
@@ -1559,6 +1579,7 @@ async function startServer() {
               schoolName: String(body.identity.schoolName ?? ''),
               city: String(body.identity.city ?? ''),
               department: String(body.identity.department ?? ''),
+              address: String(body.identity.address ?? ''),
               academicYear: String(body.identity.academicYear ?? ''),
             }
           : current.identity,
@@ -2811,6 +2832,137 @@ async function startServer() {
   );
 
   // =========================================================================
+  // SPPD (SURAT PERINTAH PERJALANAN DINAS) ROUTES
+  // =========================================================================
+
+  function buildSppdKopContext(): SppdKopContext {
+    const settings = readSettings();
+    return {
+      schoolName: settings.identity.schoolName,
+      department: settings.identity.department || 'DINAS PENDIDIKAN',
+      city: settings.identity.city || 'KOTA BEKASI',
+      address: settings.identity.address || '',
+      principalName: settings.principal.name || '',
+      principalPosition: settings.principal.position || 'Kepala Sekolah',
+      principalNip: settings.principal.nip || '',
+      logoUrl: settings.files.logo?.url ?? null,
+      logoPemdaUrl: settings.files.logoPemda?.url ?? null,
+      ttdUrl: settings.files.ttd?.url ?? null,
+      stempelUrl: settings.files.stempel?.url ?? null,
+    };
+  }
+
+  function isSppdVisibleToGuru(sppd: SppdRecord, user: AuthUser): boolean {
+    if (user.role === 'OPERATOR') return true;
+    const tid = (user.teacherRecordId || '').trim();
+    if (tid && sppd.teacherId && tid === sppd.teacherId) return true;
+    const userNip = (user.nip || '').replace(/\s+/g, '').trim();
+    const recNip = (sppd.employeeNip || '').replace(/\s+/g, '').trim();
+    if (userNip && recNip && userNip === recNip) return true;
+    const userName = (user.fullName || '').trim().toLowerCase();
+    const recName = (sppd.employeeName || '').trim().toLowerCase();
+    return Boolean(userName && recName && userName === recName);
+  }
+
+  app.get('/api/sppds', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+    const search = typeof req.query.search === 'string' ? req.query.search : '';
+    const result = sppdStore.listSppds({ search });
+    const kopContext = buildSppdKopContext();
+    if (req.authUser?.role === 'GURU') {
+      const visible = result.sppds.filter((item) =>
+        isSppdVisibleToGuru(item, req.authUser!)
+      );
+      res.json({
+        totalAll: visible.length,
+        nextSequenceNumber: result.nextSequenceNumber,
+        sppds: visible,
+        kopContext,
+      });
+      return;
+    }
+    res.json({
+      ...result,
+      kopContext,
+    });
+  });
+
+  app.get('/api/sppds/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+    try {
+      const sppd = sppdStore.getSppdById(req.params.id);
+      if (req.authUser?.role === 'GURU' && !isSppdVisibleToGuru(sppd, req.authUser)) {
+        res.status(403).json({ error: 'Anda hanya dapat melihat SPPD milik Anda sendiri.' });
+        return;
+      }
+      res.json({ sppd, kopContext: buildSppdKopContext() });
+    } catch (err) {
+      if (err instanceof SppdStoreError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Gagal memuat data SPPD.' });
+    }
+  });
+
+  app.post(
+    '/api/sppds',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '1mb' }),
+    (req, res) => {
+      try {
+        const sppd = sppdStore.createSppd(req.body || {});
+        firestoreBridge.schedulePush();
+        res.status(201).json({ sppd });
+      } catch (err) {
+        if (err instanceof SppdStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan SPPD.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/sppds/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '1mb' }),
+    (req, res) => {
+      try {
+        const sppd = sppdStore.updateSppd(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ sppd });
+      } catch (err) {
+        if (err instanceof SppdStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui SPPD.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/sppds/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        sppdStore.deleteSppd(req.params.id);
+        void firestoreBridge.deleteSppd(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof SppdStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus SPPD.' });
+      }
+    }
+  );
+
+  // =========================================================================
   // STUDENT ATTENDANCE (ABSEN SISWA) & EXCEL EXPORT ROUTES (OPERATOR & GURU)
   // =========================================================================
 
@@ -4037,6 +4189,7 @@ async function startServer() {
         students: restored.students,
         teachers: restored.teachers,
         letters: restored.letters,
+        sppds: restored.sppds,
         attendance: restored.attendance,
         agendas: restored.agendas,
         notifications: restored.notifications,

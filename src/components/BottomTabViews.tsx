@@ -36,6 +36,7 @@ export type AppNavigationTarget =
   | 'guru'
   | 'tendik'
   | 'surat'
+  | 'sppd'
   | 'agenda-harian'
   | 'laporan'
   | 'keuangan'

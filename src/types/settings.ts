@@ -1,4 +1,4 @@
-export type SchoolFileSlot = 'logo' | 'kop' | 'ttd' | 'stempel';
+export type SchoolFileSlot = 'logo' | 'logoPemda' | 'kop' | 'ttd' | 'stempel';
 
 export interface StoredFileMeta {
   slot: SchoolFileSlot;
@@ -14,6 +14,7 @@ export interface SchoolIdentity {
   schoolName: string;
   city: string;
   department: string;
+  address: string;
   academicYear: string;
 }
 
@@ -36,6 +37,7 @@ export const EMPTY_SCHOOL_SETTINGS: SchoolSettings = {
     schoolName: '',
     city: '',
     department: '',
+    address: '',
     academicYear: '',
   },
   principal: {
@@ -50,6 +52,7 @@ export const EMPTY_SCHOOL_SETTINGS: SchoolSettings = {
   },
   files: {
     logo: null,
+    logoPemda: null,
     kop: null,
     ttd: null,
     stempel: null,

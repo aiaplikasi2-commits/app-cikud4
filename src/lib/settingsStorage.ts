@@ -147,8 +147,11 @@ export async function loadSchoolSettings(): Promise<SchoolSettings> {
   }
 
   // Hydrate offline file URLs from IndexedDB data URLs if available
-  const hydratedFiles = { ...cached.files };
-  const slots: SchoolFileSlot[] = ['logo', 'kop', 'ttd', 'stempel'];
+  const hydratedFiles = {
+    ...EMPTY_SCHOOL_SETTINGS.files,
+    ...cached.files,
+  };
+  const slots: SchoolFileSlot[] = ['logo', 'logoPemda', 'kop', 'ttd', 'stempel'];
   for (const slot of slots) {
     const meta = hydratedFiles[slot];
     if (meta) {
@@ -161,6 +164,11 @@ export async function loadSchoolSettings(): Promise<SchoolSettings> {
 
   return {
     ...cached,
+    identity: {
+      ...EMPTY_SCHOOL_SETTINGS.identity,
+      ...cached.identity,
+      address: cached.identity?.address ?? '',
+    },
     files: hydratedFiles,
   };
 }

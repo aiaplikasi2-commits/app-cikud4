@@ -42,6 +42,7 @@ type PendingFilesMap = Record<SchoolFileSlot, PendingFileState | null>;
 
 const EMPTY_PENDING_FILES: PendingFilesMap = {
   logo: null,
+  logoPemda: null,
   kop: null,
   ttd: null,
   stempel: null,
@@ -52,6 +53,7 @@ function isEqualIdentity(a: SchoolIdentity, b: SchoolIdentity): boolean {
     a.schoolName === b.schoolName &&
     a.city === b.city &&
     a.department === b.department &&
+    (a.address ?? '') === (b.address ?? '') &&
     a.academicYear === b.academicYear
   );
 }
@@ -225,7 +227,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         });
       }
 
-      const slots: SchoolFileSlot[] = ['logo', 'kop', 'ttd', 'stempel'];
+      const slots: SchoolFileSlot[] = ['logo', 'logoPemda', 'kop', 'ttd', 'stempel'];
       for (const slot of slots) {
         const pending = pendingFiles[slot];
         if (pending) {
@@ -256,7 +258,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setIdentityForm(settings.identity);
     setPrincipalForm(settings.principal);
     setOperatorForm(settings.operator);
-    (['logo', 'kop', 'ttd', 'stempel'] as SchoolFileSlot[]).forEach((slot) => {
+    (['logo', 'logoPemda', 'kop', 'ttd', 'stempel'] as SchoolFileSlot[]).forEach((slot) => {
       handleCancelPendingFile(slot);
     });
     setFeedback(null);
@@ -519,12 +521,47 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 transition"
             />
           </div>
+          <div className="space-y-1.5 sm:col-span-3">
+            <label
+              htmlFor="school-address"
+              className="block text-xs sm:text-[13px] font-semibold text-slate-700"
+            >
+              Alamat Lengkap Sekolah (untuk Kop Surat &amp; SPPD)
+            </label>
+            <input
+              id="school-address"
+              type="text"
+              value={identityForm.address ?? ''}
+              onChange={(e) =>
+                setIdentityForm((prev) => ({ ...prev, address: e.target.value }))
+              }
+              placeholder="Contoh: Perum Taman Rahayu Regency RT 06/09 Kel. Ciketing Udik Kec. Bantargebang Kota Bekasi 17153"
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 transition"
+            />
+          </div>
         </div>
 
-        <div className="border-t border-slate-100 pt-3.5">
+        <div className="border-t border-slate-100 pt-3.5 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <FileUploadCard
+            slot="logoPemda"
+            title="Logo Pemerintah Kota Bekasi (Kiri Kop Surat)"
+            uploadLabel="Upload"
+            replaceLabel="Ganti"
+            deleteLabel="Hapus"
+            cancelLabel="Batal"
+            previewVariant="square"
+            savedFile={settings.files.logoPemda}
+            pendingFile={pendingFiles.logoPemda}
+            isBusy={isBusy}
+            embedded
+            onSelectPending={handleSelectPendingFile}
+            onCancelPending={handleCancelPendingFile}
+            onRequestDelete={(slot, title) => setDeleteTarget({ slot, title })}
+          />
+
           <FileUploadCard
             slot="logo"
-            title="Logo Sekolah"
+            title="Logo Sekolah / SD Negeri (Kanan Kop Surat)"
             uploadLabel="Upload"
             replaceLabel="Ganti"
             deleteLabel="Hapus"

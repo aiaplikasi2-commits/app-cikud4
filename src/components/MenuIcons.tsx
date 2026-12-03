@@ -542,3 +542,40 @@ export const PiketArsipIcon: React.FC<IconProps> = ({
   );
 };
 
+export const SppdIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-paper`} x1="14" y1="12" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#DBEAFE" />
+        </linearGradient>
+        <linearGradient id={`${uid}-stamp`} x1="44" y1="38" x2="68" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FBBF24" />
+          <stop offset="1" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#1E3A8A" fillOpacity="0.22" />
+      {/* Back sheet */}
+      <rect x="21" y="16" width="38" height="44" rx="5" fill="#93C5FD" stroke="#1E40AF" strokeWidth="1.2" />
+      {/* Main SPPD Sheet */}
+      <rect x="15" y="13" width="39" height="46" rx="5" fill={`url(#${uid}-paper)`} stroke="#1E3A8A" strokeWidth="1.5" />
+      {/* Kop Bar */}
+      <rect x="20" y="19" width="29" height="5" rx="2" fill="#1D4ED8" />
+      {/* Travel Lines */}
+      <line x1="20" y1="30" x2="48" y2="30" stroke="#1E40AF" strokeWidth="2.2" strokeLinecap="round" />
+      <line x1="20" y1="37" x2="44" y2="37" stroke="#64748B" strokeWidth="2" strokeLinecap="round" />
+      <line x1="20" y1="44" x2="39" y2="44" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+      {/* Route / Travel Compass Pin Badge */}
+      <circle cx="56" cy="50" r="12.5" fill={`url(#${uid}-stamp)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path
+        d="M56 41.8C52.6 41.8 49.8 44.5 49.8 47.9C49.8 52.3 56 58.2 56 58.2C56 58.2 62.2 52.3 62.2 47.9C62.2 44.5 59.4 41.8 56 41.8Z"
+        fill="#FFFFFF"
+      />
+      <circle cx="56" cy="47.8" r="2.3" fill="#D97706" />
+    </svg>
+  );
+};

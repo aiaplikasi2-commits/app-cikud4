@@ -12,6 +12,7 @@ import {
   KeuanganIcon,
   SarprasIcon,
   PiketArsipIcon,
+  SppdIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -47,6 +48,17 @@ export const BASE_MENU_ITEMS: MenuItem[] = [
     descClass: 'text-[#4F2D0A] font-semibold',
     accentColor: 'rgba(255,255,255,0.42)',
     icon: <SuratIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'sppd',
+    title: 'SPPD',
+    description: 'Perjalanan Dinas',
+    cardClass:
+      'bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#D97706] border-[#FEF3C7]/85 shadow-[0_10px_24px_-6px_rgba(217,119,6,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(217,119,6,0.58)]',
+    titleClass: 'text-[#2D1804]',
+    descClass: 'text-[#4F2D0A] font-semibold',
+    accentColor: 'rgba(255,255,255,0.38)',
+    icon: <SppdIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
     id: 'siswa',
@@ -165,9 +177,15 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
 ];
 
 export const GURU_MENU_ITEMS: MenuItem[] = BASE_MENU_ITEMS.filter((item) =>
-  ['siswa', 'guru', 'absen-siswa', 'agenda-harian', 'sarpras', 'layanan-arsip'].includes(
-    item.id
-  )
+  [
+    'siswa',
+    'guru',
+    'absen-siswa',
+    'agenda-harian',
+    'sarpras',
+    'layanan-arsip',
+    'sppd',
+  ].includes(item.id)
 );
 
 interface MenuGridProps {

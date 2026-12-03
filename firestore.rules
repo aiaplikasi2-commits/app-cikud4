@@ -47,13 +47,13 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidSchool(data) {
       return data.keys().hasAll([
-          'ownerUid', 'schoolName', 'city', 'department', 'academicYear',
+          'ownerUid', 'schoolName', 'city', 'department', 'address', 'academicYear',
           'principalName', 'principalPosition', 'principalNip',
           'operatorName', 'operatorPosition', 'operatorNip',
           'logoUrl', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerUid', 'schoolName', 'city', 'department', 'academicYear',
+          'ownerUid', 'schoolName', 'city', 'department', 'address', 'academicYear',
           'principalName', 'principalPosition', 'principalNip',
           'operatorName', 'operatorPosition', 'operatorNip',
           'logoUrl', 'createdAt', 'updatedAt'
@@ -62,6 +62,7 @@ service cloud.firestore {
         && isValidStr(data.schoolName, 200)
         && isValidStr(data.city, 120)
         && isValidStr(data.department, 200)
+        && isValidStr(data.address, 300)
         && isValidStr(data.academicYear, 40)
         && isValidStr(data.principalName, 150)
         && isValidStr(data.principalPosition, 150)
@@ -84,7 +85,7 @@ service cloud.firestore {
           'mimeType', 'size', 'dataUrl', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerUid)
-        && data.slot in ['logo', 'kop', 'ttd', 'stempel']
+        && data.slot in ['logo', 'logoPemda', 'kop', 'ttd', 'stempel']
         && isValidStr(data.filename, 200)
         && isValidStr(data.originalName, 200)
         && isValidStr(data.mimeType, 60)
@@ -650,6 +651,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSppd(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'sppdNumber', 'sheetNumber', 'codeNumber',
+          'teacherId', 'employeeName', 'employeeNip', 'destinationPlace',
+          'departureDate', 'returnDate', 'purpose', 'data',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'sppdNumber', 'sheetNumber', 'codeNumber',
+          'teacherId', 'employeeName', 'employeeNip', 'destinationPlace',
+          'departureDate', 'returnDate', 'purpose', 'data',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.sppdNumber, 120) && data.sppdNumber.size() >= 1
+        && isValidStr(data.sheetNumber, 30)
+        && isValidStr(data.codeNumber, 60)
+        && isValidStr(data.teacherId, 128)
+        && isValidStr(data.employeeName, 180) && data.employeeName.size() >= 1
+        && isValidStr(data.employeeNip, 80)
+        && isValidStr(data.destinationPlace, 200)
+        && isValidStr(data.departureDate, 40)
+        && isValidStr(data.returnDate, 40)
+        && isValidStr(data.purpose, 600)
+        && data.data is map && data.data.size() <= 40
+        && data.data.keys().hasOnly([
+          'authorizingOfficer', 'rankGrade', 'positionInstitution', 'travelCostLevel',
+          'transportMode', 'departurePlace', 'durationDays', 'durationText',
+          'followers', 'budgetSkpd', 'budgetAccountCode', 'otherNotes',
+          'issuedPlace', 'issuedDate', 'signerPosition', 'signerName', 'signerNip',
+          'showKop', 'showSignatureAssets', 'backPage'
+        ])
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || existing().ownerUid == request.auth.uid);
@@ -665,7 +705,7 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
-            'schoolName', 'city', 'department', 'academicYear',
+            'schoolName', 'city', 'department', 'address', 'academicYear',
             'principalName', 'principalPosition', 'principalNip',
             'operatorName', 'operatorPosition', 'operatorNip',
             'logoUrl', 'updatedAt'
@@ -1089,6 +1129,32 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /sppds/{sppdId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(sppdId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(sppdId) && isValidSppd(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == sppdId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(sppdId) && isValidSppd(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'sppdNumber', 'sheetNumber', 'codeNumber', 'teacherId',
+              'employeeName', 'employeeNip', 'destinationPlace',
+              'departureDate', 'returnDate', 'purpose', 'data',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(sppdId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

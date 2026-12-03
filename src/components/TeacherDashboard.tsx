@@ -36,9 +36,11 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           schoolName: school.schoolName,
           city: school.city,
           department: school.department,
+          address: school.address || '',
           academicYear: '',
         }}
         logoUrl={school.logoUrl}
+        logoPemdaUrl={school.logoPemdaUrl}
       />
 
       {/* Bilah Identitas Guru */}

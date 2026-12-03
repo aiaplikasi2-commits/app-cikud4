@@ -115,4 +115,9 @@
     box-shadow: none !important;
     background: #ffffff !important;
   }
+
+  .sppd-page-break {
+    break-after: page;
+    page-break-after: always;
+  }
 }

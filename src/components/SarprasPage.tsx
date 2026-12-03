@@ -59,6 +59,7 @@ import { ModalShell } from './ModalShell';
 interface SarprasPageProps {
   onBack: () => void;
   userRole: 'OPERATOR' | 'GURU';
+  onNavigateReports?: () => void;
 }
 
 type SarprasTab = 'INVENTARIS' | 'PERPUSTAKAAN';
@@ -171,6 +172,7 @@ function printHtmlViaIframe(html: string): void {
 export const SarprasPage: React.FC<SarprasPageProps> = ({
   onBack,
   userRole,
+  onNavigateReports,
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const todayIso = getTodayJakartaIso();
@@ -739,19 +741,32 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
       {successMsg && (
         <div
           role="status"
-          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-800 font-medium"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-800 font-medium"
         >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{successMsg}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setSuccessMsg(null)}
-            className="text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
-          >
-            Tutup
-          </button>
+          <div className="flex items-center gap-3 ml-auto">
+            {isOperator &&
+              onNavigateReports &&
+              successMsg.toLowerCase().includes('laporan') && (
+                <button
+                  type="button"
+                  onClick={onNavigateReports}
+                  className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-xs font-bold text-white cursor-pointer"
+                >
+                  Buka Menu Laporan
+                </button>
+              )}
+            <button
+              type="button"
+              onClick={() => setSuccessMsg(null)}
+              className="text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
         </div>
       )}
 

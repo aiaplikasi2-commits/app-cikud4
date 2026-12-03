@@ -13,6 +13,7 @@ import type { TeacherInputPayload, TeacherRecord } from '../types/teacher';
 import {
   deleteAccountFromCloud,
   syncServerSnapshotIfOperator,
+  type ServerSyncSnapshot,
 } from './firestoreSync';
 
 const SESSION_TOKEN_STORAGE_KEY = 'school_admin_session_token';
@@ -584,4 +585,268 @@ export async function triggerServerCloudSync(): Promise<ServerCloudSyncResponse>
     'Gagal menyinkronkan database dengan server cloud.'
   );
 }
+
+export interface BackupSummaryCounts {
+  hasSettings: boolean;
+  assets: number;
+  accounts: number;
+  students: number;
+  teachers: number;
+  letters: number;
+  sppds: number;
+  attendanceSheets: number;
+  agendas: number;
+  notifications: number;
+  kgb: number;
+  dinasReports: number;
+  finance: number;
+  sarpras: number;
+  schoolOps: number;
+  totalItems: number;
+}
+
+export interface RestoreBackupResponse {
+  ok: boolean;
+  settingsUpdated?: boolean;
+  accounts?: { restored?: number; updated?: number };
+  students?: { restored?: number; updated?: number };
+  teachers?: { restored?: number; updated?: number };
+  letters?: { restored?: number; updated?: number };
+  sppds?: { restored?: number; updated?: number };
+  attendance?: { homerooms?: number; sheetsRestored?: number; sheetsUpdated?: number };
+  agendas?: { configUpdated?: boolean; restored?: number; updated?: number };
+  notifications?: { restored?: number; updated?: number };
+  kgb?: { configUpdated?: boolean; restored?: number; updated?: number };
+  dinasReports?: { restored?: number; updated?: number };
+  finance?: number;
+  sarpras?: number;
+  schoolOps?: number;
+}
+
+const RECOGNIZED_BACKUP_KEYS = [
+  'settings',
+  'assets',
+  'accounts',
+  'students',
+  'teachers',
+  'letters',
+  'sppds',
+  'attendance',
+  'agendas',
+  'notifications',
+  'kgb',
+  'kgbFiles',
+  'dinasReports',
+  'finance',
+  'sarpras',
+  'schoolOps',
+  'schoolDocFiles',
+] as const;
+
+export function countBackupRecords(raw: unknown): BackupSummaryCounts {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const settings = obj.settings && typeof obj.settings === 'object'
+    ? (obj.settings as Record<string, unknown>)
+    : null;
+  const identity = settings?.identity && typeof settings.identity === 'object'
+    ? (settings.identity as Record<string, unknown>)
+    : null;
+  const hasSettings = Boolean(identity?.schoolName || identity?.city || identity?.department);
+  const assets = Array.isArray(obj.assets) ? obj.assets.length : 0;
+  const accounts = Array.isArray(obj.accounts) ? obj.accounts.length : 0;
+  const students = Array.isArray(obj.students) ? obj.students.length : 0;
+  const teachers = Array.isArray(obj.teachers) ? obj.teachers.length : 0;
+  const letters = Array.isArray(obj.letters) ? obj.letters.length : 0;
+  const sppds = Array.isArray(obj.sppds) ? obj.sppds.length : 0;
+  const attendanceObj =
+    obj.attendance && typeof obj.attendance === 'object'
+      ? (obj.attendance as Record<string, unknown>)
+      : null;
+  const attendanceSheets = Array.isArray(attendanceObj?.sheets)
+    ? attendanceObj.sheets.length
+    : 0;
+  const agendasObj =
+    obj.agendas && typeof obj.agendas === 'object'
+      ? (obj.agendas as Record<string, unknown>)
+      : null;
+  const agendas = Array.isArray(agendasObj?.items) ? agendasObj.items.length : 0;
+  const notifArr = Array.isArray(obj.notifications)
+    ? obj.notifications
+    : obj.notifications &&
+        typeof obj.notifications === 'object' &&
+        Array.isArray((obj.notifications as Record<string, unknown>).items)
+      ? ((obj.notifications as Record<string, unknown>).items as unknown[])
+      : [];
+  const notifications = notifArr.length;
+  const kgbArr = Array.isArray(obj.kgb)
+    ? obj.kgb
+    : obj.kgb &&
+        typeof obj.kgb === 'object' &&
+        Array.isArray((obj.kgb as Record<string, unknown>).items)
+      ? ((obj.kgb as Record<string, unknown>).items as unknown[])
+      : [];
+  const kgb = kgbArr.length;
+  const dinasReports = Array.isArray(obj.dinasReports) ? obj.dinasReports.length : 0;
+  const finance = Array.isArray(obj.finance) ? obj.finance.length : 0;
+  const sarprasObj =
+    obj.sarpras && typeof obj.sarpras === 'object'
+      ? (obj.sarpras as Record<string, unknown>)
+      : null;
+  const sarpras =
+    (Array.isArray(sarprasObj?.inventory) ? sarprasObj.inventory.length : 0) +
+    (Array.isArray(sarprasObj?.books) ? sarprasObj.books.length : 0) +
+    (Array.isArray(sarprasObj?.loans) ? sarprasObj.loans.length : 0);
+  const schoolOpsObj =
+    obj.schoolOps && typeof obj.schoolOps === 'object'
+      ? (obj.schoolOps as Record<string, unknown>)
+      : null;
+  const schoolOps =
+    (schoolOpsObj?.staffSheets && typeof schoolOpsObj.staffSheets === 'object'
+      ? Object.keys(schoolOpsObj.staffSheets as Record<string, unknown>).length
+      : 0) +
+    (Array.isArray(schoolOpsObj?.guests) ? schoolOpsObj.guests.length : 0) +
+    (Array.isArray(schoolOpsObj?.incidents) ? schoolOpsObj.incidents.length : 0) +
+    (Array.isArray(schoolOpsObj?.documents) ? schoolOpsObj.documents.length : 0);
+
+  const totalItems =
+    (hasSettings ? 1 : 0) +
+    assets +
+    accounts +
+    students +
+    teachers +
+    letters +
+    sppds +
+    attendanceSheets +
+    agendas +
+    notifications +
+    kgb +
+    dinasReports +
+    finance +
+    sarpras +
+    schoolOps;
+
+  return {
+    hasSettings,
+    assets,
+    accounts,
+    students,
+    teachers,
+    letters,
+    sppds,
+    attendanceSheets,
+    agendas,
+    notifications,
+    kgb,
+    dinasReports,
+    finance,
+    sarpras,
+    schoolOps,
+    totalItems,
+  };
+}
+
+export async function fetchBackupSnapshot(): Promise<
+  ServerSyncSnapshot & { version?: number; exportedAt?: string }
+> {
+  const response = await apiFetch('/api/sync/snapshot', {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  return readJsonSafe<ServerSyncSnapshot & { version?: number; exportedAt?: string }>(
+    response,
+    'Gagal mengunduh cadangan data sekolah.'
+  );
+}
+
+export async function downloadBackupSnapshotJson(): Promise<{
+  filename: string;
+  counts: BackupSummaryCounts;
+}> {
+  const snapshot = await fetchBackupSnapshot();
+  const counts = countBackupRecords(snapshot);
+  const today = new Date().toISOString().slice(0, 10);
+  const safeSchool = String(snapshot.settings?.identity?.schoolName || 'sekolah')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 32);
+  const filename = `backup-${safeSchool || 'sekolah'}-${today}.json`;
+
+  const jsonString = JSON.stringify(snapshot, null, 2);
+  const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+  const blobUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = blobUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+
+  return { filename, counts };
+}
+
+export function parseAndValidateBackupJson(rawText: string): {
+  payload: ServerSyncSnapshot;
+  counts: BackupSummaryCounts;
+  exportedAt?: string;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error(
+      'File bukan JSON backup yang valid. Pastikan Anda memilih file backup (.json) hasil export aplikasi.'
+    );
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Struktur file backup JSON tidak dikenali.');
+  }
+
+  const root = parsed as Record<string, unknown>;
+  const exportedAt =
+    typeof root.exportedAt === 'string' ? root.exportedAt : undefined;
+  const candidate =
+    root.snapshot && typeof root.snapshot === 'object' && !Array.isArray(root.snapshot)
+      ? (root.snapshot as Record<string, unknown>)
+      : root.data && typeof root.data === 'object' && !Array.isArray(root.data)
+        ? (root.data as Record<string, unknown>)
+        : root;
+
+  const hasRecognizedKey = RECOGNIZED_BACKUP_KEYS.some((key) => key in candidate);
+  if (!hasRecognizedKey) {
+    throw new Error(
+      'File JSON ini tidak berisi data administrasi sekolah (siswa, guru, pengaturan, surat, SPPD, atau akun).'
+    );
+  }
+
+  const counts = countBackupRecords(candidate);
+  return {
+    payload: candidate as unknown as ServerSyncSnapshot,
+    counts,
+    exportedAt,
+  };
+}
+
+export async function restoreBackupSnapshot(
+  payload: unknown,
+  extraHeaders?: Record<string, string>
+): Promise<RestoreBackupResponse> {
+  const response = await apiFetch('/api/sync/restore', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({
+      'Content-Type': 'application/json',
+      ...(extraHeaders || {}),
+    }),
+    body: JSON.stringify(payload),
+  });
+  return readJsonSafe<RestoreBackupResponse>(
+    response,
+    'Gagal memulihkan data dari file backup.'
+  );
+}
+
 

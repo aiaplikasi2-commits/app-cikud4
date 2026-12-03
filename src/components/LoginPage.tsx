@@ -1,11 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Building2,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
   Eye,
   EyeOff,
+  FileUp,
   KeyRound,
   Lock,
   LogIn,
@@ -25,12 +29,20 @@ import {
   getApiBaseUrl,
   isBackendUnavailableMessage,
   loginUser,
+  parseAndValidateBackupJson,
   requestForgotPassword,
   resolveAssetUrl,
+  restoreBackupSnapshot,
   setCustomApiBaseUrl,
   setupInitialOperator,
   validateResetToken,
+  type RestoreBackupResponse,
 } from '../lib/authApi';
+import { auth, signInWithGoogleForCloudSync } from '../lib/firebase';
+import {
+  restoreCloudSnapshotFromLogin,
+  type CloudSyncSummary,
+} from '../lib/firestoreSync';
 
 interface LoginPageProps {
   school: PublicSchoolInfo;
@@ -101,6 +113,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     getApiBaseUrl()
   );
   const [retryingBackend, setRetryingBackend] = useState(false);
+
+  // Recovery panel state (Cloud / Export JSON)
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const [recoveringCloud, setRecoveringCloud] = useState(false);
+  const [recoveringFile, setRecoveringFile] = useState(false);
+  const [recoverySuccess, setRecoverySuccess] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const effectiveLogoSrc =
     resolveAssetUrl(school.logoUrl) || '/assets/aistudio/logo_1128ead8.png';
@@ -357,6 +377,141 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const formatBackupRestoreSummary = (res: RestoreBackupResponse): string => {
+    const parts: string[] = [];
+    if (res.settingsUpdated) parts.push('Identitas & kop sekolah');
+    const acc = (res.accounts?.restored || 0) + (res.accounts?.updated || 0);
+    if (acc > 0) parts.push(`${acc} akun`);
+    const stu = (res.students?.restored || 0) + (res.students?.updated || 0);
+    if (stu > 0) parts.push(`${stu} siswa`);
+    const tch = (res.teachers?.restored || 0) + (res.teachers?.updated || 0);
+    if (tch > 0) parts.push(`${tch} guru/tendik`);
+    const ltr = (res.letters?.restored || 0) + (res.letters?.updated || 0);
+    if (ltr > 0) parts.push(`${ltr} surat`);
+    const sppd = (res.sppds?.restored || 0) + (res.sppds?.updated || 0);
+    if (sppd > 0) parts.push(`${sppd} SPPD`);
+    const att =
+      (res.attendance?.homerooms || 0) +
+      (res.attendance?.sheetsRestored || 0) +
+      (res.attendance?.sheetsUpdated || 0);
+    if (att > 0) parts.push(`${att} absensi`);
+    const agd = (res.agendas?.restored || 0) + (res.agendas?.updated || 0);
+    if (agd > 0) parts.push(`${agd} agenda`);
+    const kgb = (res.kgb?.restored || 0) + (res.kgb?.updated || 0);
+    if (kgb > 0) parts.push(`${kgb} KGB`);
+    const din = (res.dinasReports?.restored || 0) + (res.dinasReports?.updated || 0);
+    if (din > 0) parts.push(`${din} laporan dinas`);
+    if ((res.finance || 0) > 0) parts.push(`${res.finance} transaksi keuangan`);
+    if ((res.sarpras || 0) > 0) parts.push(`${res.sarpras} data sarpras/buku`);
+    if ((res.schoolOps || 0) > 0) parts.push(`${res.schoolOps} arsip & piket`);
+    return parts.length > 0
+      ? `Pemulihan berhasil: ${parts.join(', ')}. Silakan login menggunakan akun sekolah Anda.`
+      : 'Data backup berhasil diproses. Identitas dan akun sekolah yang ada tetap terjaga.';
+  };
+
+  const formatCloudSummary = (
+    summary: CloudSyncSummary,
+    googleEmail: string
+  ): string => {
+    const r = summary.restoredFromCloud;
+    if (!r.hasData) {
+      return `Terhubung dengan ${googleEmail || 'akun Google'}, namun belum ada data sekolah tersimpan di Cloud Firestore tersebut.`;
+    }
+    const parts: string[] = [];
+    if (r.settingsUpdated) parts.push('Identitas & kop sekolah');
+    if (r.accounts > 0) parts.push(`${r.accounts} akun`);
+    if (r.students > 0) parts.push(`${r.students} siswa`);
+    if (r.teachers > 0) parts.push(`${r.teachers} guru/tendik`);
+    if (r.letters > 0) parts.push(`${r.letters} surat`);
+    if (r.sppds > 0) parts.push(`${r.sppds} SPPD`);
+    if (r.attendance > 0) parts.push(`${r.attendance} absensi`);
+    if (r.agendas > 0) parts.push(`${r.agendas} agenda`);
+    if (r.kgb > 0) parts.push(`${r.kgb} KGB`);
+    if (r.dinasReports > 0) parts.push(`${r.dinasReports} laporan`);
+    if (r.finance > 0) parts.push(`${r.finance} keuangan`);
+    if (r.sarpras > 0) parts.push(`${r.sarpras} sarpras`);
+    if (r.schoolOps > 0) parts.push(`${r.schoolOps} piket/arsip`);
+    return parts.length > 0
+      ? `Data Cloud (${googleEmail}) dipulihkan: ${parts.join(', ')}. Silakan login.`
+      : `Terhubung ke Cloud (${googleEmail}). Seluruh data sekolah sudah sinkron.`;
+  };
+
+  const handleCloudRecovery = async () => {
+    setRecoveringCloud(true);
+    setRecoveryError(null);
+    setRecoverySuccess(null);
+    try {
+      const { summary, googleEmail } = await restoreCloudSnapshotFromLogin();
+      setRecoverySuccess(formatCloudSummary(summary, googleEmail));
+      await onRetryAuth?.();
+    } catch (err) {
+      setRecoveryError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memulihkan data dari Cloud Firestore.'
+      );
+    } finally {
+      setRecoveringCloud(false);
+    }
+  };
+
+  const handleBackupFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setRecoveryError(null);
+    setRecoverySuccess(null);
+
+    const lowerName = file.name.toLowerCase();
+    if (
+      lowerName.endsWith('.xlsx') ||
+      lowerName.endsWith('.xls') ||
+      lowerName.endsWith('.csv')
+    ) {
+      setRecoveryError(
+        'File Excel (.xlsx/.csv) diimpor setelah login melalui menu Siswa atau Data Guru. Untuk memulihkan seluruh database dari halaman Login, pilih file backup berformat .json hasil Export Data.'
+      );
+      return;
+    }
+
+    setRecoveringFile(true);
+    try {
+      const rawText = await file.text();
+      const parsed = parseAndValidateBackupJson(rawText);
+      const extraHeaders: Record<string, string> = {};
+      if (!needsInitialSetup) {
+        let user = auth.currentUser;
+        if (!user || !user.emailVerified) {
+          user = await signInWithGoogleForCloudSync();
+        }
+        if (!user || !user.emailVerified) {
+          throw new Error(
+            'Verifikasi Google diperlukan untuk memulihkan file dari halaman Login. Atau login sebagai Operator lalu pulihkan langsung di menu Pengaturan.'
+          );
+        }
+        extraHeaders['X-Firebase-Id-Token'] = await user.getIdToken();
+      }
+      const res = await restoreBackupSnapshot(parsed.payload, extraHeaders);
+      setRecoverySuccess(formatBackupRestoreSummary(res));
+      await onRetryAuth?.();
+    } catch (err) {
+      const baseMsg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal memulihkan data dari file backup.';
+      setRecoveryError(
+        !needsInitialSetup && baseMsg.includes('Google')
+          ? `${baseMsg} Alternatif: login terlebih dahulu dengan akun Operator Anda, lalu pulihkan file .json melalui menu Pengaturan.`
+          : baseMsg
+      );
+    } finally {
+      setRecoveringFile(false);
     }
   };
 
@@ -960,20 +1115,119 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </form>
             )}
 
+            {mode === 'login' && (
+              <div className="mt-5 pt-4 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryOpen((prev) => !prev);
+                    setRecoveryError(null);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100/80 px-3.5 py-2.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Cloud className="w-4 h-4 text-[#1D63D8]" />
+                    Pulihkan Data Sekolah (Cloud / File Export)
+                  </span>
+                  {recoveryOpen ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500" />
+                  )}
+                </button>
+
+                {recoveryOpen && (
+                  <div className="mt-2.5 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-3">
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Pulihkan identitas sekolah, akun guru, data siswa, guru,
+                      surat, SPPD, keuangan, dan arsip dari Cloud Google atau file
+                      backup <strong>.json</strong>. Jika sudah memiliki akun
+                      Operator, Anda juga bisa login dulu lalu memulihkan file{' '}
+                      <strong>.json</strong> langsung di menu{' '}
+                      <strong>Pengaturan</strong>.
+                    </p>
+
+                    {recoveryError && (
+                      <div
+                        role="alert"
+                        className="flex items-start gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-700 font-medium"
+                      >
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600" />
+                        <span>{recoveryError}</span>
+                      </div>
+                    )}
+
+                    {recoverySuccess && (
+                      <div
+                        role="status"
+                        className="flex items-start gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-[11px] text-emerald-800 font-medium"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600" />
+                        <span>{recoverySuccess}</span>
+                      </div>
+                    )}
+
+                    <input
+                      ref={backupFileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleBackupFileSelected}
+                      className="hidden"
+                    />
+
+                    <div className="grid grid-cols-1 gap-2">
+                      <button
+                        type="button"
+                        disabled={recoveringCloud || recoveringFile}
+                        onClick={handleCloudRecovery}
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer"
+                      >
+                        <Cloud
+                          className={`w-4 h-4 ${recoveringCloud ? 'animate-pulse' : ''}`}
+                        />
+                        {recoveringCloud
+                          ? 'Memulihkan dari Cloud...'
+                          : 'Pulihkan dari Cloud (Google Firestore)'}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={recoveringCloud || recoveringFile}
+                        onClick={() => backupFileInputRef.current?.click()}
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 px-3.5 py-2.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer"
+                      >
+                        <FileUp className="w-4 h-4 text-[#1D63D8]" />
+                        {recoveringFile
+                          ? 'Memproses File Backup...'
+                          : 'Pulihkan dari File Export (.json)'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {needsInitialSetup &&
               cloudSync &&
               !cloudSync.connected &&
               cloudSync.reason === 'PERMISSION_DENIED' && (
                 <div
                   role="status"
-                  className="mt-4 flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800 leading-relaxed"
+                  className="mt-3 flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800 leading-relaxed"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                   <span>
-                    Sinkronisasi otomatis database cloud belum mendapat izin akses
-                    proyek Firebase (PERMISSION_DENIED). Pastikan peran database
-                    Firestore telah diberikan di Google Cloud IAM agar data
-                    sekolah sebelumnya dapat dimuat otomatis.
+                    Sinkronisasi otomatis server belum aktif di mode pratinjau.
+                    Klik{' '}
+                    <button
+                      type="button"
+                      onClick={() => setRecoveryOpen(true)}
+                      className="font-bold underline hover:text-amber-950 cursor-pointer"
+                    >
+                      Pulihkan Data Sekolah
+                    </button>{' '}
+                    di atas untuk memuat data sebelumnya dari Cloud Google atau
+                    file backup <strong>.json</strong>.
                   </span>
                 </div>
               )}

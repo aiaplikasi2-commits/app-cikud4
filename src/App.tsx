@@ -175,6 +175,8 @@ export default function App() {
     useState<StudentRecord | null>(null);
   const [letterPreselectedTeacher, setLetterPreselectedTeacher] =
     useState<TeacherRecord | null>(null);
+  const [sppdPreselectedTeacher, setSppdPreselectedTeacher] =
+    useState<TeacherRecord | null>(null);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
   const [cloudSync, setCloudSync] = useState<CloudSyncStatus | undefined>(
     undefined
@@ -789,6 +791,13 @@ export default function App() {
               navigateUrl('/surat');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onCreateSppdForTeacher={(teacher) => {
+              setSppdPreselectedTeacher(teacher);
+              setSelectedMenuId('sppd');
+              setOperatorView('sppd');
+              navigateUrl('/sppd');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -807,6 +816,13 @@ export default function App() {
               setSelectedMenuId('surat');
               setOperatorView('surat');
               navigateUrl('/surat');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onCreateSppdForTeacher={(teacher) => {
+              setSppdPreselectedTeacher(teacher);
+              setSelectedMenuId('sppd');
+              setOperatorView('sppd');
+              navigateUrl('/sppd');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onBack={() => {
@@ -848,6 +864,14 @@ export default function App() {
           <SppdPage
             userRole="OPERATOR"
             settings={settings}
+            initialTeacher={sppdPreselectedTeacher}
+            onClearInitialTeacher={() => setSppdPreselectedTeacher(null)}
+            onNavigateTeachers={() => {
+              setSelectedMenuId('guru');
+              setOperatorView('guru');
+              navigateUrl('/guru');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onNavigateSettings={() => {
               setSelectedMenuId('pengaturan');
               setOperatorView('pengaturan');
@@ -890,6 +914,12 @@ export default function App() {
           />
         ) : operatorView === 'keuangan' ? (
           <FinancePage
+            onNavigateReports={() => {
+              setSelectedMenuId('laporan');
+              setOperatorView('laporan');
+              navigateUrl('/laporan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -901,6 +931,12 @@ export default function App() {
         ) : operatorView === 'sarpras' ? (
           <SarprasPage
             userRole="OPERATOR"
+            onNavigateReports={() => {
+              setSelectedMenuId('laporan');
+              setOperatorView('laporan');
+              navigateUrl('/laporan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');

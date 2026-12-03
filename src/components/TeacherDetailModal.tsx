@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FileClock, FileText, Link2, Pencil, ShieldCheck, User } from 'lucide-react';
+import { FileClock, FileText, Link2, MapPin, Pencil, ShieldCheck, User } from 'lucide-react';
 import type { UserRole } from '../types/auth';
 import type { TeacherRecord } from '../types/teacher';
 import { ModalShell } from './ModalShell';
@@ -12,6 +12,7 @@ interface TeacherDetailModalProps {
   onOpenLinkModal?: () => void;
   onOpenKgbProfile?: () => void;
   onCreateAssignmentLetter?: () => void;
+  onCreateSppd?: () => void;
 }
 
 type TeacherTabId = 'ringkasan' | 'identitas' | 'kepegawaian' | 'administrasi';
@@ -102,6 +103,7 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
   onOpenLinkModal,
   onOpenKgbProfile,
   onCreateAssignmentLetter,
+  onCreateSppd,
 }) => {
   const [activeTab, setActiveTab] = useState<TeacherTabId>('ringkasan');
   const isOperator = userRole === 'OPERATOR';
@@ -168,6 +170,16 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
           >
             <FileText className="w-3.5 h-3.5" />
             Buat Surat Tugas
+          </button>
+        )}
+        {isOperator && onCreateSppd && (
+          <button
+            type="button"
+            onClick={onCreateSppd}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-3 py-2 text-xs font-bold text-amber-800 cursor-pointer whitespace-nowrap min-h-[40px]"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            Buat SPPD
           </button>
         )}
         {isOperator && onOpenLinkModal && (

@@ -440,7 +440,18 @@ async function startServer() {
 
   function applyBridgeRestore(incoming: Partial<BridgeRestoreIncoming>) {
     ensureStorageDirs();
-    const body = (incoming || {}) as {
+    const rawIncoming = (incoming || {}) as Record<string, unknown>;
+    const unwrappedIncoming =
+      rawIncoming.snapshot &&
+      typeof rawIncoming.snapshot === 'object' &&
+      !Array.isArray(rawIncoming.snapshot)
+        ? (rawIncoming.snapshot as Record<string, unknown>)
+        : rawIncoming.data &&
+            typeof rawIncoming.data === 'object' &&
+            !Array.isArray(rawIncoming.data)
+          ? (rawIncoming.data as Record<string, unknown>)
+          : rawIncoming;
+    const body = unwrappedIncoming as {
       settings?: Partial<SchoolSettings>;
       assets?: Array<{
         slot?: string;
@@ -4131,13 +4142,17 @@ async function startServer() {
 
   app.get('/api/sync/snapshot', requireAuth, requireRole('OPERATOR'), (_req, res) => {
     try {
-      res.json(buildBridgeSnapshot());
+      res.json({
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        ...buildBridgeSnapshot(),
+      });
     } catch {
       res.status(500).json({ error: 'Gagal menyiapkan snapshot data sekolah.' });
     }
   });
 
-  app.post('/api/sync/restore', express.json({ limit: '25mb' }), async (req, res) => {
+  app.post('/api/sync/restore', express.json({ limit: '50mb' }), async (req, res) => {
     try {
       const hasOperator = authStore.hasAnyOperator();
       const token = extractToken(req);
@@ -4149,7 +4164,7 @@ async function startServer() {
           });
           return;
         }
-      } else {
+      } else if (hasOperator) {
         const rawFirebaseToken = req.headers['x-firebase-id-token'];
         const firebaseIdToken =
           typeof rawFirebaseToken === 'string' ? rawFirebaseToken.trim() : '';
@@ -4171,7 +4186,7 @@ async function startServer() {
           });
           return;
         }
-        if (hasOperator && verified.email !== FIREBASE_ADMIN_EMAIL) {
+        if (verified.email !== FIREBASE_ADMIN_EMAIL) {
           res.status(403).json({
             error: 'Akses ditolak. Akun ini tidak memiliki izin memulihkan database sekolah.',
           });

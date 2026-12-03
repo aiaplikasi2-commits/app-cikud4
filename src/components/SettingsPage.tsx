@@ -3,6 +3,9 @@ import {
   ArrowLeft,
   CheckCircle2,
   Cloud,
+  Download,
+  FileUp,
+  LogOut,
   RefreshCw,
   Save,
   UserCheck,
@@ -24,7 +27,25 @@ import {
   saveSchoolTextSettings,
   uploadSchoolFile,
 } from '../lib/settingsStorage';
-import { triggerServerCloudSync } from '../lib/authApi';
+import {
+  buildAuthHeaders,
+  downloadBackupSnapshotJson,
+  parseAndValidateBackupJson,
+  restoreBackupSnapshot,
+  triggerServerCloudSync,
+  type RestoreBackupResponse,
+} from '../lib/authApi';
+import {
+  auth,
+  onAuthStateChanged,
+  signInWithGoogleForCloudSync,
+  signOutFromCloudSync,
+  type FirebaseUser,
+} from '../lib/firebase';
+import {
+  runFullCloudSync,
+  syncServerSnapshotIfOperator,
+} from '../lib/firestoreSync';
 import { FileUploadCard, PendingFileState } from './FileUploadCard';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PengaturanIcon } from './MenuIcons';
@@ -92,6 +113,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(
+    () => auth.currentUser
+  );
+  const restoreFileInputRef = useRef<HTMLInputElement | null>(null);
   const [cloudFeedback, setCloudFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -106,6 +133,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setGoogleUser(user);
+    });
+    return () => unsub();
   }, []);
 
   // Sync local form state when saved settings update externally
@@ -264,6 +298,134 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setFeedback(null);
   };
 
+  const formatRestoreDetails = (res: RestoreBackupResponse): string[] => {
+    const parts: string[] = [];
+    if (res.settingsUpdated) parts.push('Identitas & kop');
+    const acc = (res.accounts?.restored || 0) + (res.accounts?.updated || 0);
+    if (acc > 0) parts.push(`${acc} akun`);
+    const stu = (res.students?.restored || 0) + (res.students?.updated || 0);
+    if (stu > 0) parts.push(`${stu} siswa`);
+    const tch = (res.teachers?.restored || 0) + (res.teachers?.updated || 0);
+    if (tch > 0) parts.push(`${tch} guru/tendik`);
+    const ltr = (res.letters?.restored || 0) + (res.letters?.updated || 0);
+    if (ltr > 0) parts.push(`${ltr} surat`);
+    const sppd = (res.sppds?.restored || 0) + (res.sppds?.updated || 0);
+    if (sppd > 0) parts.push(`${sppd} SPPD`);
+    const att =
+      (res.attendance?.homerooms || 0) +
+      (res.attendance?.sheetsRestored || 0) +
+      (res.attendance?.sheetsUpdated || 0);
+    if (att > 0) parts.push(`${att} absensi`);
+    const agd = (res.agendas?.restored || 0) + (res.agendas?.updated || 0);
+    if (agd > 0) parts.push(`${agd} agenda`);
+    const kgb = (res.kgb?.restored || 0) + (res.kgb?.updated || 0);
+    if (kgb > 0) parts.push(`${kgb} KGB`);
+    const din = (res.dinasReports?.restored || 0) + (res.dinasReports?.updated || 0);
+    if (din > 0) parts.push(`${din} laporan dinas`);
+    if ((res.finance || 0) > 0) parts.push(`${res.finance} keuangan`);
+    if ((res.sarpras || 0) > 0) parts.push(`${res.sarpras} sarpras/buku`);
+    if ((res.schoolOps || 0) > 0) parts.push(`${res.schoolOps} piket/arsip`);
+    return parts;
+  };
+
+  const handleClientCloudSync = async () => {
+    setCloudSyncing(true);
+    setCloudFeedback(null);
+    try {
+      let activeGoogle = auth.currentUser;
+      if (!activeGoogle || !activeGoogle.emailVerified) {
+        activeGoogle = await signInWithGoogleForCloudSync();
+      }
+      if (!activeGoogle || !activeGoogle.emailVerified) {
+        throw new Error('Akun Google belum terverifikasi.');
+      }
+
+      const summary = await runFullCloudSync(buildAuthHeaders(), true);
+      onCloudSyncChanged?.({
+        connected: true,
+        reason: 'OK',
+        lastSyncedAt: new Date().toISOString(),
+      });
+      const freshSettings = await loadSchoolSettings();
+      onSettingsChange(freshSettings);
+
+      const r = summary.restoredFromCloud;
+      const p = summary.pushedToCloud;
+      const restoredCount =
+        (r.settingsUpdated ? 1 : 0) +
+        r.accounts +
+        r.students +
+        r.teachers +
+        r.letters +
+        r.sppds +
+        r.attendance +
+        r.agendas +
+        r.notifications +
+        r.kgb +
+        r.dinasReports +
+        r.finance +
+        r.sarpras +
+        r.schoolOps;
+      const pushedCount =
+        p.accounts +
+        p.students +
+        p.teachers +
+        p.letters +
+        p.sppds +
+        p.attendance +
+        p.agendas +
+        p.notifications +
+        p.kgb +
+        p.dinasReports +
+        p.finance +
+        p.sarpras +
+        p.schoolOps +
+        p.assets;
+
+      const summaryParts: string[] = [];
+      if (restoredCount > 0) {
+        summaryParts.push(`${restoredCount} item dipulihkan dari Cloud`);
+      }
+      if (pushedCount > 0) {
+        summaryParts.push(`${pushedCount} item dicadangkan ke Cloud`);
+      }
+
+      setCloudFeedback({
+        type: 'success',
+        message:
+          summaryParts.length > 0
+            ? `Sinkronisasi Cloud (${activeGoogle.email}) berhasil: ${summaryParts.join(', ')}.`
+            : `Terhubung ke Cloud Firestore (${activeGoogle.email}). Seluruh data sekolah sudah sinkron.`,
+      });
+    } catch (err) {
+      setCloudFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Gagal menyinkronkan database dengan Cloud Firestore.',
+      });
+    } finally {
+      setCloudSyncing(false);
+    }
+  };
+
+  const handleDisconnectGoogle = async () => {
+    setCloudFeedback(null);
+    try {
+      await signOutFromCloudSync();
+      setCloudFeedback({
+        type: 'success',
+        message: 'Koneksi akun Google untuk sinkronisasi cloud telah diputuskan.',
+      });
+    } catch {
+      setCloudFeedback({
+        type: 'error',
+        message: 'Gagal memutuskan akun Google.',
+      });
+    }
+  };
+
   const handleServerCloudSync = async () => {
     setCloudSyncing(true);
     setCloudFeedback(null);
@@ -286,19 +448,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
           message:
             detail.length > 0
               ? `Sinkronisasi database cloud selesai (${detail.join(', ')}).`
-              : 'Database server sudah tersinkronisasi penuh dengan cloud tanpa perlu akun Google.',
+              : 'Database server sudah tersinkronisasi penuh dengan cloud.',
         });
       } else if (result.reason === 'PERMISSION_DENIED') {
         setCloudFeedback({
           type: 'error',
           message:
-            'Server belum mendapat izin baca/tulis Firestore pada proyek Firebase (PERMISSION_DENIED). Pastikan peran database sudah ditambahkan di Google Cloud IAM.',
+            'Sinkronisasi server langsung tidak tersedia di lingkungan ini. Gunakan tombol "Hubungkan Google & Sinkronkan Cloud" atau Export/Pulihkan File Backup (.json).',
         });
       } else {
         setCloudFeedback({
           type: 'error',
           message:
-            'Sinkronisasi cloud belum berhasil terhubung. Data tetap aman tersimpan di server aplikasi.',
+            'Sinkronisasi server belum terhubung. Gunakan Sinkronisasi Cloud Google atau Export/Pulihkan Backup JSON.',
         });
       }
     } catch (err) {
@@ -314,7 +476,85 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     }
   };
 
-  const isBusy = isSaving || isDeleting || cloudSyncing;
+  const handleExportBackupJson = async () => {
+    setExportingBackup(true);
+    setCloudFeedback(null);
+    try {
+      const { filename, counts } = await downloadBackupSnapshotJson();
+      setCloudFeedback({
+        type: 'success',
+        message: `File backup "${filename}" berhasil diunduh (${counts.students} siswa, ${counts.teachers} guru/tendik, ${counts.letters} surat, ${counts.sppds} SPPD, ${counts.accounts} akun).`,
+      });
+    } catch (err) {
+      setCloudFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Gagal mengunduh file backup JSON sekolah.',
+      });
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const handleRestoreFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setCloudFeedback(null);
+    const lowerName = file.name.toLowerCase();
+    if (
+      lowerName.endsWith('.xlsx') ||
+      lowerName.endsWith('.xls') ||
+      lowerName.endsWith('.csv')
+    ) {
+      setCloudFeedback({
+        type: 'error',
+        message:
+          'File Excel (.xlsx/.csv) diimpor melalui menu Data Siswa atau Data Guru. Untuk pemulihan penuh semua data, pilih file backup berformat .json hasil Export Data Lengkap.',
+      });
+      return;
+    }
+
+    setRestoringBackup(true);
+    try {
+      const rawText = await file.text();
+      const parsed = parseAndValidateBackupJson(rawText);
+      const res = await restoreBackupSnapshot(parsed.payload);
+      const freshSettings = await loadSchoolSettings();
+      onSettingsChange(freshSettings);
+
+      if (auth.currentUser?.emailVerified) {
+        await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+      }
+
+      const details = formatRestoreDetails(res);
+      setCloudFeedback({
+        type: 'success',
+        message:
+          details.length > 0
+            ? `Data export berhasil dipulihkan: ${details.join(', ')}.`
+            : 'File backup selesai diproses. Semua data terbaru telah aktif.',
+      });
+    } catch (err) {
+      setCloudFeedback({
+        type: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Gagal memulihkan data dari file export.',
+      });
+    } finally {
+      setRestoringBackup(false);
+    }
+  };
+
+  const isBusy =
+    isSaving || isDeleting || cloudSyncing || exportingBackup || restoringBackup;
 
   return (
     <div className="space-y-3.5 sm:space-y-4">
@@ -385,26 +625,26 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         </div>
       )}
 
-      {/* 1b. Sinkronisasi Database Cloud (Server Otomatis) */}
+      {/* 1b. Backup, Pemulihan Data Export & Sinkronisasi Cloud */}
       <section
-        aria-label="Sinkronisasi Database Cloud Server Otomatis"
-        className="w-full rounded-2xl bg-white border border-blue-200/80 shadow-[0_4px_20px_rgba(15,23,42,0.05)] p-3.5 sm:p-4 space-y-3"
+        aria-label="Backup, Pemulihan Data Export dan Sinkronisasi Cloud"
+        className="w-full rounded-2xl bg-white border border-blue-200/80 shadow-[0_4px_20px_rgba(15,23,42,0.05)] p-3.5 sm:p-4 space-y-3.5"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0">
               <Cloud className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-[15px] font-bold text-slate-900">
-                Sinkronisasi Database Cloud (Server Otomatis)
+                Backup, Pemulihan Data Export &amp; Sinkronisasi Cloud
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                {cloudSync?.connected
-                  ? 'Terhubung otomatis ke database cloud sekolah. Seluruh perangkat langsung tersinkronisasi tanpa perlu menghubungkan akun Google.'
-                  : cloudSync?.reason === 'PERMISSION_DENIED'
-                    ? 'Server menunggu izin akses database Firestore pada proyek Firebase (PERMISSION_DENIED). Data lokal tetap aman.'
-                    : 'Sinkronisasi database cloud dikelola langsung oleh server tanpa perlu login akun Google.'}
+              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                {googleUser?.emailVerified
+                  ? `Terhubung ke Google Cloud (${googleUser.email}). Sinkronkan untuk menarik atau mencadangkan seluruh data sekolah.`
+                  : cloudSync?.connected
+                    ? 'Terhubung otomatis ke database cloud sekolah.'
+                    : 'Hubungkan akun Google admin untuk sinkronisasi Firestore Cloud, atau Export & Pulihkan file backup (.json) kapan saja.'}
               </p>
             </div>
           </div>
@@ -413,7 +653,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button
               type="button"
               disabled={isBusy || !isOnline}
-              onClick={handleServerCloudSync}
+              onClick={handleClientCloudSync}
               className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCw
@@ -421,10 +661,78 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               />
               {cloudSyncing
                 ? 'Menyinkronkan...'
-                : cloudSync?.connected
-                  ? 'Sinkronkan Sekarang'
-                  : 'Coba Sinkronkan Ulang'}
+                : googleUser?.emailVerified
+                  ? 'Sinkronkan Cloud (Google)'
+                  : 'Hubungkan Google & Sinkronkan'}
             </button>
+
+            {googleUser?.emailVerified && (
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleDisconnectGoogle}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                Putuskan Google
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="border-t border-slate-100 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="text-xs text-slate-600">
+            <span className="font-semibold text-slate-800">
+              File Backup Lokal (.json):
+            </span>{' '}
+            Export seluruh database sekolah atau pulihkan dari file hasil export
+            sebelumnya.
+          </div>
+
+          <input
+            ref={restoreFileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleRestoreFileChange}
+            className="hidden"
+          />
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={isBusy || !isOnline}
+              onClick={handleExportBackupJson}
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-700" />
+              {exportingBackup
+                ? 'Mengunduh...'
+                : 'Export Data Lengkap (.json)'}
+            </button>
+
+            <button
+              type="button"
+              disabled={isBusy || !isOnline}
+              onClick={() => restoreFileInputRef.current?.click()}
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <FileUp className="w-3.5 h-3.5 text-[#1D63D8]" />
+              {restoringBackup
+                ? 'Memulihkan...'
+                : 'Pulihkan Data Export (.json)'}
+            </button>
+
+            {cloudSync?.connected && (
+              <button
+                type="button"
+                disabled={isBusy || !isOnline}
+                onClick={handleServerCloudSync}
+                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Sinkronisasi Server
+              </button>
+            )}
           </div>
         </div>
 

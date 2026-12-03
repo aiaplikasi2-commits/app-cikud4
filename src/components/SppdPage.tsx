@@ -33,7 +33,7 @@ import {
   type SppdTransitStage,
 } from '../types/sppd';
 import type { SchoolSettings } from '../types/settings';
-import type { TeacherListItem } from '../types/teacher';
+import type { TeacherListItem, TeacherRecord } from '../types/teacher';
 import {
   createSppd,
   deleteSppd,
@@ -58,6 +58,9 @@ import { SppdIcon } from './MenuIcons';
 interface SppdPageProps {
   userRole: 'OPERATOR' | 'GURU';
   settings: SchoolSettings;
+  initialTeacher?: TeacherRecord | null;
+  onClearInitialTeacher?: () => void;
+  onNavigateTeachers?: () => void;
   onNavigateSettings?: () => void;
   onBack: () => void;
 }
@@ -97,6 +100,9 @@ function createFollowerRow(): SppdFollower {
 export const SppdPage: React.FC<SppdPageProps> = ({
   userRole,
   settings,
+  initialTeacher = null,
+  onClearInitialTeacher,
+  onNavigateTeachers,
   onNavigateSettings,
   onBack,
 }) => {
@@ -255,6 +261,33 @@ export const SppdPage: React.FC<SppdPageProps> = ({
       };
     });
   }, [effectiveKop, editingId, hasInitializedForm, isOperator]);
+
+  // Pre-fill new SPPD draft when navigated directly from Data Guru / Tendik
+  useEffect(() => {
+    if (!isOperator || !initialTeacher || loading) return;
+    const freshDraft = createDefaultSppdPayload(
+      effectiveKop,
+      nextSequenceNumber,
+      sppds.map((s) => s.sppdNumber)
+    );
+    setEditingId(null);
+    setErrorMsg(null);
+    setSuccessMsg(
+      `Data pegawai "${initialTeacher.nama}" otomatis dimuat ke formulir SPPD.`
+    );
+    setFormData(applyTeacherToSppdPayload(freshDraft, initialTeacher, effectiveKop));
+    setHasInitializedForm(true);
+    setActiveTab('editor');
+    onClearInitialTeacher?.();
+  }, [
+    effectiveKop,
+    initialTeacher,
+    isOperator,
+    loading,
+    nextSequenceNumber,
+    onClearInitialTeacher,
+    sppds,
+  ]);
 
   const filteredTeachers = useMemo(() => {
     const q = teacherSearch.trim().toLowerCase();
@@ -741,6 +774,16 @@ export const SppdPage: React.FC<SppdPageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isOperator && onNavigateTeachers && (
+              <button
+                type="button"
+                onClick={onNavigateTeachers}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <Users className="w-4 h-4 text-slate-600" />
+                Data Guru
+              </button>
+            )}
             {isOperator && onNavigateSettings && (
               <button
                 type="button"

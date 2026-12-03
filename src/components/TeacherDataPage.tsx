@@ -53,6 +53,7 @@ interface TeacherDataPageProps {
   settings?: SchoolSettings;
   onBack: () => void;
   onCreateLetterForTeacher?: (teacher: TeacherRecord) => void;
+  onCreateSppdForTeacher?: (teacher: TeacherRecord) => void;
 }
 
 function isTendikRecord(jenisPtk: string): boolean {
@@ -95,6 +96,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
   settings = EMPTY_SCHOOL_SETTINGS,
   onBack,
   onCreateLetterForTeacher,
+  onCreateSppdForTeacher,
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const isTendikMode = mode === 'tendik';
@@ -1318,6 +1320,15 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                   const target = detailTeacher;
                   setDetailTeacher(null);
                   onCreateLetterForTeacher(target);
+                }
+              : undefined
+          }
+          onCreateSppd={
+            isOperator && onCreateSppdForTeacher
+              ? () => {
+                  const target = detailTeacher;
+                  setDetailTeacher(null);
+                  onCreateSppdForTeacher(target);
                 }
               : undefined
           }

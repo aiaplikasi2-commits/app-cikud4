@@ -87,9 +87,104 @@ if (typeof window !== 'undefined') {
   void testConnection();
 }
 
+async function probeBrowserReachability(
+  url: string,
+  mode: RequestMode = 'no-cors'
+): Promise<boolean> {
+  if (typeof fetch !== 'function') return false;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      mode,
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (mode === 'cors') {
+      return res.ok;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function diagnoseFirebaseAuthNetworkError(): Promise<string> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'Koneksi internet terputus (offline). Pastikan perangkat terhubung ke internet lalu coba kembali.';
+  }
+
+  const [identityOk, gapiOk, authIframeOk] = await Promise.all([
+    probeBrowserReachability(
+      `https://www.googleapis.com/identitytoolkit/v3/relyingparty/getProjectConfig?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+      'cors'
+    ),
+    probeBrowserReachability('https://apis.google.com/js/api.js', 'no-cors'),
+    probeBrowserReachability(
+      `https://${firebaseConfig.authDomain}/__/auth/iframe`,
+      'no-cors'
+    ),
+  ]);
+
+  const blockedTargets: string[] = [];
+  if (!identityOk) blockedTargets.push('identitytoolkit.googleapis.com');
+  if (!gapiOk) blockedTargets.push('apis.google.com');
+  if (!authIframeOk) blockedTargets.push(firebaseConfig.authDomain);
+
+  if (blockedTargets.length > 0) {
+    return `Gagal menghubungi layanan Google/Firebase (${blockedTargets.join(', ')}) dari browser Anda (auth/network-request-failed). Penyebab umum: pemblokir iklan/tracker (AdGuard, uBlock, Brave Shields, Private DNS), VPN/firewall jaringan, atau koneksi lambat/terputus. Nonaktifkan pemblokir sementara atau buka di browser Chrome/Edge normal tanpa mode WebView.`;
+  }
+
+  return `Browser tidak dapat menyelesaikan handshake login Google dengan ${firebaseConfig.authDomain} (auth/network-request-failed). Ini biasanya terjadi jika browser/WebView memblokir cookie/iframe pihak ketiga, ekstensi privasi memutus iframe login Google, atau timeout jaringan (>15 detik). Izinkan cookie pihak ketiga untuk Google/Firebase atau buka aplikasi langsung di tab browser normal.`;
+}
+
+function getFirebaseErrorCode(err: unknown): string {
+  if (
+    err &&
+    typeof err === 'object' &&
+    'code' in err &&
+    typeof (err as { code?: unknown }).code === 'string'
+  ) {
+    return (err as { code: string }).code;
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  const match = msg.match(/\((auth\/[a-z0-9-]+)\)/i);
+  return match ? match[1] : '';
+}
+
 export async function signInWithGoogleForCloudSync(): Promise<User> {
-  const result = await signInWithPopup(auth, googleProvider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, googleProvider);
+    return result.user;
+  } catch (err) {
+    const code = getFirebaseErrorCode(err);
+    if (code === 'auth/network-request-failed') {
+      const diagnosis = await diagnoseFirebaseAuthNetworkError();
+      throw new Error(diagnosis);
+    }
+    if (code === 'auth/popup-blocked') {
+      throw new Error(
+        'Popup login Google diblokir oleh browser. Izinkan popup untuk situs ini lalu coba lagi.'
+      );
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('Jendela login Google ditutup sebelum proses masuk selesai.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error(
+        `Domain "${typeof window !== 'undefined' ? window.location.hostname : ''}" belum terdaftar pada Authorized Domains Firebase Authentication.`
+      );
+    }
+    if (code === 'auth/web-storage-unsupported') {
+      throw new Error(
+        'Browser memblokir Web Storage / cookie pihak ketiga sehingga login Google tidak dapat dijalankan. Aktifkan cookie/storage di pengaturan browser.'
+      );
+    }
+    throw err;
+  }
 }
 
 export async function signOutFromCloudSync(): Promise<void> {

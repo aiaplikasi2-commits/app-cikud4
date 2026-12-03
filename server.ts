@@ -719,7 +719,10 @@ async function startServer() {
       applyBridgeRestore(incoming).totalRestoredCount,
   });
 
-  const FIREBASE_ADMIN_EMAIL = 'aiaplikasi2@gmail.com';
+  const FIREBASE_ADMIN_EMAILS = new Set([
+    'aiaplikasi2@gmail.com',
+    '45jamur@gmail.com',
+  ]);
   let cachedFirebaseProjectId: string | null = null;
   function getFirebaseProjectId(): string {
     if (cachedFirebaseProjectId !== null) return cachedFirebaseProjectId;
@@ -4186,7 +4189,7 @@ async function startServer() {
           });
           return;
         }
-        if (verified.email !== FIREBASE_ADMIN_EMAIL) {
+        if (!FIREBASE_ADMIN_EMAILS.has(verified.email)) {
           res.status(403).json({
             error: 'Akses ditolak. Akun ini tidak memiliki izin memulihkan database sekolah.',
           });

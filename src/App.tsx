@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, WifiOff } from 'lucide-react';
 import { SchoolHeader } from './components/SchoolHeader';
 import {
+  GURU_MENU_ITEMS,
   MenuGrid,
   MenuItem,
   OPERATOR_MENU_ITEMS,
@@ -1013,7 +1014,25 @@ export default function App() {
         </div>
       </main>
 
-      <BottomNav activeTab={activeTab} onSelectTab={handleSelectTab} />
+      <BottomNav
+        activeTab={activeTab}
+        onSelectTab={handleSelectTab}
+        canGoBack={
+          currentUser.role === 'GURU'
+            ? guruView !== 'beranda' || activeTab !== 'beranda'
+            : operatorView !== 'beranda' || activeTab !== 'beranda'
+        }
+        onBack={() => handleSelectTab('beranda')}
+        menuItems={
+          currentUser.role === 'GURU' ? GURU_MENU_ITEMS : OPERATOR_MENU_ITEMS
+        }
+        selectedMenuId={selectedMenuId}
+        onSelectMenu={
+          currentUser.role === 'GURU'
+            ? handleSelectGuruMenu
+            : handleSelectOperatorMenu
+        }
+      />
       <PWAPromptBanner />
     </div>
   );

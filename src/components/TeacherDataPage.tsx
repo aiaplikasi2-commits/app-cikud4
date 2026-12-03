@@ -509,7 +509,6 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
               <span className="tabular-nums">
                 Total: <strong className="text-white">{totalAll}</strong>{' '}
                 {isTendikMode ? 'tendik' : 'guru'}
-                {!isTendikMode && isOperator ? ' · Administrasi & Riwayat SK KGB' : ''}
               </span>
             </p>
           </div>
@@ -661,9 +660,8 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
 
           {/* Bar Laporan & Cetak Resmi KGB */}
           <div className="rounded-2xl bg-white border border-slate-200/90 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="text-xs text-slate-600">
-              <strong className="text-[#17325C]">Laporan &amp; Cetak KGB:</strong>{' '}
-              Unduh rekap seluruh guru atau cetak laporan formal A4.
+            <div className="text-xs font-bold text-[#17325C]">
+              Laporan KGB
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -719,9 +717,8 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                       Pengingat KGB Berikutnya ({kgbOverview.reminders.length} guru)
                     </h2>
                     <p className="text-[11px] text-slate-600">
-                      Siklus {kgbOverview.config.cycleMonths} bulan · Pengingat muncul{' '}
-                      {kgbOverview.config.reminderDaysBefore} hari sebelum jatuh tempo ·{' '}
-                      Pengingat bersifat administratif; tidak mengubah gaji atau menerbitkan SK secara otomatis.
+                      Siklus {kgbOverview.config.cycleMonths} bulan · Pengingat{' '}
+                      {kgbOverview.config.reminderDaysBefore} hari sebelum jatuh tempo
                     </p>
                   </div>
                 </div>

@@ -82,24 +82,19 @@ export const AgendaReminderBanner: React.FC<AgendaReminderBannerProps> = ({
   if (reminderEntries.length === 0) {
     return (
       <section
-        aria-label="Pengingat Agenda Hari Ini dan Besok"
-        className="rounded-2xl bg-white/92 backdrop-blur-md border border-slate-200/80 shadow-xs px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
+        aria-label="Agenda Hari Ini"
+        className="rounded-2xl bg-white/92 backdrop-blur-md border border-slate-200/80 shadow-xs px-3.5 py-2 flex items-center justify-between gap-2"
       >
-        <div className="flex items-center gap-2.5 min-w-0 text-xs sm:text-sm text-slate-600">
-          <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center shrink-0">
-            <Bell className="w-3.5 h-3.5" aria-hidden="true" />
-          </div>
-          <span className="truncate">
-            <strong className="text-[#17325C]">Pengingat Agenda:</strong> Belum
-            ada kegiatan terjadwal untuk hari ini maupun besok.
-          </span>
+        <div className="flex items-center gap-2 min-w-0 text-xs text-slate-600">
+          <Bell className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+          <span className="truncate font-medium">Agenda hari ini kosong</span>
         </div>
         <button
           type="button"
           onClick={onOpenAgenda}
-          className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-900 cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1 text-xs font-bold text-teal-700 hover:text-teal-900 cursor-pointer whitespace-nowrap min-h-[36px] px-1"
         >
-          <span>Buka Agenda</span>
+          <span>Buka</span>
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
       </section>
@@ -111,22 +106,20 @@ export const AgendaReminderBanner: React.FC<AgendaReminderBannerProps> = ({
 
   return (
     <section
-      aria-label="Pengingat Agenda Hari Ini dan Besok"
-      className="rounded-2xl bg-white/95 backdrop-blur-md border border-amber-200/90 shadow-[0_6px_24px_rgba(15,35,66,0.06)] p-3.5 sm:p-4 space-y-3"
+      aria-label="Agenda Terdekat"
+      className="rounded-2xl bg-white/95 backdrop-blur-md border border-amber-200/90 shadow-[0_6px_24px_rgba(15,35,66,0.06)] p-3 sm:p-4 space-y-2.5"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-xl bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0">
             <Bell className="w-4 h-4" aria-hidden="true" />
           </div>
           <div className="min-w-0">
             <h2 className="text-xs sm:text-sm font-extrabold text-[#17325C] truncate">
-              Pengingat Agenda Hari Ini &amp; Besok
+              Agenda Terdekat
             </h2>
             <p className="text-[11px] font-medium text-slate-500 tabular-nums truncate">
-              Hari Ini: {todayCount} agenda ({formatAgendaDateShort(summary.todayDate)})
-              {' · '}
-              Besok: {tomorrowCount} agenda ({formatAgendaDateShort(summary.tomorrowDate)})
+              Hari Ini ({todayCount}) · Besok ({tomorrowCount})
             </p>
           </div>
         </div>
@@ -134,14 +127,14 @@ export const AgendaReminderBanner: React.FC<AgendaReminderBannerProps> = ({
         <button
           type="button"
           onClick={onOpenAgenda}
-          className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 px-3 py-1.5 text-xs font-bold text-teal-800 transition-colors cursor-pointer whitespace-nowrap min-h-[36px]"
+          className="inline-flex items-center gap-1 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 px-3 py-1.5 text-xs font-bold text-teal-800 transition-colors cursor-pointer whitespace-nowrap min-h-[38px]"
         >
-          <span>Lihat Semua Agenda</span>
+          <span>Semua</span>
           <ChevronRight className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
         {visibleEntries.map(({ item, dayTag }) => {
           const isTomorrow = dayTag === 'BESOK';
           const statusMeta = AGENDA_STATUS_META[item.status];
@@ -150,7 +143,7 @@ export const AgendaReminderBanner: React.FC<AgendaReminderBannerProps> = ({
               key={`${dayTag}-${item.id}`}
               type="button"
               onClick={onOpenAgenda}
-              className={`w-full text-left rounded-xl border px-3 py-2.5 transition-colors cursor-pointer space-y-1.5 ${
+              className={`w-full text-left rounded-xl border px-3 py-2.5 transition-colors cursor-pointer space-y-1 ${
                 isTomorrow
                   ? 'border-indigo-200 bg-indigo-50/45 hover:bg-indigo-50/80'
                   : item.status === 'BERLANGSUNG'
@@ -199,7 +192,7 @@ export const AgendaReminderBanner: React.FC<AgendaReminderBannerProps> = ({
                 {item.picName && (
                   <span className="inline-flex items-center gap-1 truncate max-w-[180px]">
                     <UserCheck className="w-3 h-3 text-slate-400 shrink-0" />
-                    PJ: {item.picName}
+                    {item.picName}
                   </span>
                 )}
               </div>
@@ -210,7 +203,7 @@ export const AgendaReminderBanner: React.FC<AgendaReminderBannerProps> = ({
 
       {remainingCount > 0 && (
         <div className="text-[11px] font-semibold text-amber-900 text-right">
-          +{remainingCount} agenda pengingat lainnya untuk hari ini &amp; besok
+          +{remainingCount} agenda lainnya
         </div>
       )}
     </section>

@@ -455,18 +455,11 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
 
       {/* Edit Data Profil Saya */}
       <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <PencilLine className="w-4 h-4 text-[#1D63D8]" />
-            <h2 className="text-sm font-bold text-[#17325C]">
-              Edit Data Profil Saya
-            </h2>
-          </div>
-          {!isOperator && (
-            <span className="text-[11px] text-slate-500">
-              Perubahan otomatis dikirim ke notifikasi Admin
-            </span>
-          )}
+        <div className="flex items-center gap-2">
+          <PencilLine className="w-4 h-4 text-[#1D63D8]" />
+          <h2 className="text-sm font-bold text-[#17325C]">
+            Edit Profil
+          </h2>
         </div>
 
         {profileSuccess && (
@@ -853,12 +846,9 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
                     isMaskedValue(linkedTeacher.noKk) ||
                     isMaskedValue(linkedTeacher.npwp) ||
                     isMaskedValue(linkedTeacher.nomorRekeningBank)) && (
-                    <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[11px] text-slate-600">
-                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                      <span>
-                        Data sensitif (NIK, No. KK, NPWP, Nomor Rekening, Karpeg)
-                        dilindungi dan hanya dapat diubah oleh Operator.
-                      </span>
+                    <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                      <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>NIK, KK, NPWP &amp; Rekening hanya diubah Operator.</span>
                     </div>
                   )}
                 </div>
@@ -870,7 +860,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
             <button
               type="submit"
               disabled={profileLoading || profileSubmitting}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap min-h-[40px]"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap min-h-[44px]"
             >
               <Save className="w-4 h-4" />
               {profileSubmitting ? 'Menyimpan...' : 'Simpan Profil'}
@@ -881,16 +871,11 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
 
       {!isOperator && (
         <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#1D63D8]" />
-              <h2 className="text-sm font-bold text-[#17325C]">
-                Kelas yang Dipegang
-              </h2>
-            </div>
-            <span className="text-[11px] font-semibold text-slate-500">
-              1 guru hanya 1 kelas
-            </span>
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-[#1D63D8]" />
+            <h2 className="text-sm font-bold text-[#17325C]">
+              Kelas yang Dipegang
+            </h2>
           </div>
 
           {classSuccess && (
@@ -978,16 +963,13 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
                   className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               )}
-              <p className="mt-1.5 text-[11px] text-slate-500">
-                Anda dapat melihat, mengedit, dan mengisi absen siswa sesuai kelas ini.
-              </p>
             </div>
 
             <div className="flex justify-end">
               <button
                 type="submit"
                 disabled={classSubmitting || classOptionsLoading}
-                className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap min-h-[40px]"
+                className="w-full sm:w-auto rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap min-h-[44px]"
               >
                 {classSubmitting ? 'Menyimpan...' : 'Simpan Kelas'}
               </button>
@@ -1133,7 +1115,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
             <button
               type="submit"
               disabled={pwSubmitting}
-              className="rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap min-h-[40px]"
+              className="w-full sm:w-auto rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2.5 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap min-h-[44px]"
             >
               {pwSubmitting ? 'Menyimpan...' : 'Simpan Password'}
             </button>

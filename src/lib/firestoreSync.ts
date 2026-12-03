@@ -2327,7 +2327,7 @@ export async function syncSnapshotToCloud(
     };
   }
 
-  const { ownerUid } = await ensureSchoolDocExists(snapshot.settings);
+  await ensureSchoolDocExists(snapshot.settings);
 
   const [
     existingAssets,
@@ -2403,7 +2403,7 @@ export async function syncSnapshotToCloud(
     ) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${ASSETS_COL_PATH}/${asset.slot}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'assets', asset.slot),
@@ -2424,7 +2424,7 @@ export async function syncSnapshotToCloud(
     ) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${ACCOUNTS_COL_PATH}/${acc.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'accounts', acc.id),
@@ -2439,7 +2439,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === student.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${STUDENTS_COL_PATH}/${student.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'students', student.id),
@@ -2459,7 +2459,7 @@ export async function syncSnapshotToCloud(
     ) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${TEACHERS_COL_PATH}/${teacher.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'teachers', teacher.id),
@@ -2474,7 +2474,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === letter.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${LETTERS_COL_PATH}/${letter.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'letters', letter.id),
@@ -2489,7 +2489,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === sppd.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${SPPDS_COL_PATH}/${sppd.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'sppds', sppd.id),
@@ -2503,7 +2503,7 @@ export async function syncSnapshotToCloud(
     const prevHm = existingAttendance.get(HOMEROOM_DOC_ID);
     const nextVersion = computeHomeroomsVersion(attendanceHomerooms);
     if (!prevHm || prevHm.clientUpdatedAt !== nextVersion) {
-      const effectiveOwner = prevHm?.ownerUid ? String(prevHm.ownerUid) : ownerUid;
+      const effectiveOwner = prevHm?.ownerUid ? String(prevHm.ownerUid) : uid;
       ops.push({
         path: `${ATTENDANCE_COL_PATH}/${HOMEROOM_DOC_ID}`,
         ref: doc(db, 'schools', SCHOOL_ID, 'attendance', HOMEROOM_DOC_ID),
@@ -2523,7 +2523,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === sheet.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${ATTENDANCE_COL_PATH}/${sheet.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'attendance', sheet.id),
@@ -2540,7 +2540,7 @@ export async function syncSnapshotToCloud(
       64
     );
     if (!prevCfg || prevCfg.clientUpdatedAt !== nextVersion) {
-      const effectiveOwner = prevCfg?.ownerUid ? String(prevCfg.ownerUid) : ownerUid;
+      const effectiveOwner = prevCfg?.ownerUid ? String(prevCfg.ownerUid) : uid;
       ops.push({
         path: `${AGENDAS_COL_PATH}/${AGENDA_CONFIG_DOC_ID}`,
         ref: doc(db, 'schools', SCHOOL_ID, 'agendas', AGENDA_CONFIG_DOC_ID),
@@ -2560,7 +2560,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === agenda.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${AGENDAS_COL_PATH}/${agenda.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'agendas', agenda.id),
@@ -2580,7 +2580,7 @@ export async function syncSnapshotToCloud(
     ) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${NOTIFICATIONS_COL_PATH}/${notif.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'notifications', notif.id),
@@ -2598,7 +2598,7 @@ export async function syncSnapshotToCloud(
       64
     );
     if (!prevCfg || prevCfg.clientUpdatedAt !== cfgVersion) {
-      const effectiveOwner = prevCfg?.ownerUid ? String(prevCfg.ownerUid) : ownerUid;
+      const effectiveOwner = prevCfg?.ownerUid ? String(prevCfg.ownerUid) : uid;
       ops.push({
         path: `${KGB_COL_PATH}/${KGB_CONFIG_DOC_ID}`,
         ref: doc(db, 'schools', SCHOOL_ID, 'kgb', KGB_CONFIG_DOC_ID),
@@ -2619,7 +2619,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === rec.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${KGB_COL_PATH}/${rec.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'kgb', rec.id),
@@ -2636,7 +2636,7 @@ export async function syncSnapshotToCloud(
     if (prevFirst && prevFirst.clientUpdatedAt === filePayload.updatedAt) {
       continue;
     }
-    const chunks = buildKgbFileChunkPayloads(filePayload, ownerUid, existingKgbFiles);
+    const chunks = buildKgbFileChunkPayloads(filePayload, uid, existingKgbFiles);
     for (const chunk of chunks) {
       ops.push({
         path: `${KGB_FILES_COL_PATH}/${chunk.chunkDocId}`,
@@ -2653,7 +2653,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === rep.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${DINAS_REPORTS_COL_PATH}/${rep.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'dinasReports', rep.id),
@@ -2669,7 +2669,7 @@ export async function syncSnapshotToCloud(
     if (prev && prev.clientUpdatedAt === fin.updatedAt) {
       continue;
     }
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${FINANCE_COL_PATH}/${fin.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'financeEntries', fin.id),
@@ -2683,7 +2683,7 @@ export async function syncSnapshotToCloud(
     if (!inv?.id) continue;
     const prev = existingInventory.get(inv.id);
     if (prev && prev.clientUpdatedAt === inv.updatedAt) continue;
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${INVENTORY_COL_PATH}/${inv.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'inventoryItems', inv.id),
@@ -2696,7 +2696,7 @@ export async function syncSnapshotToCloud(
     if (!book?.id) continue;
     const prev = existingBooks.get(book.id);
     if (prev && prev.clientUpdatedAt === book.updatedAt) continue;
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${BOOKS_COL_PATH}/${book.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'libraryBooks', book.id),
@@ -2709,7 +2709,7 @@ export async function syncSnapshotToCloud(
     if (!loan?.id) continue;
     const prev = existingLoans.get(loan.id);
     if (prev && prev.clientUpdatedAt === loan.updatedAt) continue;
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${LOANS_COL_PATH}/${loan.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'libraryLoans', loan.id),
@@ -2723,12 +2723,12 @@ export async function syncSnapshotToCloud(
     if (!sheet?.date) continue;
     const built = buildStaffSheetOpPayload(
       sheet,
-      ownerUid,
+      uid,
       existingSchoolOps.get(`sheet_${cut(sheet.date, 20)}`)?.createdAt
     );
     const prev = existingSchoolOps.get(built.docId);
     if (prev && prev.clientUpdatedAt === sheet.updatedAt) continue;
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${SCHOOL_OPS_COL_PATH}/${built.docId}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'schoolOps', built.docId),
@@ -2741,7 +2741,7 @@ export async function syncSnapshotToCloud(
     if (!guest?.id) continue;
     const prev = existingSchoolOps.get(guest.id);
     if (prev && prev.clientUpdatedAt === guest.updatedAt) continue;
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${SCHOOL_OPS_COL_PATH}/${guest.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'schoolOps', guest.id),
@@ -2754,7 +2754,7 @@ export async function syncSnapshotToCloud(
     if (!inc?.id) continue;
     const prev = existingSchoolOps.get(inc.id);
     if (prev && prev.clientUpdatedAt === inc.updatedAt) continue;
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${SCHOOL_OPS_COL_PATH}/${inc.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'schoolOps', inc.id),
@@ -2767,7 +2767,7 @@ export async function syncSnapshotToCloud(
     if (!sdoc?.id) continue;
     const prev = existingSchoolOps.get(sdoc.id);
     if (prev && prev.clientUpdatedAt === sdoc.updatedAt) continue;
-    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
     ops.push({
       path: `${SCHOOL_OPS_COL_PATH}/${sdoc.id}`,
       ref: doc(db, 'schools', SCHOOL_ID, 'schoolOps', sdoc.id),
@@ -2785,7 +2785,7 @@ export async function syncSnapshotToCloud(
     }
     const chunks = buildSchoolDocChunkPayloads(
       filePayload,
-      ownerUid,
+      uid,
       existingSchoolDocChunks
     );
     for (const chunk of chunks) {

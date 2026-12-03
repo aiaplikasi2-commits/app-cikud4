@@ -109,9 +109,8 @@ export const PWAPromptBanner: React.FC = () => {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                Versi terbaru aplikasi administrasi sekolah sudah siap. Perbarui
-                sekarang agar fitur dan perbaikan terbaru langsung aktif.
+              <p className="mt-1 text-xs text-slate-600">
+                Pembaruan aplikasi siap dipasang.
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <button
@@ -163,9 +162,8 @@ export const PWAPromptBanner: React.FC = () => {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                Pasang aplikasi ke layar utama perangkat Anda agar lebih cepat
-                dibuka seperti aplikasi native.
+              <p className="mt-1 text-xs text-slate-600">
+                Tambahkan ke layar utama untuk akses lebih cepat.
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <button

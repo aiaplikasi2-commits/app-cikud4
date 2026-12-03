@@ -46,22 +46,16 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       {/* Bilah Identitas Guru */}
       <section
         aria-label="Informasi Akun Guru"
-        className="rounded-2xl bg-white/92 backdrop-blur-md border border-white/90 shadow-[0_6px_24px_rgba(15,35,66,0.06)] p-3.5 sm:p-4 space-y-3"
+        className="rounded-2xl bg-white/92 backdrop-blur-md border border-white/90 shadow-[0_6px_24px_rgba(15,35,66,0.06)] p-3 sm:p-4 space-y-2.5"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <AdminAvatarIcon className="w-11 h-11 shrink-0" />
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <AdminAvatarIcon className="w-10 h-10 sm:w-11 sm:h-11 shrink-0" />
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 <h2 className="text-sm sm:text-base font-extrabold text-[#17325C] truncate">
                   {user.fullName}
                 </h2>
-                <span aria-hidden="true" className="text-slate-300 text-xs">
-                  ·
-                </span>
-                <span className="text-xs font-bold text-emerald-700 whitespace-nowrap">
-                  Guru
-                </span>
                 <span aria-hidden="true" className="text-slate-300 text-xs">
                   ·
                 </span>
@@ -72,19 +66,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 >
                   {assignedClass
                     ? `Kelas ${assignedClass}`
-                    : 'Kelas Belum Dipilih'}
+                    : 'Belum Pilih Kelas'}
                 </span>
               </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-slate-600 tabular-nums">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-600 tabular-nums">
                 <span>NIP: {user.nip || '-'}</span>
                 <span aria-hidden="true">·</span>
-                <span>{user.username}</span>
-                {user.email && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">{user.email}</span>
-                  </>
-                )}
+                <span className="truncate">{user.username}</span>
               </div>
             </div>
           </div>
@@ -93,27 +81,24 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             type="button"
             onClick={onLogout}
             disabled={loggingOut}
-            className="self-start sm:self-center inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#FF5B4D] to-[#DC3026] hover:brightness-105 disabled:opacity-60 px-4 py-2 text-xs font-bold text-white shadow-[0_4px_14px_rgba(220,48,38,0.28)] active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap min-h-[40px]"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#FF5B4D] to-[#DC3026] hover:brightness-105 disabled:opacity-60 px-3 sm:px-4 py-2 text-xs font-bold text-white shadow-[0_4px_14px_rgba(220,48,38,0.28)] active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[40px]"
           >
             <LogOut className="w-3.5 h-3.5" />
-            {loggingOut ? 'Keluar...' : 'Logout'}
+            <span>{loggingOut ? 'Keluar...' : 'Logout'}</span>
           </button>
         </div>
 
         {!assignedClass && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
-            <div className="flex items-center gap-2">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
-              <span>
-                Pilih kelas yang Anda pegang di Profil agar data siswa &amp;
-                absen kelas tampil.
-              </span>
+              <span className="font-medium truncate">Kelas belum dipilih.</span>
             </div>
             {onOpenProfil && (
               <button
                 type="button"
                 onClick={onOpenProfil}
-                className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-3 py-1.5 font-bold text-amber-900 cursor-pointer whitespace-nowrap min-h-[36px]"
+                className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-3 py-1.5 font-bold text-amber-900 cursor-pointer whitespace-nowrap min-h-[38px] shrink-0"
               >
                 Pilih Kelas
               </button>

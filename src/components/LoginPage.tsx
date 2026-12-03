@@ -613,17 +613,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             {needsInitialSetup ? (
               <form onSubmit={handleSetupSubmit} className="space-y-3.5" noValidate>
 
-                <div className="flex items-start gap-2.5 rounded-xl bg-blue-50/80 border border-blue-200 px-3.5 py-3 text-xs text-slate-700">
-                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-blue-700" />
-                  <div>
-                    <p className="font-bold text-[#17325C]">
-                      Pengaturan Administrator Awal (Operator)
-                    </p>
-                    <p className="mt-0.5 text-slate-600">
-                      Buat akun Operator pertama untuk mengelola sekolah dan akun
-                      guru.
-                    </p>
-                  </div>
+                <div className="flex items-center gap-2.5 rounded-xl bg-blue-50/80 border border-blue-200 px-3.5 py-2.5 text-xs text-[#17325C]">
+                  <ShieldCheck className="w-4 h-4 shrink-0 text-blue-700" />
+                  <span className="font-bold">Buat Akun Operator Awal</span>
                 </div>
 
                 <div>
@@ -790,10 +782,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   <h2 className="text-base font-extrabold text-[#17325C]">
                     Lupa Password
                   </h2>
-                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Masukkan alamat email akun Guru atau Operator Anda. Sistem
-                    akan menyiapkan tautan reset password satu kali pakai yang
-                    berlaku selama 30 menit.
+                  <p className="mt-1 text-xs text-slate-600">
+                    Masukkan email akun untuk tautan reset password (berlaku 30 menit).
                   </p>
                 </div>
 
@@ -1103,31 +1093,27 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-3 text-sm font-bold text-white shadow-xs transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-3 text-sm font-bold text-white shadow-xs transition-colors cursor-pointer"
                 >
                   <LogIn className="w-4 h-4" />
                   {submitting ? 'Memeriksa Akun...' : 'Login'}
                 </button>
-
-                <p className="text-center text-[11px] text-slate-500 pt-1">
-                  Akun Guru hanya dibuat dan dikelola oleh Operator sekolah.
-                </p>
               </form>
             )}
 
             {mode === 'login' && (
-              <div className="mt-5 pt-4 border-t border-slate-100">
+              <div className="mt-4 pt-4 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => {
                     setRecoveryOpen((prev) => !prev);
                     setRecoveryError(null);
                   }}
-                  className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100/80 px-3.5 py-2.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 hover:bg-slate-100/80 px-3.5 py-2.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-2">
                     <Cloud className="w-4 h-4 text-[#1D63D8]" />
-                    Pulihkan Data Sekolah (Cloud / File Export)
+                    Pulihkan Data Sekolah
                   </span>
                   {recoveryOpen ? (
                     <ChevronUp className="w-4 h-4 text-slate-500" />
@@ -1138,13 +1124,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
                 {recoveryOpen && (
                   <div className="mt-2.5 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-3">
-                    <p className="text-[11px] text-slate-600 leading-relaxed">
-                      Pulihkan identitas sekolah, akun guru, data siswa, guru,
-                      surat, SPPD, keuangan, dan arsip dari Cloud Google atau file
-                      backup <strong>.json</strong>. Jika sudah memiliki akun
-                      Operator, Anda juga bisa login dulu lalu memulihkan file{' '}
-                      <strong>.json</strong> langsung di menu{' '}
-                      <strong>Pengaturan</strong>.
+                    <p className="text-[11px] text-slate-600">
+                      Pilih Cloud Google atau file backup <strong>.json</strong>.
                     </p>
 
                     {recoveryError && (
@@ -1213,12 +1194,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               cloudSync.reason === 'PERMISSION_DENIED' && (
                 <div
                   role="status"
-                  className="mt-3 flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800 leading-relaxed"
+                  className="mt-3 flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-800"
                 >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
                   <span>
-                    Sinkronisasi otomatis server belum aktif di mode pratinjau.
-                    Klik{' '}
+                    Data belum dimuat. Klik{' '}
                     <button
                       type="button"
                       onClick={() => setRecoveryOpen(true)}
@@ -1226,8 +1206,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     >
                       Pulihkan Data Sekolah
                     </button>{' '}
-                    di atas untuk memuat data sebelumnya dari Cloud Google atau
-                    file backup <strong>.json</strong>.
+                    di atas.
                   </span>
                 </div>
               )}

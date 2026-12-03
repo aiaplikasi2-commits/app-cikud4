@@ -563,9 +563,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
             <h1 className="text-lg sm:text-xl font-extrabold text-[#2D1804] leading-tight truncate">
               Surat Sekolah
             </h1>
-            <p className="text-xs font-semibold text-[#4F2D0A] truncate">
-              Persuratan &amp; Arsip Dokumen Resmi
-            </p>
           </div>
         </div>
 

@@ -574,12 +574,9 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#072636] truncate">
                 Pengaturan
               </h1>
-              <p className="text-xs font-semibold text-[#0D3D54] truncate">
-                Identitas Sekolah, Pejabat &amp; Dokumen Kop
-              </p>
             </div>
           </div>
-          <PengaturanIcon className="relative z-10 w-12 h-12 sm:w-14 sm:h-14 shrink-0 drop-shadow-xs" />
+          <PengaturanIcon className="relative z-10 w-11 h-11 sm:w-14 sm:h-14 shrink-0 drop-shadow-xs" />
         </div>
       </header>
 
@@ -637,14 +634,14 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-[15px] font-bold text-slate-900">
-                Backup, Pemulihan Data Export &amp; Sinkronisasi Cloud
+                Backup &amp; Sinkronisasi Cloud
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              <p className="text-xs text-slate-600 mt-0.5">
                 {googleUser?.emailVerified
-                  ? `Terhubung ke Google Cloud (${googleUser.email}). Sinkronkan untuk menarik atau mencadangkan seluruh data sekolah.`
+                  ? `Terhubung: ${googleUser.email}`
                   : cloudSync?.connected
-                    ? 'Terhubung otomatis ke database cloud sekolah.'
-                    : 'Hubungkan akun Google admin untuk sinkronisasi Firestore Cloud, atau Export & Pulihkan file backup (.json) kapan saja.'}
+                    ? 'Sinkronisasi cloud aktif.'
+                    : 'Hubungkan Google Cloud atau gunakan file backup (.json).'}
               </p>
             </div>
           </div>
@@ -654,7 +651,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               type="button"
               disabled={isBusy || !isOnline}
               onClick={handleClientCloudSync}
-              className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[40px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${cloudSyncing ? 'animate-spin' : ''}`}
@@ -662,8 +659,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               {cloudSyncing
                 ? 'Menyinkronkan...'
                 : googleUser?.emailVerified
-                  ? 'Sinkronkan Cloud (Google)'
-                  : 'Hubungkan Google & Sinkronkan'}
+                  ? 'Sinkronkan Cloud'
+                  : 'Hubungkan Google'}
             </button>
 
             {googleUser?.emailVerified && (
@@ -671,23 +668,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={handleDisconnectGoogle}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-2 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Putuskan Google
+                Putuskan
               </button>
             )}
           </div>
         </div>
 
         <div className="border-t border-slate-100 pt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="text-xs text-slate-600">
-            <span className="font-semibold text-slate-800">
-              File Backup Lokal (.json):
-            </span>{' '}
-            Export seluruh database sekolah atau pulihkan dari file hasil export
-            sebelumnya.
-          </div>
+          <span className="text-xs font-semibold text-slate-800">
+            Backup Lokal (.json)
+          </span>
 
           <input
             ref={restoreFileInputRef}
@@ -702,24 +695,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               type="button"
               disabled={isBusy || !isOnline}
               onClick={handleExportBackupJson}
-              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5 text-emerald-700" />
-              {exportingBackup
-                ? 'Mengunduh...'
-                : 'Export Data Lengkap (.json)'}
+              {exportingBackup ? 'Mengunduh...' : 'Export (.json)'}
             </button>
 
             <button
               type="button"
               disabled={isBusy || !isOnline}
               onClick={() => restoreFileInputRef.current?.click()}
-              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[38px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
             >
               <FileUp className="w-3.5 h-3.5 text-[#1D63D8]" />
-              {restoringBackup
-                ? 'Memulihkan...'
-                : 'Pulihkan Data Export (.json)'}
+              {restoringBackup ? 'Memulihkan...' : 'Pulihkan (.json)'}
             </button>
 
             {cloudSync?.connected && (
@@ -727,10 +716,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 type="button"
                 disabled={isBusy || !isOnline}
                 onClick={handleServerCloudSync}
-                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] sm:min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Sinkronisasi Server
+                Sinkronkan Server
               </button>
             )}
           </div>
@@ -834,7 +823,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               htmlFor="school-address"
               className="block text-xs sm:text-[13px] font-semibold text-slate-700"
             >
-              Alamat Lengkap Sekolah (untuk Kop Surat &amp; SPPD)
+              Alamat Sekolah
             </label>
             <input
               id="school-address"
@@ -843,7 +832,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               onChange={(e) =>
                 setIdentityForm((prev) => ({ ...prev, address: e.target.value }))
               }
-              placeholder="Contoh: Perum Taman Rahayu Regency RT 06/09 Kel. Ciketing Udik Kec. Bantargebang Kota Bekasi 17153"
+              placeholder="Alamat lengkap sekolah"
               className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 transition"
             />
           </div>
@@ -852,7 +841,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         <div className="border-t border-slate-100 pt-3.5 grid grid-cols-1 md:grid-cols-2 gap-4">
           <FileUploadCard
             slot="logoPemda"
-            title="Logo Pemerintah Kota Bekasi (Kiri Kop Surat)"
+            title="Logo Pemda (Kiri Kop)"
             uploadLabel="Upload"
             replaceLabel="Ganti"
             deleteLabel="Hapus"
@@ -869,7 +858,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
           <FileUploadCard
             slot="logo"
-            title="Logo Sekolah / SD Negeri (Kanan Kop Surat)"
+            title="Logo Sekolah (Kanan Kop)"
             uploadLabel="Upload"
             replaceLabel="Ganti"
             deleteLabel="Hapus"

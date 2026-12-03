@@ -677,12 +677,11 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
             <AgendaHarianIcon className="w-11 h-11 shrink-0 hidden sm:block" />
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-extrabold text-[#17325C] tracking-tight truncate">
-                Agenda Harian Sekolah
+                Agenda Harian
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 truncate">
-                {schoolName || 'SDN CIKETINGUDIK 4'} · Pencatatan, Jadwal &amp;
-                Arsip Kegiatan
-              </p>
+              {schoolName && (
+                <p className="text-xs text-slate-500 truncate">{schoolName}</p>
+              )}
             </div>
           </div>
 

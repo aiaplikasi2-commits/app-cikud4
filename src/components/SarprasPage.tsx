@@ -701,11 +701,8 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
           </button>
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-              Sarpras &amp; Perpustakaan Sekolah
+              Sarpras &amp; Perpustakaan
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Inventaris barang per ruangan, pelaporan kerusakan ke Dinas, serta katalog &amp; peminjaman buku siswa maupun PTK.
-            </p>
           </div>
         </div>
 

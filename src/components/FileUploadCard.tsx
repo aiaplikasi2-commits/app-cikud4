@@ -141,10 +141,7 @@ export const FileUploadCard: React.FC<FileUploadCardProps> = ({
             <div className="flex flex-col items-center justify-center text-center px-3 py-4 text-slate-400">
               <ImagePlus className="w-7 h-7 mb-1.5 text-slate-300" aria-hidden="true" />
               <span className="text-xs font-medium text-slate-500">
-                Belum ada file dipilih
-              </span>
-              <span className="mt-0.5 text-[11px] text-slate-400">
-                PNG, JPG, JPEG
+                Belum ada file (PNG/JPG)
               </span>
             </div>
           )}
@@ -162,7 +159,7 @@ export const FileUploadCard: React.FC<FileUploadCardProps> = ({
               )}
               {pendingFile && savedFile && (
                 <p className="text-amber-700 pt-0.5 leading-snug">
-                  File lama masih tersimpan aman hingga Anda menekan Simpan Perubahan.
+                  Tekan Simpan untuk menerapkan.
                 </p>
               )}
             </div>

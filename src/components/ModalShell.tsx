@@ -116,7 +116,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
 
       {footer && (
         <div
-          className={`shrink-0 px-4 sm:px-5 py-3 ${footerClassName}`}
+          className={`shrink-0 px-4 sm:px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:pb-3 ${footerClassName}`}
         >
           {footer}
         </div>
@@ -138,14 +138,18 @@ export const ModalShell: React.FC<ModalShellProps> = ({
             }
           : undefined
       }
-      className={`fixed inset-0 ${zIndexClass} flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-2.5 sm:p-5 overflow-hidden ${overlayClassName}`}
+      className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-xs p-0 sm:p-5 overflow-hidden ${overlayClassName}`}
     >
       <div
-        className={`w-full ${maxWidthClass} ${heightClass} flex flex-col rounded-2xl ${surfaceClass} shadow-2xl border border-slate-200/90 overflow-hidden`}
+        className={`w-full ${maxWidthClass} max-h-[92dvh] sm:max-h-[90dvh] ${heightClass} flex flex-col rounded-t-3xl sm:rounded-2xl ${surfaceClass} shadow-2xl border-t sm:border border-slate-200/90 overflow-hidden`}
       >
+        <div
+          aria-hidden="true"
+          className="sm:hidden w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5 shrink-0"
+        />
         {/* Sticky Header */}
         <div
-          className={`shrink-0 flex items-center justify-between gap-2.5 px-4 sm:px-5 py-3.5 ${headerClassName}`}
+          className={`shrink-0 flex items-center justify-between gap-2.5 px-4 sm:px-5 py-3 sm:py-3.5 ${headerClassName}`}
         >
           <div className="flex items-center gap-3 min-w-0 flex-1">
             {headerIcon && <div className="shrink-0">{headerIcon}</div>}
@@ -171,7 +175,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
               disabled={disableClose}
               onClick={onClose}
               aria-label={closeLabel}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-xl border border-slate-200/90 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:scale-95 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center justify-center w-10 h-10 sm:w-9 sm:h-9 rounded-xl border border-slate-200/90 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:scale-95 transition-colors cursor-pointer disabled:opacity-50"
             >
               <X className="w-4 h-4" />
             </button>

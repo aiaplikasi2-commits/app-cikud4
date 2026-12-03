@@ -535,11 +535,8 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
           </button>
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-              Piket Harian, Buku Tamu &amp; Brankas Arsip
+              Piket, Tamu &amp; Arsip
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Presensi harian Guru/Tendik &amp; Guru Piket (sinkron ke TV Sekolah), buku tamu digital, catatan UKS/kejadian, dan brankas dokumen SK.
-            </p>
           </div>
         </div>
 

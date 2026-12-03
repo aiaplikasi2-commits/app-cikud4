@@ -22,7 +22,10 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.email == 'aiaplikasi2@gmail.com';
+      return isSignedIn() && (
+        request.auth.token.email == 'aiaplikasi2@gmail.com' ||
+        request.auth.token.email == '45jamur@gmail.com'
+      );
     }
 
     function isValidId(id) {
@@ -692,7 +695,7 @@ service cloud.firestore {
 
     // --- Collection Rules ---
     match /schools/{schoolId} {
-      allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || resource == null || existing().ownerUid == request.auth.uid);
       allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
       allow create: if isSignedIn() && isValidId(schoolId) && isValidSchool(incoming())
         && incoming().ownerUid == request.auth.uid

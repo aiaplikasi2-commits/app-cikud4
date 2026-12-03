@@ -514,11 +514,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
           </button>
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-              Menu Laporan
+              Laporan Dinas
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-              Kelola laporan &amp; dokumen ke Dinas dengan pelacakan deadline dan sinkronisasi langsung ke Dashboard Informasi.
-            </p>
           </div>
         </div>
 
@@ -527,16 +524,16 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
             type="button"
             onClick={() => void handleTestVoiceReminder()}
             disabled={isTestingVoice}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer"
           >
             <Volume2 className="w-4 h-4 text-[#1D63D8]" />
-            <span>{isTestingVoice ? 'Memutar Suara...' : 'Uji Suara Pengingat'}</span>
+            <span>{isTestingVoice ? 'Memutar...' : 'Uji Suara'}</span>
           </button>
 
           <button
             type="button"
             onClick={openCreateModal}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition-colors cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Laporan</span>
@@ -643,13 +640,9 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama laporan, tujuan pengiriman, atau catatan..."
-              className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
+              placeholder="Cari laporan atau tujuan..."
+              className="w-full min-h-[44px] sm:min-h-[40px] rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
             />
-          </div>
-          <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 shrink-0">
-            <Volume2 className="w-3.5 h-3.5 text-[#1D63D8]" />
-            <span>Pengingat suara aktif setiap 30 menit di Dashboard</span>
           </div>
         </div>
 
@@ -664,13 +657,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
             <ClipboardCheck className="w-8 h-8 text-slate-400 mx-auto" />
             <p className="text-sm font-bold text-slate-700">
               {reports.length === 0
-                ? 'Belum ada laporan yang tercatat'
-                : 'Tidak ada laporan yang cocok dengan filter'}
-            </p>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {reports.length === 0
-                ? 'Tambahkan laporan atau dokumen yang akan dikirim ke Dinas agar status dan batas waktunya terpantau otomatis di Dashboard Informasi.'
-                : 'Ubah kata kunci pencarian atau pilih kategori filter lainnya.'}
+                ? 'Belum ada laporan'
+                : 'Tidak ada laporan yang cocok'}
             </p>
             {reports.length === 0 && (
               <div className="pt-2">

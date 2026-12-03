@@ -765,11 +765,6 @@ export const SppdPage: React.FC<SppdPageProps> = ({
               <h1 className="text-lg sm:text-xl font-extrabold text-[#122B52] tracking-tight">
                 SPPD (Surat Perintah Perjalanan Dinas)
               </h1>
-              <p className="text-xs sm:text-sm text-slate-600">
-                {isOperator
-                  ? 'Formulir resmi 2 halaman A4 (depan & belakang), penomoran otomatis, dan arsip sekolah.'
-                  : 'Daftar dokumen SPPD resmi yang terhubung dengan akun guru Anda.'}
-              </p>
             </div>
           </div>
 

@@ -63,6 +63,24 @@
   animation-play-state: paused;
 }
 
+.tv-autoscroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+}
+
+.tv-autoscroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.tv-autoscroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tv-autoscroll::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.4);
+  border-radius: 9999px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

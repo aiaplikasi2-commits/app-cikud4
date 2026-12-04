@@ -241,6 +241,11 @@ export function createDefaultLetterData(
     customSignerPosition: '',
     customSignerName: '',
     customSignerNip: '',
+    nisn: '',
+    nipd: '',
+    autoGenerateNipd: true,
+    mutationDate: today,
+    syncedStudentId: null,
   };
 }
 
@@ -311,6 +316,9 @@ export function applyStudentToLetterData(
       extractRomanClassForLetter(student.rombelSaatIni) ||
       current.targetClass,
     nipdNisn,
+    nisn,
+    nipd,
+    syncedStudentId: student.id,
     parentName,
     parentJob,
   };

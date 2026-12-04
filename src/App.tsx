@@ -26,6 +26,9 @@ import { FinancePage } from './components/FinancePage';
 import { SarprasPage } from './components/SarprasPage';
 import { SchoolOpsPage } from './components/SchoolOpsPage';
 import { SppdPage } from './components/SppdPage';
+import { StudentMutationPage } from './components/StudentMutationPage';
+import { AnnouncementsPage } from './components/AnnouncementsPage';
+import { AnnouncementBoardTvPage } from './components/AnnouncementBoardTvPage';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -49,6 +52,9 @@ type OperatorView =
   | 'pengaturan'
   | 'manajemen-akun-guru'
   | 'siswa'
+  | 'mutasi-siswa'
+  | 'pengumuman'
+  | 'papan-pengumuman'
   | 'absen-siswa'
   | 'guru'
   | 'tendik'
@@ -63,6 +69,8 @@ type OperatorView =
 type GuruView =
   | 'beranda'
   | 'siswa'
+  | 'mutasi-siswa'
+  | 'pengumuman'
   | 'absen-siswa'
   | 'guru'
   | 'sppd'
@@ -84,6 +92,9 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/pengaturan') return 'pengaturan';
   if (clean === '/manajemen-akun-guru') return 'manajemen-akun-guru';
   if (clean === '/siswa') return 'siswa';
+  if (clean === '/mutasi-siswa') return 'mutasi-siswa';
+  if (clean === '/pengumuman') return 'pengumuman';
+  if (clean === '/papan-pengumuman') return 'papan-pengumuman';
   if (clean === '/absen-siswa') return 'absen-siswa';
   if (clean === '/guru') return 'guru';
   if (clean === '/tendik') return 'tendik';
@@ -101,6 +112,8 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
 function parseGuruViewFromPath(pathname: string): GuruView {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/siswa') return 'siswa';
+  if (clean === '/mutasi-siswa') return 'mutasi-siswa';
+  if (clean === '/pengumuman') return 'pengumuman';
   if (clean === '/absen-siswa') return 'absen-siswa';
   if (clean === '/guru') return 'guru';
   if (clean === '/sppd') return 'sppd';
@@ -114,6 +127,9 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'pengaturan') return '/pengaturan';
   if (view === 'manajemen-akun-guru') return '/manajemen-akun-guru';
   if (view === 'siswa') return '/siswa';
+  if (view === 'mutasi-siswa') return '/mutasi-siswa';
+  if (view === 'pengumuman') return '/pengumuman';
+  if (view === 'papan-pengumuman') return '/papan-pengumuman';
   if (view === 'absen-siswa') return '/absen-siswa';
   if (view === 'guru') return '/guru';
   if (view === 'tendik') return '/tendik';
@@ -137,6 +153,7 @@ function isProtectedOperatorPath(pathname: string): boolean {
     clean === '/surat' ||
     clean === '/laporan' ||
     clean === '/keuangan' ||
+    clean === '/papan-pengumuman' ||
     clean === '/notifikasi-admin'
   );
 }
@@ -153,6 +170,9 @@ export default function App() {
   );
   const [guruView, setGuruView] = useState<GuruView>(() =>
     parseGuruViewFromPath(window.location.pathname)
+  );
+  const [dashboardTvBoard, setDashboardTvBoard] = useState<boolean>(
+    () => (window.location.pathname.replace(/\/+$/, '') || '/') === '/papan-pengumuman'
   );
   const [activeTab, setActiveTab] = useState<NavTabId>('beranda');
   const [selectedMenuId, setSelectedMenuId] = useState<string | null>(null);
@@ -262,8 +282,13 @@ export default function App() {
       }
 
       if (currentUser.role === 'DASHBOARD_INFO') {
-        if (cleanPath !== '/dashboard-informasi') {
-          navigateUrl('/dashboard-informasi', true);
+        if (cleanPath === '/papan-pengumuman') {
+          setDashboardTvBoard(true);
+        } else {
+          setDashboardTvBoard(false);
+          if (cleanPath !== '/dashboard-informasi') {
+            navigateUrl('/dashboard-informasi', true);
+          }
         }
         return;
       }
@@ -412,6 +437,8 @@ export default function App() {
       if (
         currentUser.role === 'GURU' &&
         target !== 'siswa' &&
+        target !== 'mutasi-siswa' &&
+        target !== 'pengumuman' &&
         target !== 'absen-siswa' &&
         target !== 'guru' &&
         target !== 'sppd' &&
@@ -442,6 +469,9 @@ export default function App() {
       menu.id === 'pengaturan' ||
       menu.id === 'manajemen-akun-guru' ||
       menu.id === 'siswa' ||
+      menu.id === 'mutasi-siswa' ||
+      menu.id === 'pengumuman' ||
+      menu.id === 'papan-pengumuman' ||
       menu.id === 'absen-siswa' ||
       menu.id === 'guru' ||
       menu.id === 'tendik' ||
@@ -464,6 +494,8 @@ export default function App() {
     setSelectedMenuId(menu.id);
     if (
       menu.id === 'siswa' ||
+      menu.id === 'mutasi-siswa' ||
+      menu.id === 'pengumuman' ||
       menu.id === 'absen-siswa' ||
       menu.id === 'guru' ||
       menu.id === 'sppd' ||
@@ -536,12 +568,42 @@ export default function App() {
   }
 
   if (currentUser.role === 'DASHBOARD_INFO') {
+    if (dashboardTvBoard) {
+      return (
+        <AnnouncementBoardTvPage
+          publicSchool={publicSchool}
+          onOpenInfoDashboard={() => {
+            setDashboardTvBoard(false);
+            navigateUrl('/dashboard-informasi');
+          }}
+          onLogout={handleLogout}
+          loggingOut={loggingOut}
+        />
+      );
+    }
     return (
       <InformationDashboard
         user={currentUser}
         publicSchool={publicSchool}
+        onOpenAnnouncementBoard={() => {
+          setDashboardTvBoard(true);
+          navigateUrl('/papan-pengumuman');
+        }}
         onLogout={handleLogout}
         loggingOut={loggingOut}
+      />
+    );
+  }
+
+  if (currentUser.role === 'OPERATOR' && operatorView === 'papan-pengumuman') {
+    return (
+      <AnnouncementBoardTvPage
+        publicSchool={publicSchool}
+        onBack={() => {
+          setSelectedMenuId('pengumuman');
+          setOperatorView('pengumuman');
+          navigateUrl('/pengumuman');
+        }}
       />
     );
   }
@@ -598,6 +660,41 @@ export default function App() {
               userRole="GURU"
               assignedClass={currentUser.assignedClass || ''}
               onOpenProfil={() => handleSelectTab('profil')}
+              onNavigateMutations={() => {
+                setSelectedMenuId('mutasi-siswa');
+                setGuruView('mutasi-siswa');
+                navigateUrl('/mutasi-siswa');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onBack={() => {
+                setGuruView('beranda');
+                setActiveTab('beranda');
+                setSelectedMenuId(null);
+                navigateUrl('/');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : guruView === 'mutasi-siswa' ? (
+            <StudentMutationPage
+              userRole="GURU"
+              settings={settings}
+              onNavigateStudents={() => {
+                setSelectedMenuId('siswa');
+                setGuruView('siswa');
+                navigateUrl('/siswa');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onBack={() => {
+                setGuruView('beranda');
+                setActiveTab('beranda');
+                setSelectedMenuId(null);
+                navigateUrl('/');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : guruView === 'pengumuman' ? (
+            <AnnouncementsPage
+              userRole="GURU"
               onBack={() => {
                 setGuruView('beranda');
                 setActiveTab('beranda');
@@ -761,6 +858,52 @@ export default function App() {
               navigateUrl('/surat');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onNavigateMutations={() => {
+              setSelectedMenuId('mutasi-siswa');
+              setOperatorView('mutasi-siswa');
+              navigateUrl('/mutasi-siswa');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : operatorView === 'mutasi-siswa' ? (
+          <StudentMutationPage
+            userRole="OPERATOR"
+            settings={settings}
+            onNavigateStudents={() => {
+              setSelectedMenuId('siswa');
+              setOperatorView('siswa');
+              navigateUrl('/siswa');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateLetters={() => {
+              setSelectedMenuId('surat');
+              setOperatorView('surat');
+              navigateUrl('/surat');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : operatorView === 'pengumuman' ? (
+          <AnnouncementsPage
+            userRole="OPERATOR"
+            onOpenTvBoard={() => {
+              setSelectedMenuId('papan-pengumuman');
+              setOperatorView('papan-pengumuman');
+              navigateUrl('/papan-pengumuman');
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -851,6 +994,12 @@ export default function App() {
               setSelectedMenuId('siswa');
               setOperatorView('siswa');
               navigateUrl('/siswa');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateMutations={() => {
+              setSelectedMenuId('mutasi-siswa');
+              setOperatorView('mutasi-siswa');
+              navigateUrl('/mutasi-siswa');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onBack={() => {

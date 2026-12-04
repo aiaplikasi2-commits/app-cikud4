@@ -207,6 +207,14 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
           >
             {student.statusData === 'LENGKAP' ? 'Lengkap' : 'Perlu Periksa'}
           </span>
+          {student.statusMutasi && student.statusMutasi !== 'AKTIF' && (
+            <>
+              {' · '}
+              <span className="inline-flex items-center rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                Status: {student.statusMutasi}
+              </span>
+            </>
+          )}
         </span>
       }
       subHeader={subHeaderTabs}
@@ -249,6 +257,41 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
               value={formatTimestamp(student.updatedAt)}
             />
           </DetailGroup>
+
+          {(student.statusMutasi && student.statusMutasi !== 'AKTIF') ||
+          student.mutationInfo ? (
+            <DetailGroup title="Status Mutasi & Administrasi Perpindahan">
+              <FieldCell
+                label="Status Peserta Didik"
+                value={student.statusMutasi || 'AKTIF'}
+              />
+              <FieldCell
+                label="Jenis Mutasi"
+                value={student.mutationInfo?.type || '—'}
+              />
+              <FieldCell
+                label="Tanggal Mutasi"
+                value={formatDateId(student.mutationInfo?.date || '')}
+              />
+              <FieldCell
+                label={
+                  student.mutationInfo?.type === 'KELUAR'
+                    ? 'Sekolah Tujuan'
+                    : 'Sekolah Asal'
+                }
+                value={student.mutationInfo?.schoolName || student.sekolahAsal}
+              />
+              <FieldCell
+                label="Nomor Surat Mutasi"
+                value={student.mutationInfo?.letterNumber}
+                mono
+              />
+              <FieldCell
+                label="Keterangan / Alasan"
+                value={student.mutationInfo?.reason}
+              />
+            </DetailGroup>
+          ) : null}
         </>
       )}
 
@@ -355,6 +398,39 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
             />
             <FieldCell label="Terakhir Diperbarui" value={formatTimestamp(student.updatedAt)} />
           </DetailGroup>
+
+          {student.classHistory && student.classHistory.length > 0 && (
+            <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <div className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-200">
+                <h3 className="text-xs font-extrabold text-[#17325C] tracking-tight">
+                  Riwayat Rombel / Kenaikan Kelas ({student.classHistory.length})
+                </h3>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {[...student.classHistory].reverse().map((item, idx) => (
+                  <div
+                    key={`${item.changedAt}-${idx}`}
+                    className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-slate-900">
+                        {item.fromRombel
+                          ? `${item.fromRombel} → ${item.toRombel || '—'}`
+                          : `Masuk ke ${item.toRombel || '—'}`}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {item.reason || 'Pembaruan Rombel'}
+                        {item.academicYear ? ` · TA ${item.academicYear}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                      {formatTimestamp(item.changedAt)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </>
       )}
     </ModalShell>

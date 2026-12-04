@@ -843,6 +843,135 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "StudentMutation": {
+      "title": "StudentMutation",
+      "description": "Catatan riwayat mutasi siswa masuk/keluar serta konfigurasi penomoran NIPD",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["NIPD_CONFIG", "MUTATION_RECORD"], "maxLength": 30 },
+        "prefix": { "type": "string", "maxLength": 20 },
+        "separator": { "type": "string", "maxLength": 5 },
+        "yearFormat": { "type": "string", "enum": ["NONE", "YY", "YYYY"], "maxLength": 10 },
+        "digits": { "type": "number" },
+        "nextSequence": { "type": "number" },
+        "autoGenerateOnAccept": { "type": "boolean" },
+        "mutationType": { "type": "string", "enum": ["MASUK", "KELUAR"], "maxLength": 20 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 200 },
+        "nisn": { "type": "string", "maxLength": 40 },
+        "nipd": { "type": "string", "maxLength": 40 },
+        "birthPlace": { "type": "string", "maxLength": 120 },
+        "birthDate": { "type": "string", "maxLength": 40 },
+        "gender": { "type": "string", "maxLength": 20 },
+        "originSchool": { "type": "string", "maxLength": 200 },
+        "destinationSchool": { "type": "string", "maxLength": 200 },
+        "mutationDate": { "type": "string", "maxLength": 20 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "targetClass": { "type": "string", "maxLength": 80 },
+        "letterId": { "type": "string", "maxLength": 128 },
+        "letterNumber": { "type": "string", "maxLength": 120 },
+        "reasonOrNote": { "type": "string", "maxLength": 500 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "kind",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Data pengumuman sekolah untuk portal admin, guru, dan papan pengumuman TV",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 4000 },
+        "category": {
+          "type": "string",
+          "enum": ["UMUM", "AKADEMIK", "KESISWAAN", "KEGIATAN", "DINAS", "RAPAT", "LAINNYA"],
+          "maxLength": 30
+        },
+        "priority": { "type": "string", "enum": ["NORMAL", "PENTING"], "maxLength": 20 },
+        "createdDate": { "type": "string", "maxLength": 20 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "attachment": { "type": "object" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "title",
+        "content",
+        "category",
+        "priority",
+        "createdDate",
+        "startDate",
+        "endDate",
+        "attachment",
+        "createdByName",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnnouncementFileChunk": {
+      "title": "AnnouncementFileChunk",
+      "description": "Potongan berkas lampiran pengumuman (gambar atau PDF) untuk sinkronisasi online",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileId": { "type": "string", "maxLength": 128 },
+        "announcementId": { "type": "string", "maxLength": 128 },
+        "chunkIndex": { "type": "number" },
+        "totalChunks": { "type": "number" },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "originalName": { "type": "string", "maxLength": 200 },
+        "mimeType": {
+          "type": "string",
+          "enum": ["application/pdf", "image/png", "image/jpeg", "image/jpg", "image/webp"],
+          "maxLength": 80
+        },
+        "size": { "type": "number" },
+        "dataUrlChunk": { "type": "string", "maxLength": 750000 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "fileId",
+        "announcementId",
+        "chunkIndex",
+        "totalChunks",
+        "fileName",
+        "originalName",
+        "mimeType",
+        "size",
+        "dataUrlChunk",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -921,6 +1050,18 @@
     "/schools/{schoolId}/sppds/{sppdId}": {
       "schema": { "$ref": "#/entities/Sppd" },
       "description": "Koleksi permanen dokumen Surat Perintah Perjalanan Dinas (SPPD)"
+    },
+    "/schools/{schoolId}/studentMutations/{mutationId}": {
+      "schema": { "$ref": "#/entities/StudentMutation" },
+      "description": "Koleksi riwayat mutasi siswa masuk dan keluar serta pengaturan format NIPD"
+    },
+    "/schools/{schoolId}/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Koleksi pengumuman resmi sekolah beserta jadwal tayang dan prioritas"
+    },
+    "/schools/{schoolId}/announcementFiles/{chunkId}": {
+      "schema": { "$ref": "#/entities/AnnouncementFileChunk" },
+      "description": "Koleksi potongan berkas lampiran pengumuman terenkode untuk sinkronisasi online"
     }
   }
 }

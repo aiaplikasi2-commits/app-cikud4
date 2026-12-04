@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 11, 'Harus ada 11 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 22, 'Harus ada 22 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -23,30 +23,30 @@ for (const colPath of expectedPaths) {
     `Path koleksi ${colPath} wajib memiliki match block di firestore.rules`
   );
 }
-assert.ok(
-  rulesText.includes('match /letters/{letterId}'),
-  'Match block match /letters/{letterId} wajib ada di firestore.rules'
-);
-assert.ok(
-  rulesText.includes('match /attendance/{attendanceId}'),
-  'Match block match /attendance/{attendanceId} wajib ada di firestore.rules'
-);
-assert.ok(
-  rulesText.includes('match /agendas/{agendaId}'),
-  'Match block match /agendas/{agendaId} wajib ada di firestore.rules'
-);
-assert.ok(
-  rulesText.includes('match /notifications/{notificationId}'),
-  'Match block match /notifications/{notificationId} wajib ada di firestore.rules'
-);
-assert.ok(
-  rulesText.includes('match /kgb/{kgbId}'),
-  'Match block match /kgb/{kgbId} wajib ada di firestore.rules'
-);
-assert.ok(
-  rulesText.includes('match /kgbFiles/{chunkId}'),
-  'Match block match /kgbFiles/{chunkId} wajib ada di firestore.rules'
-);
+for (const requiredMatch of [
+  'match /letters/{letterId}',
+  'match /attendance/{attendanceId}',
+  'match /agendas/{agendaId}',
+  'match /notifications/{notificationId}',
+  'match /kgb/{kgbId}',
+  'match /kgbFiles/{chunkId}',
+  'match /dinasReports/{reportId}',
+  'match /financeEntries/{entryId}',
+  'match /inventoryItems/{itemId}',
+  'match /libraryBooks/{bookId}',
+  'match /libraryLoans/{loanId}',
+  'match /schoolOps/{opId}',
+  'match /schoolDocChunks/{chunkId}',
+  'match /sppds/{sppdId}',
+  'match /studentMutations/{mutationId}',
+  'match /announcements/{announcementId}',
+  'match /announcementFiles/{chunkId}',
+]) {
+  assert.ok(
+    rulesText.includes(requiredMatch),
+    `Match block ${requiredMatch} wajib ada di firestore.rules`
+  );
+}
 
 // 2. Pastikan Global Catch-All Deny & Email Verified Gate aktif
 assert.ok(
@@ -84,6 +84,11 @@ const dirtyPayloads = [
   { name: 'Invalid KGB Kind Enum', kgbKind: 'FAKE_KGB_KIND' },
   { name: 'Negative KGB Base Salary', kgbSalary: -500000 },
   { name: 'Invalid KGB File MIME Type', kgbMimeType: 'application/x-msdownload' },
+  { name: 'Invalid Mutation Type Enum', mutationType: 'PINDAH_FAKE' },
+  { name: 'Invalid NIPD Sequence', nipdSeq: 0 },
+  { name: 'Invalid Announcement Priority Enum', announcementPriority: 'DARURAT_FAKE' },
+  { name: 'Oversized Announcement Content', announcementContent: 'P'.repeat(4001) },
+  { name: 'Invalid Announcement Attachment MIME', announcementMimeType: 'text/javascript' },
 ];
 
 for (const payload of dirtyPayloads) {
@@ -163,6 +168,39 @@ for (const payload of dirtyPayloads) {
       `${payload.name} harus ditolak`
     );
   }
+  if ('mutationType' in payload && payload.mutationType) {
+    assert.strictEqual(
+      ['MASUK', 'KELUAR'].includes(payload.mutationType),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('nipdSeq' in payload && typeof payload.nipdSeq === 'number') {
+    assert.ok(payload.nipdSeq < 1, `${payload.name} harus ditolak`);
+  }
+  if ('announcementPriority' in payload && payload.announcementPriority) {
+    assert.strictEqual(
+      ['NORMAL', 'PENTING'].includes(payload.announcementPriority),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('announcementContent' in payload && payload.announcementContent) {
+    assert.ok(
+      payload.announcementContent.length > 4000,
+      `${payload.name} melebihi maxLength 4000`
+    );
+  }
+  if ('announcementMimeType' in payload && payload.announcementMimeType) {
+    assert.strictEqual(
+      ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(
+        payload.announcementMimeType
+      ),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
 }
 
 console.log('Security rules & Dirty Dozen invariant checks passed.');
+

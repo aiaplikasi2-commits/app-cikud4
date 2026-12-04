@@ -1,5 +1,6 @@
 import type { PublicSchoolInfo } from './auth';
 import type { AgendaStatus } from './agenda';
+import type { DashboardAnnouncementItem } from './announcement';
 
 export type DinasReportStatus =
   | 'BELUM_DIKERJAKAN'
@@ -99,6 +100,8 @@ export interface DashboardInfoStats {
   mutasiTotalCount: number;
   mutasiMasukCount: number;
   mutasiKeluarCount: number;
+  announcementActiveCount: number;
+  announcementImportantCount: number;
   dinasTotalCount: number;
   dinasPendingCount: number;
   dinasSentCount: number;
@@ -123,6 +126,7 @@ export interface DashboardInfoPayload {
   serverTimeIso: string;
   agendasToday: DashboardAgendaItem[];
   agendasTomorrow: DashboardAgendaItem[];
+  announcements: DashboardAnnouncementItem[];
   mutasiStudents: DashboardMutasiItem[];
   dinasReports: DashboardDinasItem[];
   warnings: DashboardDinasWarningSummary;

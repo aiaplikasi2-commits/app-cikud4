@@ -1,5 +1,6 @@
 import type { PublicSchoolInfo } from '../src/types/auth.ts';
 import type { AgendaRecord, AgendaStoreSnapshot } from '../src/types/agenda.ts';
+import type { DashboardAnnouncementItem } from '../src/types/announcement.ts';
 import type {
   DashboardAgendaItem,
   DashboardDinasItem,
@@ -232,6 +233,7 @@ function getDinasSortRank(item: DashboardDinasItem): number {
 export function buildDashboardInfoPayload(deps: {
   school: PublicSchoolInfo;
   agendaSnapshot: AgendaStoreSnapshot;
+  announcements?: DashboardAnnouncementItem[];
   letters: LetterRecord[];
   students: StudentRecord[];
   dinasManualReports: DinasReportRecord[];
@@ -513,6 +515,13 @@ export function buildDashboardInfoPayload(deps: {
       roleLabel: e.roleLabel || 'Guru Piket',
     }));
 
+  const activeAnnouncements = Array.isArray(deps.announcements)
+    ? deps.announcements
+    : [];
+  const announcementImportantCount = activeAnnouncements.filter(
+    (a) => a.priority === 'PENTING'
+  ).length;
+
   return {
     school: deps.school,
     todayDate,
@@ -520,6 +529,7 @@ export function buildDashboardInfoPayload(deps: {
     serverTimeIso,
     agendasToday,
     agendasTomorrow,
+    announcements: activeAnnouncements,
     mutasiStudents,
     dinasReports: dinasItems,
     warnings: {
@@ -542,6 +552,8 @@ export function buildDashboardInfoPayload(deps: {
       mutasiTotalCount: mutasiStudents.length,
       mutasiMasukCount,
       mutasiKeluarCount,
+      announcementActiveCount: activeAnnouncements.length,
+      announcementImportantCount,
       dinasTotalCount: dinasItems.length,
       dinasPendingCount: unsentCount,
       dinasSentCount,

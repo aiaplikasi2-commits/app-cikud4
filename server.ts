@@ -68,6 +68,16 @@ import {
   buildInventoryExcelBuffer,
   buildStaffAttendanceExcelBuffer,
 } from './server/adminExcelBuilder.ts';
+import {
+  createMutationStore,
+  formatNipdValue,
+  MutationStoreError,
+} from './server/mutationStore.ts';
+import { buildMutationExcelBuffer } from './server/mutationExportBuilder.ts';
+import {
+  AnnouncementStoreError,
+  createAnnouncementStore,
+} from './server/announcementStore.ts';
 import { buildDashboardInfoPayload } from './server/dashboardInfoService.ts';
 import {
   DinasVoiceTtsError,
@@ -379,12 +389,19 @@ async function startServer() {
   const financeStore = createFinanceStore(STORAGE_DIR);
   const sarprasStore = createSarprasStore(STORAGE_DIR);
   const schoolOpsStore = createSchoolOpsStore(STORAGE_DIR);
+  const mutationStore = createMutationStore(STORAGE_DIR);
+  const announcementStore = createAnnouncementStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
     attendanceStore,
     studentStore,
   });
+
+  function isStudentActive(s: { statusMutasi?: string }): boolean {
+    const status = String(s.statusMutasi ?? 'AKTIF').trim().toUpperCase();
+    return status !== 'KELUAR' && status !== 'LULUS';
+  }
 
   function buildBridgeSnapshot(): BridgeSnapshotPayload {
     const settings = readSettings();
@@ -435,6 +452,9 @@ async function startServer() {
       sarpras: sarprasStore.getSnapshot(),
       schoolOps: schoolOpsStore.getSnapshot(),
       schoolDocFiles: schoolOpsStore.getDocumentSyncPayloads(),
+      studentMutations: mutationStore.getSnapshot(),
+      announcements: announcementStore.getSnapshot(),
+      announcementFiles: announcementStore.getFileSyncPayloads(),
     };
   }
 
@@ -482,6 +502,9 @@ async function startServer() {
       sarpras?: Record<string, any>;
       schoolOps?: Record<string, any>;
       schoolDocFiles?: unknown[];
+      studentMutations?: Record<string, any>;
+      announcements?: Record<string, any>;
+      announcementFiles?: unknown[];
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -664,6 +687,19 @@ async function startServer() {
             Array.isArray(body.schoolDocFiles) ? (body.schoolDocFiles as any[]) : undefined
           )
         : 0;
+    const mutationsRes =
+      body.studentMutations && typeof body.studentMutations === 'object'
+        ? mutationStore.mergeSnapshot(body.studentMutations as any)
+        : { configUpdated: false, restored: 0, updated: 0 };
+    const announcementsRes =
+      body.announcements && typeof body.announcements === 'object'
+        ? announcementStore.mergeSnapshot(
+            body.announcements as any,
+            Array.isArray(body.announcementFiles)
+              ? (body.announcementFiles as any[])
+              : undefined
+          )
+        : { restored: 0, updated: 0 };
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -692,7 +728,12 @@ async function startServer() {
       (dinasReports.updated || 0) +
       financeRestored +
       sarprasRestored +
-      schoolOpsRestored;
+      schoolOpsRestored +
+      (mutationsRes.configUpdated ? 1 : 0) +
+      (mutationsRes.restored || 0) +
+      (mutationsRes.updated || 0) +
+      (announcementsRes.restored || 0) +
+      (announcementsRes.updated || 0);
 
     return {
       settingsUpdated,
@@ -709,6 +750,8 @@ async function startServer() {
       finance: financeRestored,
       sarpras: sarprasRestored,
       schoolOps: schoolOpsRestored,
+      studentMutations: mutationsRes,
+      announcements: announcementsRes,
       totalRestoredCount,
     };
   }
@@ -1812,7 +1855,12 @@ async function startServer() {
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
-        const student = studentStore.createStudent(req.body || {});
+        const body = { ...(req.body || {}) };
+        if (body.autoGenerateNipd && !String(body.nipd ?? '').trim()) {
+          const usedNipds = studentStore.getAllRaw().map((s) => s.nipd);
+          body.nipd = mutationStore.allocateNextNipd(usedNipds);
+        }
+        const student = studentStore.createStudent(body);
         firestoreBridge.schedulePush();
         res.status(201).json({ student });
       } catch (err) {
@@ -1925,12 +1973,14 @@ async function startServer() {
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
+        const settings = readSettings();
         const result = studentStore.promoteRombel({
           sourceRombel: String(req.body?.sourceRombel ?? ''),
           targetRombel: String(req.body?.targetRombel ?? ''),
           studentIds: Array.isArray(req.body?.studentIds)
             ? req.body.studentIds.map((x: unknown) => String(x ?? ''))
             : undefined,
+          academicYear: settings.identity.academicYear,
         });
         firestoreBridge.schedulePush();
         res.json(result);
@@ -2786,18 +2836,210 @@ async function startServer() {
     }
   });
 
+  function parseMutationDateIso(
+    explicitDate: string | undefined,
+    fallbackDisplayDate: string | undefined
+  ): string {
+    const cleanExp = String(explicitDate ?? '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanExp)) return cleanExp;
+    const cleanFb = String(fallbackDisplayDate ?? '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanFb)) return cleanFb;
+    return getTodayJakartaIso();
+  }
+
+  function applyStudentLetterIntegration(
+    letter: ReturnType<typeof letterStore.createLetter>,
+    actorName: string
+  ) {
+    const settings = readSettings();
+    const academicYear = settings.identity.academicYear || '';
+
+    if (letter.type === 'SUKET_PINDAH_SEKOLAH') {
+      const mutationDate = parseMutationDateIso(
+        letter.data.mutationDate,
+        letter.data.letterDate
+      );
+      const exitedStudent = studentStore.markStudentExited({
+        studentId: letter.studentId || letter.data.studentId,
+        studentName: letter.data.studentName,
+        date: mutationDate,
+        schoolName: letter.data.destinationSchool,
+        reason: letter.data.transferReason,
+        letterId: letter.id,
+        letterNumber: letter.letterNumber,
+      });
+
+      const mutationRecord = mutationStore.upsertFromLetterMutation({
+        mutationType: 'KELUAR',
+        studentId: exitedStudent?.id ?? letter.studentId ?? null,
+        studentName: exitedStudent?.nama || letter.data.studentName,
+        nisn: exitedStudent?.nisn || letter.data.nisn || '',
+        nipd: exitedStudent?.nipd || letter.data.nipd || '',
+        birthPlace: exitedStudent?.tempatLahir || letter.data.birthPlace || '',
+        birthDate: exitedStudent?.tanggalLahir || letter.data.birthDate || '',
+        gender: exitedStudent?.jk || letter.data.gender || '',
+        originSchool: settings.identity.schoolName || '',
+        destinationSchool: letter.data.destinationSchool,
+        mutationDate,
+        academicYear,
+        targetClass: exitedStudent?.rombelSaatIni || letter.data.targetClass || '',
+        letterId: letter.id,
+        letterNumber: letter.letterNumber,
+        reasonOrNote: letter.data.transferReason,
+        createdByName: actorName,
+      });
+
+      let finalLetter = letter;
+      if (exitedStudent && letter.studentId !== exitedStudent.id) {
+        finalLetter = letterStore.updateLetter(letter.id, {
+          type: letter.type,
+          data: {
+            ...letter.data,
+            studentId: exitedStudent.id,
+            syncedStudentId: exitedStudent.id,
+            nisn: exitedStudent.nisn || letter.data.nisn,
+            nipd: exitedStudent.nipd || letter.data.nipd,
+          },
+        });
+      }
+
+      return {
+        letter: finalLetter,
+        integration: {
+          action: 'STUDENT_EXITED' as const,
+          studentId: exitedStudent?.id ?? null,
+          studentName: exitedStudent?.nama || letter.data.studentName,
+          mutationRecord,
+        },
+      };
+    }
+
+    if (letter.type === 'SUKET_SISWA_DITERIMA') {
+      const mutationDate = parseMutationDateIso(
+        letter.data.mutationDate,
+        letter.data.letterDate
+      );
+      const allStudents = studentStore.getAllRaw();
+      const existingById = letter.studentId
+        ? allStudents.find((s) => s.id === letter.studentId)
+        : undefined;
+      const cleanNisn = String(letter.data.nisn ?? '').trim();
+      const existingByNisn =
+        !existingById && cleanNisn
+          ? allStudents.find((s) => s.nisn.trim() === cleanNisn)
+          : undefined;
+      const existingMatched = existingById || existingByNisn;
+
+      let assignedNipd = String(letter.data.nipd ?? '').trim();
+      if (!assignedNipd && existingMatched?.nipd?.trim()) {
+        assignedNipd = existingMatched.nipd.trim();
+      }
+      if (!assignedNipd && letter.data.autoGenerateNipd !== false) {
+        const refYear = Number.parseInt(mutationDate.slice(0, 4), 10);
+        assignedNipd = mutationStore.allocateNextNipd(
+          allStudents.map((s) => s.nipd),
+          Number.isFinite(refYear) ? refYear : undefined
+        );
+      }
+
+      if (!cleanNisn && !assignedNipd) {
+        return { letter, integration: null };
+      }
+
+      const { student, mode } = studentStore.admitOrLinkStudent({
+        studentId: existingMatched?.id ?? letter.studentId ?? letter.data.syncedStudentId,
+        nama: letter.data.studentName,
+        nisn: cleanNisn,
+        nipd: assignedNipd,
+        jk: letter.data.gender,
+        tempatLahir: letter.data.birthPlace,
+        tanggalLahir: letter.data.birthDate,
+        agama: letter.data.religion,
+        alamat: letter.data.address,
+        parentName: letter.data.parentName,
+        originSchool: letter.data.originSchool,
+        targetClass: letter.data.targetClass,
+        admissionDate: mutationDate,
+        letterId: letter.id,
+        letterNumber: letter.letterNumber,
+        academicYear,
+      });
+
+      const finalNipd = student.nipd || assignedNipd;
+      const finalNisn = student.nisn || cleanNisn;
+      const combinedIds = [finalNipd, finalNisn].filter(Boolean).join(' / ');
+
+      const updatedLetter = letterStore.updateLetter(letter.id, {
+        type: letter.type,
+        data: {
+          ...letter.data,
+          studentId: student.id,
+          syncedStudentId: student.id,
+          nipd: finalNipd,
+          nisn: finalNisn,
+          nipdNisn: letter.data.nipdNisn || combinedIds,
+          mutationDate,
+        },
+      });
+
+      const mutationRecord = mutationStore.upsertFromLetterMutation({
+        mutationType: 'MASUK',
+        studentId: student.id,
+        studentName: student.nama,
+        nisn: finalNisn,
+        nipd: finalNipd,
+        birthPlace: student.tempatLahir || letter.data.birthPlace,
+        birthDate: student.tanggalLahir || letter.data.birthDate,
+        gender: student.jk || letter.data.gender,
+        originSchool: letter.data.originSchool || student.sekolahAsal,
+        destinationSchool: settings.identity.schoolName || '',
+        mutationDate,
+        academicYear,
+        targetClass: student.rombelSaatIni || letter.data.targetClass,
+        letterId: updatedLetter.id,
+        letterNumber: updatedLetter.letterNumber,
+        reasonOrNote:
+          letter.data.requirementClause || 'Diterima sebagai siswa baru / pindahan',
+        createdByName: actorName,
+      });
+
+      return {
+        letter: updatedLetter,
+        integration: {
+          action:
+            mode === 'CREATED'
+              ? ('STUDENT_ADMITTED' as const)
+              : ('STUDENT_LINKED' as const),
+          studentId: student.id,
+          studentName: student.nama,
+          nipd: finalNipd,
+          targetClass: student.rombelSaatIni,
+          mutationRecord,
+        },
+      };
+    }
+
+    return { letter, integration: null };
+  }
+
   app.post(
     '/api/letters',
     requireAuth,
     requireRole('OPERATOR'),
     express.json({ limit: '1mb' }),
-    (req, res) => {
+    (req: AuthedRequest, res) => {
       try {
-        const letter = letterStore.createLetter(req.body || {});
+        const created = letterStore.createLetter(req.body || {});
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const { letter, integration } = applyStudentLetterIntegration(
+          created,
+          actorName
+        );
         firestoreBridge.schedulePush();
-        res.status(201).json({ letter });
+        res.status(201).json({ letter, integration });
       } catch (err) {
-        if (err instanceof LetterStoreError) {
+        if (err instanceof LetterStoreError || err instanceof StudentStoreError) {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
@@ -2811,13 +3053,19 @@ async function startServer() {
     requireAuth,
     requireRole('OPERATOR'),
     express.json({ limit: '1mb' }),
-    (req, res) => {
+    (req: AuthedRequest, res) => {
       try {
-        const letter = letterStore.updateLetter(req.params.id, req.body || {});
+        const updated = letterStore.updateLetter(req.params.id, req.body || {});
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const { letter, integration } = applyStudentLetterIntegration(
+          updated,
+          actorName
+        );
         firestoreBridge.schedulePush();
-        res.json({ letter });
+        res.json({ letter, integration });
       } catch (err) {
-        if (err instanceof LetterStoreError) {
+        if (err instanceof LetterStoreError || err instanceof StudentStoreError) {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
@@ -3035,8 +3283,9 @@ async function startServer() {
     }
 
     const allRawStudents = studentStore.getAllRaw();
+    const activeStudents = allRawStudents.filter(isStudentActive);
     const rombelSet = new Set<string>();
-    for (const s of allRawStudents) {
+    for (const s of activeStudents) {
       if (s.rombelSaatIni?.trim()) {
         rombelSet.add(s.rombelSaatIni.trim());
       }
@@ -3062,11 +3311,13 @@ async function startServer() {
 
     const selectedKey = normalizeClassKey(selectedRombel);
     const classStudents = allRawStudents
-      .filter((s) =>
-        selectedKey
+      .filter((s) => {
+        const matchesClass = selectedKey
           ? normalizeClassKey(s.rombelSaatIni) === selectedKey
-          : true
-      )
+          : true;
+        if (!matchesClass) return false;
+        return isStudentActive(s) || Boolean(sheet?.entries?.[s.id]);
+      })
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
 
     let male = 0;
@@ -3333,8 +3584,9 @@ async function startServer() {
     }
 
     const allRawStudents = studentStore.getAllRaw();
+    const activeStudents = allRawStudents.filter(isStudentActive);
     const rombelSet = new Set<string>();
-    for (const s of allRawStudents) {
+    for (const s of activeStudents) {
       if (s.rombelSaatIni?.trim()) {
         rombelSet.add(s.rombelSaatIni.trim());
       }
@@ -3398,12 +3650,20 @@ async function startServer() {
     }
 
     const selectedKey = normalizeClassKey(selectedRombel);
+    const recordedMonthlyIds = new Set<string>();
+    for (const sh of Object.values(sheetsByDate)) {
+      for (const sid of Object.keys(sh?.entries || {})) {
+        recordedMonthlyIds.add(sid);
+      }
+    }
     const classStudents = allRawStudents
-      .filter((s) =>
-        selectedKey
+      .filter((s) => {
+        const matchesClass = selectedKey
           ? normalizeClassKey(s.rombelSaatIni) === selectedKey
-          : true
-      )
+          : true;
+        if (!matchesClass) return false;
+        return isStudentActive(s) || recordedMonthlyIds.has(s.id);
+      })
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
 
     let male = 0;
@@ -3902,7 +4162,8 @@ async function startServer() {
 
         const teachers = teacherStore.getAllRaw();
         const kgbOverview = kgbStore.getOverview(teachers);
-        const todayStaffSheet = schoolOpsStore.getStaffSheet(getTodayJakartaIso());
+        const todayIso = getTodayJakartaIso();
+        const todayStaffSheet = schoolOpsStore.getStaffSheet(todayIso);
         const payload = buildDashboardInfoPayload({
           school: getPublicSchoolInfo(),
           agendaSnapshot: agendaStore.getAllRaw(),
@@ -3912,6 +4173,7 @@ async function startServer() {
           kgbReminders: kgbOverview.reminders,
           todayStaffSheet,
           teachersCount: teachers.length,
+          announcements: announcementStore.listActiveForDashboard(todayIso),
         });
         res.json(payload);
       } catch {
@@ -4216,6 +4478,8 @@ async function startServer() {
         finance: restored.finance,
         sarpras: restored.sarpras,
         schoolOps: restored.schoolOps,
+        studentMutations: restored.studentMutations,
+        announcements: restored.announcements,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -4910,6 +5174,394 @@ async function startServer() {
           return;
         }
         res.status(500).json({ error: 'Gagal menghapus dokumen sekolah.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // STUDENT MUTATIONS (REKAP SISWA KELUAR MASUK) & NIPD CONFIG ROUTES
+  // =========================================================================
+
+  app.get('/api/nipd/config', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+    try {
+      const config = mutationStore.getConfig();
+      const usedNipds = studentStore.getAllRaw().map((s) => s.nipd);
+      const preview = mutationStore.findNextAvailableNipd(usedNipds);
+      res.json({ config, nextPreview: preview.nipd, effectiveSequence: preview.sequence });
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat pengaturan NIPD.' });
+    }
+  });
+
+  app.put(
+    '/api/nipd/config',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const config = mutationStore.updateConfig(req.body || {});
+        const usedNipds = studentStore.getAllRaw().map((s) => s.nipd);
+        const preview = mutationStore.findNextAvailableNipd(usedNipds);
+        firestoreBridge.schedulePush();
+        res.json({ config, nextPreview: preview.nipd, effectiveSequence: preview.sequence });
+      } catch (err) {
+        if (err instanceof MutationStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan pengaturan NIPD.' });
+      }
+    }
+  );
+
+  app.get('/api/nipd/preview', requireAuth, requireRole('OPERATOR'), (req, res) => {
+    try {
+      const savedConfig = mutationStore.getConfig();
+      const usedSet = new Set(
+        studentStore
+          .getAllRaw()
+          .map((s) => s.nipd.trim().toLowerCase())
+          .filter(Boolean)
+      );
+      for (const m of mutationStore.getSnapshot().items) {
+        const mn = (m.nipd || '').trim().toLowerCase();
+        if (mn) usedSet.add(mn);
+      }
+      const hasOverride =
+        req.query.prefix !== undefined ||
+        req.query.separator !== undefined ||
+        req.query.yearFormat !== undefined ||
+        req.query.digits !== undefined ||
+        req.query.nextSequence !== undefined;
+
+      if (!hasOverride) {
+        const preview = mutationStore.findNextAvailableNipd(
+          studentStore.getAllRaw().map((s) => s.nipd)
+        );
+        res.json({ nipd: preview.nipd, sequence: preview.sequence });
+        return;
+      }
+
+      const digitsParsed = Number(req.query.digits ?? savedConfig.digits);
+      const seqParsed = Number(req.query.nextSequence ?? savedConfig.nextSequence);
+      const yearRaw = String(req.query.yearFormat ?? savedConfig.yearFormat).toUpperCase();
+      const customConfig = {
+        ...savedConfig,
+        prefix:
+          req.query.prefix !== undefined
+            ? String(req.query.prefix).trim().slice(0, 20)
+            : savedConfig.prefix,
+        separator:
+          req.query.separator !== undefined
+            ? String(req.query.separator).trim().slice(0, 5)
+            : savedConfig.separator,
+        yearFormat:
+          yearRaw === 'NONE' || yearRaw === 'YYYY' ? (yearRaw as 'NONE' | 'YYYY') : ('YY' as const),
+        digits: Number.isInteger(digitsParsed)
+          ? Math.max(3, Math.min(6, digitsParsed))
+          : savedConfig.digits,
+        nextSequence: Number.isInteger(seqParsed) && seqParsed >= 1 ? seqParsed : 1,
+      };
+      let seq = customConfig.nextSequence;
+      let candidate = formatNipdValue(seq, customConfig);
+      let guard = 0;
+      while (usedSet.has(candidate.toLowerCase()) && guard < 10_000) {
+        seq++;
+        candidate = formatNipdValue(seq, customConfig);
+        guard++;
+      }
+      res.json({ nipd: candidate, sequence: seq });
+    } catch {
+      res.status(500).json({ error: 'Gagal membuat pratinjau NIPD.' });
+    }
+  });
+
+  app.get(
+    '/api/mutations',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const data = mutationStore.listMutations({
+          type: typeof req.query.type === 'string' ? req.query.type : '',
+          startDate: typeof req.query.startDate === 'string' ? req.query.startDate : '',
+          endDate: typeof req.query.endDate === 'string' ? req.query.endDate : '',
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          targetClass:
+            typeof req.query.targetClass === 'string' ? req.query.targetClass : '',
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+        });
+        res.json(data);
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data rekap mutasi siswa.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/mutations',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const record = mutationStore.createManualMutation(req.body || {}, actorName);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof MutationStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan catatan mutasi siswa.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/mutations/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const record = mutationStore.updateMutationRecord(
+          req.params.id,
+          req.body || {}
+        );
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof MutationStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui data mutasi siswa.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/mutations/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        mutationStore.deleteMutation(req.params.id);
+        void firestoreBridge.deleteStudentMutation(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof MutationStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus data mutasi siswa.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/mutations/:id/restore-student',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const snapshot = mutationStore.getSnapshot();
+        const mut = snapshot.items.find((i) => i.id === req.params.id);
+        if (!mut || !mut.studentId) {
+          res.status(404).json({
+            error: 'Data siswa tertaut tidak ditemukan pada arsip mutasi.',
+          });
+          return;
+        }
+        const targetRombel = String(req.body?.targetRombel ?? mut.targetClass ?? '').trim();
+        const student = studentStore.restoreStudentActive(mut.studentId, targetRombel);
+        firestoreBridge.schedulePush();
+        res.json({ student });
+      } catch (err) {
+        if (err instanceof StudentStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mengaktifkan kembali data siswa.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/mutations/export/excel',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    async (req, res) => {
+      try {
+        const type = typeof req.query.type === 'string' ? req.query.type : '';
+        const startDate =
+          typeof req.query.startDate === 'string' ? req.query.startDate : '';
+        const endDate = typeof req.query.endDate === 'string' ? req.query.endDate : '';
+        const academicYear =
+          typeof req.query.academicYear === 'string' ? req.query.academicYear : '';
+        const targetClass =
+          typeof req.query.targetClass === 'string' ? req.query.targetClass : '';
+        const search = typeof req.query.search === 'string' ? req.query.search : '';
+
+        const data = mutationStore.listMutations({
+          type,
+          startDate,
+          endDate,
+          academicYear,
+          targetClass,
+          search,
+        });
+        const settings = readSettings();
+        const parts: string[] = [];
+        if (type && type !== 'ALL') parts.push(`Jenis: ${type}`);
+        if (academicYear && academicYear !== 'ALL') parts.push(`TA ${academicYear}`);
+        if (targetClass && targetClass !== 'ALL') parts.push(`Kelas ${targetClass}`);
+        if (startDate || endDate) {
+          parts.push(`Periode ${startDate || '...'} s.d. ${endDate || '...'}`);
+        }
+        const buffer = await buildMutationExcelBuffer({
+          settings,
+          items: data.items,
+          filterLabel: parts.length > 0 ? parts.join(' | ') : 'Semua Periode',
+        });
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="Rekap-Mutasi-Siswa-${getTodayJakartaIso()}.xlsx"`
+        );
+        res.send(buffer);
+      } catch {
+        res.status(500).json({ error: 'Gagal membuat laporan Excel mutasi siswa.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // ANNOUNCEMENTS (PENGUMUMAN & PAPAN PENGUMUMAN) ROUTES
+  // =========================================================================
+
+  app.get(
+    '/api/announcements',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU', 'DASHBOARD_INFO'),
+    (req: AuthedRequest, res) => {
+      try {
+        const result = announcementStore.listAnnouncements({
+          status:
+            req.authUser?.role === 'DASHBOARD_INFO'
+              ? 'AKTIF'
+              : typeof req.query.status === 'string'
+                ? req.query.status
+                : '',
+          category: typeof req.query.category === 'string' ? req.query.category : '',
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+        });
+        res.json(result);
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat daftar pengumuman.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/announcements',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '10mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const announcement = announcementStore.createAnnouncement(
+          req.body || {},
+          actorName
+        );
+        firestoreBridge.schedulePush();
+        res.status(201).json({ announcement });
+      } catch (err) {
+        if (err instanceof AnnouncementStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan pengumuman.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/announcements/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '10mb' }),
+    (req, res) => {
+      try {
+        const { record, replacedFileId } = announcementStore.updateAnnouncement(
+          req.params.id,
+          req.body || {}
+        );
+        if (replacedFileId) {
+          void firestoreBridge.deleteAnnouncementFile(replacedFileId);
+        }
+        firestoreBridge.schedulePush();
+        res.json({ announcement: record });
+      } catch (err) {
+        if (err instanceof AnnouncementStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui pengumuman.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/announcements/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        const { deletedFileId } = announcementStore.deleteAnnouncement(req.params.id);
+        void firestoreBridge.deleteAnnouncement(req.params.id, deletedFileId);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof AnnouncementStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus pengumuman.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/announcements/:id/attachment',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU', 'DASHBOARD_INFO'),
+    (req, res) => {
+      try {
+        const fileInfo = announcementStore.getAttachmentFile(req.params.id);
+        if (!fileInfo) {
+          res.status(404).json({ error: 'Lampiran pengumuman tidak ditemukan.' });
+          return;
+        }
+        const safeOriginal = path
+          .basename(fileInfo.meta.originalName || fileInfo.meta.fileName)
+          .replace(/["\r\n]/g, '_');
+        res.setHeader('Content-Type', fileInfo.meta.mimeType || 'application/octet-stream');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Disposition', `inline; filename="${safeOriginal}"`);
+        res.sendFile(fileInfo.filePath);
+      } catch {
+        res.status(500).json({ error: 'Gagal membaca lampiran pengumuman.' });
       }
     }
   );

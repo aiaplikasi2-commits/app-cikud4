@@ -33,6 +33,7 @@ interface StudentListPageProps {
   onOpenProfil?: () => void;
   onBack: () => void;
   onCreateLetterForStudent?: (student: StudentRecord) => void;
+  onNavigateMutations?: () => void;
 }
 
 function formatBirthDate(value: string): string {
@@ -83,6 +84,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   onOpenProfil,
   onBack,
   onCreateLetterForStudent,
+  onNavigateMutations,
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const cleanAssignedClass = assignedClass.trim();
@@ -257,39 +259,51 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           </div>
         </div>
 
-        {isOperator && (
-          <div className="relative z-10 flex flex-wrap items-center gap-2">
-            {rombels.length > 0 && (
+        <div className="relative z-10 flex flex-wrap items-center gap-2">
+          {onNavigateMutations && (
+            <button
+              type="button"
+              onClick={onNavigateMutations}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              Rekap Mutasi
+            </button>
+          )}
+          {isOperator && (
+            <>
+              {rombels.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleOpenPromote}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowRightLeft className="w-4 h-4" />
+                  Naik / Pindah Rombel
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleOpenPromote}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                onClick={() => setImportOpen(true)}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
-                <ArrowRightLeft className="w-4 h-4" />
-                Naik / Pindah Rombel
+                <FileSpreadsheet className="w-4 h-4" />
+                Import Excel
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              Import Excel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingStudent(null);
-                setFormOpen(true);
-              }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingStudent(null);
+                  setFormOpen(true);
+                }}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Tambah
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Notifikasi */}

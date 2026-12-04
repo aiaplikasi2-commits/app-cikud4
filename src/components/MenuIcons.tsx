@@ -579,3 +579,61 @@ export const SppdIcon: React.FC<IconProps> = ({
     </svg>
   );
 };
+
+export const MutasiSiswaIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-card`} x1="14" y1="14" x2="62" y2="60" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#D1FAE5" />
+        </linearGradient>
+        <linearGradient id={`${uid}-badge`} x1="46" y1="40" x2="68" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#34D399" />
+          <stop offset="1" stopColor="#059669" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#064E3B" fillOpacity="0.22" />
+      <rect x="14" y="15" width="46" height="44" rx="7" fill={`url(#${uid}-card)`} stroke="#065F46" strokeWidth="1.5" />
+      {/* Incoming / Outgoing Arrows */}
+      <path d="M23 30H45M45 30L39.5 24.5M45 30L39.5 35.5" stroke="#059669" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M51 44H29M29 44L34.5 38.5M29 44L34.5 49.5" stroke="#D97706" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      {/* Synced Student Badge */}
+      <circle cx="57" cy="51" r="11.5" fill={`url(#${uid}-badge)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <circle cx="57" cy="48.5" r="3" fill="#FFFFFF" />
+      <path d="M51.8 55.8C52.6 53.6 54.6 52.5 57 52.5C59.4 52.5 61.4 53.6 62.2 55.8" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+};
+
+export const PengumumanIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-board`} x1="14" y1="16" x2="62" y2="58" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#FFE4E6" />
+        </linearGradient>
+        <linearGradient id={`${uid}-horn`} x1="42" y1="36" x2="68" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FB7185" />
+          <stop offset="1" stopColor="#BE123C" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#881337" fillOpacity="0.22" />
+      <rect x="13" y="16" width="48" height="42" rx="7" fill={`url(#${uid}-board)`} stroke="#9F1239" strokeWidth="1.5" />
+      <rect x="19" y="23" width="26" height="5" rx="2.5" fill="#E11D48" />
+      <line x1="19" y1="34" x2="46" y2="34" stroke="#881337" strokeWidth="2.4" strokeLinecap="round" strokeOpacity="0.7" />
+      <line x1="19" y1="41" x2="39" y2="41" stroke="#BE123C" strokeWidth="2.2" strokeLinecap="round" strokeOpacity="0.5" />
+      <circle cx="56" cy="49" r="12" fill={`url(#${uid}-horn)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M51 50.5L60.5 44.5V54.5L51 50.5Z" fill="#FFFFFF" stroke="#FFFFFF" strokeWidth="1.2" strokeLinejoin="round" />
+      <path d="M50 48.2V51.8" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+};
+

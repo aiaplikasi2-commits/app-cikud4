@@ -82,6 +82,20 @@ import type {
   StaffAttendanceSheet,
   StaffAttendanceStatus,
 } from '../src/types/schoolOps.ts';
+import {
+  DEFAULT_NIPD_CONFIG,
+  type NipdConfig,
+  type StudentMutationRecord,
+  type StudentMutationStoreSnapshot,
+} from '../src/types/mutation.ts';
+import type {
+  AnnouncementAttachmentMeta,
+  AnnouncementCategory,
+  AnnouncementFileSyncPayload,
+  AnnouncementPriority,
+  AnnouncementRecord,
+  AnnouncementStoreSnapshot,
+} from '../src/types/announcement.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,6 +105,7 @@ const DEFAULT_OWNER_UID = 'server_admin';
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
+const NIPD_CONFIG_DOC_ID = 'nipd_config';
 const KGB_FILE_CHUNK_LENGTH = 700_000;
 const RETRY_COOLDOWN_MS = 15_000;
 
@@ -129,6 +144,9 @@ export interface BridgeSnapshotPayload {
   sarpras: SarprasStoreSnapshot;
   schoolOps: SchoolOpsStoreSnapshot;
   schoolDocFiles: SchoolDocumentChunkSyncPayload[];
+  studentMutations?: StudentMutationStoreSnapshot;
+  announcements?: AnnouncementStoreSnapshot;
+  announcementFiles?: AnnouncementFileSyncPayload[];
 }
 
 export interface BridgeRestoreIncoming {
@@ -149,6 +167,9 @@ export interface BridgeRestoreIncoming {
   sarpras: SarprasStoreSnapshot;
   schoolOps: SchoolOpsStoreSnapshot;
   schoolDocFiles: SchoolDocumentChunkSyncPayload[];
+  studentMutations?: StudentMutationStoreSnapshot;
+  announcements?: AnnouncementStoreSnapshot;
+  announcementFiles?: AnnouncementFileSyncPayload[];
 }
 
 export interface BridgeSyncResult {
@@ -420,6 +441,36 @@ function buildStudentPayload(
       beratBadan: cut(s.beratBadan, 20),
       tinggiBadan: cut(s.tinggiBadan, 20),
       lingkarKepala: cut(s.lingkarKepala, 20),
+      statusMutasi:
+        s.statusMutasi === 'KELUAR'
+          ? 'KELUAR'
+          : s.statusMutasi === 'LULUS'
+            ? 'LULUS'
+            : 'AKTIF',
+      ...(s.mutationInfo
+        ? {
+            mutationInfo: {
+              type: s.mutationInfo.type === 'KELUAR' ? 'KELUAR' : 'MASUK',
+              date: cut(s.mutationInfo.date, 40),
+              schoolName: cut(s.mutationInfo.schoolName, 200),
+              reason: cut(s.mutationInfo.reason, 400),
+              letterId: cut(s.mutationInfo.letterId, 128),
+              letterNumber: cut(s.mutationInfo.letterNumber, 120),
+              recordedAt: cut(s.mutationInfo.recordedAt, 64),
+            },
+          }
+        : {}),
+      ...(Array.isArray(s.classHistory) && s.classHistory.length > 0
+        ? {
+            classHistory: s.classHistory.slice(-30).map((h) => ({
+              fromRombel: cut(h.fromRombel, 80),
+              toRombel: cut(h.toRombel, 80),
+              changedAt: cut(h.changedAt, 64),
+              reason: cut(h.reason, 180),
+              academicYear: cut(h.academicYear, 40),
+            })),
+          }
+        : {}),
     },
     clientCreatedAt: cut(s.createdAt, 64),
     clientUpdatedAt: cut(s.updatedAt, 64),
@@ -576,6 +627,11 @@ function buildLetterPayload(
       requirementClause: cut(d?.requirementClause, 500),
       closingClause: cut(d?.closingClause, 500),
       nipdNisn: cut(d?.nipdNisn, 80),
+      nisn: cut(d?.nisn, 40),
+      nipd: cut(d?.nipd, 40),
+      autoGenerateNipd: d?.autoGenerateNipd !== false,
+      mutationDate: cut(d?.mutationDate, 40),
+      syncedStudentId: cut(d?.syncedStudentId, 128),
       parentName: cut(d?.parentName, 150),
       parentJob: cut(d?.parentJob, 100),
       destinationSchool: cut(d?.destinationSchool, 180),
@@ -1135,6 +1191,48 @@ function fromCloudStudentDoc(data: DocumentData): StudentRecord {
     beratBadan: String(details.beratBadan ?? ''),
     tinggiBadan: String(details.tinggiBadan ?? ''),
     lingkarKepala: String(details.lingkarKepala ?? ''),
+    statusMutasi:
+      details.statusMutasi === 'KELUAR'
+        ? 'KELUAR'
+        : details.statusMutasi === 'LULUS'
+          ? 'LULUS'
+          : 'AKTIF',
+    mutationInfo:
+      details.mutationInfo && typeof details.mutationInfo === 'object'
+        ? {
+            type:
+              (details.mutationInfo as Record<string, unknown>).type === 'KELUAR'
+                ? 'KELUAR'
+                : 'MASUK',
+            date: String((details.mutationInfo as Record<string, unknown>).date ?? ''),
+            schoolName: String(
+              (details.mutationInfo as Record<string, unknown>).schoolName ?? ''
+            ),
+            reason: String(
+              (details.mutationInfo as Record<string, unknown>).reason ?? ''
+            ),
+            letterId: String(
+              (details.mutationInfo as Record<string, unknown>).letterId ?? ''
+            ),
+            letterNumber: String(
+              (details.mutationInfo as Record<string, unknown>).letterNumber ?? ''
+            ),
+            recordedAt: String(
+              (details.mutationInfo as Record<string, unknown>).recordedAt ?? ''
+            ),
+          }
+        : undefined,
+    classHistory: Array.isArray(details.classHistory)
+      ? details.classHistory
+          .filter((h) => h && typeof h === 'object')
+          .map((h) => ({
+            fromRombel: String((h as Record<string, unknown>).fromRombel ?? ''),
+            toRombel: String((h as Record<string, unknown>).toRombel ?? ''),
+            changedAt: String((h as Record<string, unknown>).changedAt ?? ''),
+            reason: String((h as Record<string, unknown>).reason ?? ''),
+            academicYear: String((h as Record<string, unknown>).academicYear ?? ''),
+          }))
+      : undefined,
     createdAt: String(data.clientCreatedAt ?? ''),
     updatedAt: String(data.clientUpdatedAt ?? ''),
   };
@@ -1369,6 +1467,14 @@ function fromCloudLetterDoc(data: DocumentData): LetterRecord {
       requirementClause: String(payload.requirementClause ?? ''),
       closingClause: String(payload.closingClause ?? ''),
       nipdNisn: String(payload.nipdNisn ?? ''),
+      nisn: String(payload.nisn ?? ''),
+      nipd: String(payload.nipd ?? ''),
+      autoGenerateNipd: payload.autoGenerateNipd !== false,
+      mutationDate: String(payload.mutationDate ?? ''),
+      syncedStudentId:
+        typeof payload.syncedStudentId === 'string' && payload.syncedStudentId.trim()
+          ? payload.syncedStudentId.trim()
+          : null,
       parentName: String(payload.parentName ?? ''),
       parentJob: String(payload.parentJob ?? ''),
       destinationSchool: String(payload.destinationSchool ?? ''),
@@ -2265,6 +2371,293 @@ function reassembleSchoolDocChunks(
   return result;
 }
 
+function buildNipdConfigPayload(
+  config: NipdConfig,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: NIPD_CONFIG_DOC_ID,
+    kind: 'NIPD_CONFIG',
+    prefix: cut(config.prefix, 20),
+    separator: cut(config.separator, 5),
+    yearFormat:
+      config.yearFormat === 'NONE' || config.yearFormat === 'YYYY'
+        ? config.yearFormat
+        : 'YY',
+    digits: Math.max(3, Math.min(6, Math.round(Number(config.digits || 4)))),
+    nextSequence: Math.max(1, Math.round(Number(config.nextSequence || 1))),
+    autoGenerateOnAccept: config.autoGenerateOnAccept !== false,
+    clientUpdatedAt: cut(config.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudNipdConfig(data: DocumentData): NipdConfig {
+  const yf = String(data.yearFormat ?? '').toUpperCase();
+  return {
+    prefix: String(data.prefix ?? ''),
+    separator: String(data.separator ?? ''),
+    yearFormat: yf === 'NONE' || yf === 'YYYY' ? yf : 'YY',
+    digits: Math.max(3, Math.min(6, Math.round(Number(data.digits ?? 4)))),
+    nextSequence: Math.max(1, Math.round(Number(data.nextSequence ?? 1))),
+    autoGenerateOnAccept: data.autoGenerateOnAccept !== false,
+    updatedAt:
+      typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt
+        ? data.clientUpdatedAt
+        : null,
+  };
+}
+
+function buildStudentMutationPayload(
+  m: StudentMutationRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(m.id, 128),
+    kind: 'MUTATION_RECORD',
+    mutationType: m.mutationType === 'KELUAR' ? 'KELUAR' : 'MASUK',
+    studentId: cut(m.studentId, 128),
+    studentName: cut(m.studentName, 200) || 'Siswa',
+    nisn: cut(m.nisn, 40),
+    nipd: cut(m.nipd, 40),
+    birthPlace: cut(m.birthPlace, 120),
+    birthDate: cut(m.birthDate, 40),
+    gender: cut(m.gender, 20),
+    originSchool: cut(m.originSchool, 200),
+    destinationSchool: cut(m.destinationSchool, 200),
+    mutationDate: cut(m.mutationDate, 20),
+    academicYear: cut(m.academicYear, 40),
+    targetClass: cut(m.targetClass, 80),
+    letterId: cut(m.letterId, 128),
+    letterNumber: cut(m.letterNumber, 120),
+    reasonOrNote: cut(m.reasonOrNote, 500),
+    createdByName: cut(m.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(m.createdAt, 64),
+    clientUpdatedAt: cut(m.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudStudentMutationDoc(data: DocumentData): StudentMutationRecord {
+  return {
+    id: String(data.id ?? ''),
+    mutationType: data.mutationType === 'KELUAR' ? 'KELUAR' : 'MASUK',
+    studentId:
+      typeof data.studentId === 'string' && data.studentId.trim()
+        ? data.studentId.trim()
+        : null,
+    studentName: String(data.studentName ?? ''),
+    nisn: String(data.nisn ?? ''),
+    nipd: String(data.nipd ?? ''),
+    birthPlace: String(data.birthPlace ?? ''),
+    birthDate: String(data.birthDate ?? ''),
+    gender: String(data.gender ?? ''),
+    originSchool: String(data.originSchool ?? ''),
+    destinationSchool: String(data.destinationSchool ?? ''),
+    mutationDate: String(data.mutationDate ?? ''),
+    academicYear: String(data.academicYear ?? ''),
+    targetClass: String(data.targetClass ?? ''),
+    letterId:
+      typeof data.letterId === 'string' && data.letterId.trim()
+        ? data.letterId.trim()
+        : null,
+    letterNumber: String(data.letterNumber ?? ''),
+    reasonOrNote: String(data.reasonOrNote ?? ''),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function sanitizeAnnCategory(val: unknown): AnnouncementCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'AKADEMIK' ||
+    s === 'KESISWAAN' ||
+    s === 'KEGIATAN' ||
+    s === 'DINAS' ||
+    s === 'RAPAT' ||
+    s === 'LAINNYA'
+  ) {
+    return s;
+  }
+  return 'UMUM';
+}
+
+function sanitizeAnnPriority(val: unknown): AnnouncementPriority {
+  return String(val ?? '').trim().toUpperCase() === 'PENTING'
+    ? 'PENTING'
+    : 'NORMAL';
+}
+
+function buildAnnouncementPayload(
+  a: AnnouncementRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(a.id, 128),
+    title: cut(a.title, 200) || 'Pengumuman',
+    content: cut(a.content, 4000),
+    category: sanitizeAnnCategory(a.category),
+    priority: sanitizeAnnPriority(a.priority),
+    createdDate: cut(a.createdDate, 20),
+    startDate: cut(a.startDate, 20),
+    endDate: cut(a.endDate, 20),
+    attachment: a.attachment
+      ? {
+          fileId: cut(a.attachment.fileId, 128),
+          fileName: cut(a.attachment.fileName, 200),
+          originalName: cut(a.attachment.originalName, 200),
+          mimeType: cut(a.attachment.mimeType, 80),
+          size: Math.round(clampKgbNum(a.attachment.size, 0, 10_485_760, 0)),
+          uploadedAt: cut(a.attachment.uploadedAt, 64),
+        }
+      : null,
+    createdByName: cut(a.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(a.createdAt, 64),
+    clientUpdatedAt: cut(a.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudAnnouncementDoc(data: DocumentData): AnnouncementRecord {
+  const attRaw =
+    data.attachment && typeof data.attachment === 'object'
+      ? (data.attachment as Record<string, unknown>)
+      : null;
+  const attachment: AnnouncementAttachmentMeta | null =
+    attRaw && attRaw.fileId
+      ? {
+          fileId: String(attRaw.fileId ?? ''),
+          fileName: String(attRaw.fileName ?? ''),
+          originalName: String(attRaw.originalName ?? ''),
+          mimeType: String(attRaw.mimeType ?? 'application/octet-stream'),
+          size: Math.round(clampKgbNum(attRaw.size, 0, 10_485_760, 0)),
+          uploadedAt: String(attRaw.uploadedAt ?? ''),
+        }
+      : null;
+
+  return {
+    id: String(data.id ?? ''),
+    title: String(data.title ?? ''),
+    content: String(data.content ?? ''),
+    category: sanitizeAnnCategory(data.category),
+    priority: sanitizeAnnPriority(data.priority),
+    createdDate: String(data.createdDate ?? ''),
+    startDate: String(data.startDate ?? ''),
+    endDate: String(data.endDate ?? ''),
+    attachment,
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function buildAnnouncementFileChunkPayloads(
+  file: AnnouncementFileSyncPayload,
+  ownerUid: string,
+  existingMap: Map<string, DocumentData>
+): Array<{ chunkDocId: string; data: Record<string, unknown> }> {
+  const dataUrl = String(file.dataUrl || '');
+  if (!dataUrl || !file.fileId) return [];
+
+  const slices: string[] = [];
+  for (let i = 0; i < dataUrl.length; i += KGB_FILE_CHUNK_LENGTH) {
+    slices.push(dataUrl.slice(i, i + KGB_FILE_CHUNK_LENGTH));
+  }
+  if (slices.length === 0 || slices.length > 32) return [];
+
+  const allowedMime = [
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+  ].includes(file.mimeType)
+    ? file.mimeType
+    : 'application/pdf';
+
+  return slices.map((chunkStr, idx) => {
+    const chunkDocId = `${cut(file.fileId, 110)}_p${idx}`;
+    const prev = existingMap.get(chunkDocId);
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    return {
+      chunkDocId,
+      data: {
+        ownerUid: effectiveOwner,
+        id: chunkDocId,
+        fileId: cut(file.fileId, 128),
+        announcementId: cut(file.announcementId, 128),
+        chunkIndex: idx,
+        totalChunks: slices.length,
+        fileName: cut(file.fileName, 200) || 'lampiran-pengumuman',
+        originalName: cut(file.originalName, 200),
+        mimeType: allowedMime,
+        size: Math.round(clampKgbNum(file.size, 0, 10_485_760, 0)),
+        dataUrlChunk: chunkStr,
+        clientUpdatedAt: cut(file.updatedAt, 64),
+        createdAt: prev?.createdAt || FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+    };
+  });
+}
+
+function reassembleAnnouncementFileChunks(
+  chunksMap: Map<string, DocumentData>
+): AnnouncementFileSyncPayload[] {
+  const byFile = new Map<string, DocumentData[]>();
+  chunksMap.forEach((val) => {
+    const fileId = String(val.fileId ?? '').trim();
+    if (!fileId) return;
+    const list = byFile.get(fileId) || [];
+    list.push(val);
+    byFile.set(fileId, list);
+  });
+
+  const result: AnnouncementFileSyncPayload[] = [];
+  for (const [fileId, chunks] of byFile.entries()) {
+    const sorted = chunks
+      .slice()
+      .sort((a, b) => Number(a.chunkIndex ?? 0) - Number(b.chunkIndex ?? 0));
+    const totalChunks = Number(sorted[0]?.totalChunks ?? 0);
+    if (!totalChunks || sorted.length !== totalChunks) continue;
+    let validSequence = true;
+    for (let i = 0; i < sorted.length; i++) {
+      if (Number(sorted[i]?.chunkIndex ?? -1) !== i) {
+        validSequence = false;
+        break;
+      }
+    }
+    if (!validSequence) continue;
+
+    const dataUrl = sorted.map((c) => String(c.dataUrlChunk ?? '')).join('');
+    if (!dataUrl.startsWith('data:')) continue;
+    result.push({
+      fileId,
+      announcementId: String(sorted[0]?.announcementId ?? ''),
+      fileName: String(sorted[0]?.fileName ?? 'lampiran-pengumuman'),
+      originalName: String(
+        sorted[0]?.originalName ?? sorted[0]?.fileName ?? 'lampiran-pengumuman'
+      ),
+      mimeType: String(sorted[0]?.mimeType ?? 'application/pdf'),
+      size: Number(sorted[0]?.size ?? 0),
+      dataUrl,
+      updatedAt: String(sorted[0]?.clientUpdatedAt ?? ''),
+    });
+  }
+  return result;
+}
+
 export function createFirestoreBridge(deps: {
   getSnapshot: () => BridgeSnapshotPayload;
   applyIncomingRestore: (incoming: BridgeRestoreIncoming) => number;
@@ -2348,6 +2741,9 @@ export function createFirestoreBridge(deps: {
         loansMap,
         schoolOpsMap,
         schoolDocChunksMap,
+        studentMutationsMap,
+        announcementsMap,
+        announcementFilesMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -2367,6 +2763,9 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'libraryLoans'),
         fetchCollectionMap(db, 'schoolOps'),
         fetchCollectionMap(db, 'schoolDocChunks'),
+        fetchCollectionMap(db, 'studentMutations'),
+        fetchCollectionMap(db, 'announcements'),
+        fetchCollectionMap(db, 'announcementFiles'),
       ]);
 
       let restoredCount = 0;
@@ -2553,6 +2952,29 @@ export function createFirestoreBridge(deps: {
         });
         const schoolDocFiles = reassembleSchoolDocChunks(schoolDocChunksMap);
 
+        let nipdConfig: NipdConfig = { ...DEFAULT_NIPD_CONFIG };
+        const mutationItems: StudentMutationRecord[] = [];
+        studentMutationsMap.forEach((val, docId) => {
+          if (val.kind === 'NIPD_CONFIG' || docId === NIPD_CONFIG_DOC_ID) {
+            nipdConfig = fromCloudNipdConfig(val);
+          } else if (val.kind === 'MUTATION_RECORD') {
+            const parsed = fromCloudStudentMutationDoc(val);
+            if (parsed.id && parsed.studentName) {
+              mutationItems.push(parsed);
+            }
+          }
+        });
+
+        const announcementItems: AnnouncementRecord[] = [];
+        announcementsMap.forEach((val) => {
+          const parsed = fromCloudAnnouncementDoc(val);
+          if (parsed.id && parsed.title) {
+            announcementItems.push(parsed);
+          }
+        });
+        const announcementFiles =
+          reassembleAnnouncementFileChunks(announcementFilesMap);
+
         const incomingSettings: SchoolSettings = {
           identity: {
             schoolName: String(sd.schoolName ?? ''),
@@ -2604,6 +3026,13 @@ export function createFirestoreBridge(deps: {
           sarpras: { inventory, books, loans },
           schoolOps: { staffSheets, guests, incidents, documents },
           schoolDocFiles,
+          studentMutations: { config: nipdConfig, items: mutationItems },
+          announcements: {
+            items: announcementItems,
+            deletedIds: [],
+            deletedFileIds: [],
+          },
+          announcementFiles,
         });
       }
 
@@ -2630,7 +3059,10 @@ export function createFirestoreBridge(deps: {
         Object.keys(snapshot.schoolOps?.staffSheets || {}).length > 0 ||
         (snapshot.schoolOps?.guests || []).length > 0 ||
         (snapshot.schoolOps?.incidents || []).length > 0 ||
-        (snapshot.schoolOps?.documents || []).length > 0;
+        (snapshot.schoolOps?.documents || []).length > 0 ||
+        (snapshot.studentMutations?.items || []).length > 0 ||
+        Boolean(snapshot.studentMutations?.config?.updatedAt) ||
+        (snapshot.announcements?.items || []).length > 0;
 
       let pushedCount = 0;
       const existingSchoolData = schoolSnap.exists ? schoolSnap.data() : null;
@@ -3069,6 +3501,81 @@ export function createFirestoreBridge(deps: {
           }
         }
 
+        if (snapshot.studentMutations?.config) {
+          const prevCfg = studentMutationsMap.get(NIPD_CONFIG_DOC_ID);
+          const cfgTs = snapshot.studentMutations.config.updatedAt || '';
+          if (!prevCfg || (cfgTs && prevCfg.clientUpdatedAt !== cfgTs)) {
+            ops.push({
+              ref: schoolRef.collection('studentMutations').doc(NIPD_CONFIG_DOC_ID),
+              data: buildNipdConfigPayload(
+                snapshot.studentMutations.config,
+                String(prevCfg?.ownerUid || ownerUid),
+                prevCfg?.createdAt
+              ),
+            });
+          }
+        }
+
+        for (const mut of snapshot.studentMutations?.items || []) {
+          if (!mut?.id) continue;
+          const prev = studentMutationsMap.get(mut.id);
+          if (prev && prev.clientUpdatedAt === mut.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('studentMutations').doc(mut.id),
+            data: buildStudentMutationPayload(
+              mut,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        const deletedAnnSet = new Set(snapshot.announcements?.deletedIds || []);
+        for (const ann of snapshot.announcements?.items || []) {
+          if (!ann?.id || deletedAnnSet.has(ann.id)) continue;
+          const prev = announcementsMap.get(ann.id);
+          if (prev && prev.clientUpdatedAt === ann.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('announcements').doc(ann.id),
+            data: buildAnnouncementPayload(
+              ann,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        const deletedAnnFileSet = new Set(
+          snapshot.announcements?.deletedFileIds || []
+        );
+        for (const filePayload of snapshot.announcementFiles || []) {
+          if (
+            !filePayload?.fileId ||
+            deletedAnnFileSet.has(filePayload.fileId) ||
+            deletedAnnSet.has(filePayload.announcementId)
+          ) {
+            continue;
+          }
+          const firstChunkId = `${cut(filePayload.fileId, 110)}_p0`;
+          const prevFirst = announcementFilesMap.get(firstChunkId);
+          if (prevFirst && prevFirst.clientUpdatedAt === filePayload.updatedAt) {
+            continue;
+          }
+          const chunks = buildAnnouncementFileChunkPayloads(
+            filePayload,
+            ownerUid,
+            announcementFilesMap
+          );
+          for (const chunk of chunks) {
+            ops.push({
+              ref: schoolRef
+                .collection('announcementFiles')
+                .doc(chunk.chunkDocId),
+              data: chunk.data,
+            });
+          }
+        }
+
         const deleteRefs: DocumentReference[] = [];
         for (const deletedId of deletedNotifSet) {
           if (notificationsMap.has(deletedId)) {
@@ -3088,6 +3595,24 @@ export function createFirestoreBridge(deps: {
             const kid = String(chunkData.kgbId ?? '');
             if (deletedKgbFileSet.has(fid) || deletedKgbSet.has(kid)) {
               deleteRefs.push(schoolRef.collection('kgbFiles').doc(chunkId));
+            }
+          });
+        }
+        for (const deletedAnnId of deletedAnnSet) {
+          if (announcementsMap.has(deletedAnnId)) {
+            deleteRefs.push(
+              schoolRef.collection('announcements').doc(deletedAnnId)
+            );
+          }
+        }
+        if (deletedAnnFileSet.size > 0 || deletedAnnSet.size > 0) {
+          announcementFilesMap.forEach((chunkData, chunkId) => {
+            const fid = String(chunkData.fileId ?? '');
+            const aid = String(chunkData.announcementId ?? '');
+            if (deletedAnnFileSet.has(fid) || deletedAnnSet.has(aid)) {
+              deleteRefs.push(
+                schoolRef.collection('announcementFiles').doc(chunkId)
+              );
             }
           });
         }
@@ -3330,6 +3855,46 @@ export function createFirestoreBridge(deps: {
     }
   }
 
+  async function deleteAnnouncementFileChunks(
+    fileId: string | null,
+    announcementId?: string
+  ): Promise<void> {
+    if ((!fileId && !announcementId) || unconfigured) return;
+    const db = getDb();
+    if (!db) return;
+    if (!connected && Date.now() - lastAttemptAt < RETRY_COOLDOWN_MS) return;
+    try {
+      const col = db
+        .collection('schools')
+        .doc(SCHOOL_ID)
+        .collection('announcementFiles');
+      const snap = await col.get();
+      const batch = db.batch();
+      let count = 0;
+      snap.forEach((d) => {
+        const val = d.data();
+        const matchFile = fileId && String(val.fileId ?? '') === fileId;
+        const matchAnn =
+          announcementId && String(val.announcementId ?? '') === announcementId;
+        if (matchFile || matchAnn) {
+          batch.delete(d.ref);
+          count++;
+        }
+      });
+      if (count > 0) {
+        await batch.commit();
+      }
+      connected = true;
+      reason = 'OK';
+    } catch (err) {
+      if (isPermissionDeniedError(err)) {
+        connected = false;
+        reason = 'PERMISSION_DENIED';
+        lastAttemptAt = Date.now();
+      }
+    }
+  }
+
   function getStatus(): CloudBridgeStatus {
     return {
       connected,
@@ -3377,5 +3942,15 @@ export function createFirestoreBridge(deps: {
       await deleteDoc('schoolOps', docId);
       await deleteSchoolDocChunks(docId);
     },
+    deleteStudentMutation: (id: string) => deleteDoc('studentMutations', id),
+    deleteAnnouncement: async (
+      announcementId: string,
+      fileId?: string | null
+    ) => {
+      await deleteDoc('announcements', announcementId);
+      await deleteAnnouncementFileChunks(fileId || null, announcementId);
+    },
+    deleteAnnouncementFile: (fileId: string | null) =>
+      deleteAnnouncementFileChunks(fileId),
   };
 }

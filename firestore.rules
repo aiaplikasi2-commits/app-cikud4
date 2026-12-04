@@ -162,8 +162,16 @@ service cloud.firestore {
           'ayah', 'ibu', 'wali', 'sekolahAsal', 'skhun', 'noPesertaUjianNasional',
           'noSeriIjazah', 'penerimaKps', 'noKps', 'penerimaKip', 'nomorKip',
           'namaDiKip', 'nomorKks', 'bank', 'nomorRekeningBank', 'rekeningAtasNama',
-          'layakPip', 'alasanLayakPip', 'beratBadan', 'tinggiBadan', 'lingkarKepala'
+          'layakPip', 'alasanLayakPip', 'beratBadan', 'tinggiBadan', 'lingkarKepala',
+          'statusMutasi', 'mutationInfo', 'classHistory'
         ])
+        && (!('statusMutasi' in data.details) || data.details.statusMutasi in ['AKTIF', 'KELUAR', 'LULUS'])
+        && (!('mutationInfo' in data.details) || (data.details.mutationInfo is map && data.details.mutationInfo.size() <= 10))
+        && (!('classHistory' in data.details) || (
+          data.details.classHistory is list
+          && data.details.classHistory.size() <= 30
+          && (data.details.classHistory.size() == 0 || data.details.classHistory[0] is map)
+        ))
         && isValidStr(data.clientCreatedAt, 64)
         && isValidStr(data.clientUpdatedAt, 64)
         && data.createdAt is timestamp
@@ -243,7 +251,8 @@ service cloud.firestore {
           'studentId', 'studentName', 'birthPlace', 'birthDate',
           'gender', 'religion', 'address', 'originSchool', 'targetClass',
           'requirementClause', 'closingClause',
-          'nipdNisn', 'parentName', 'parentJob', 'destinationSchool',
+          'nipdNisn', 'nisn', 'nipd', 'autoGenerateNipd', 'mutationDate', 'syncedStudentId',
+          'parentName', 'parentJob', 'destinationSchool',
           'transferReason', 'paperSize',
           'showKop', 'showSignatureAssets',
           'customTitle', 'customSubject', 'customAttachment',
@@ -251,6 +260,11 @@ service cloud.firestore {
           'customUseSettingsSigner', 'customSignerPosition',
           'customSignerName', 'customSignerNip'
         ])
+        && (!('nisn' in data.data) || isValidStr(data.data.nisn, 40))
+        && (!('nipd' in data.data) || isValidStr(data.data.nipd, 40))
+        && (!('autoGenerateNipd' in data.data) || data.data.autoGenerateNipd is bool)
+        && (!('mutationDate' in data.data) || isValidStr(data.data.mutationDate, 40))
+        && (!('syncedStudentId' in data.data) || isValidStr(data.data.syncedStudentId, 128))
         && isValidStr(data.clientCreatedAt, 64)
         && isValidStr(data.clientUpdatedAt, 64)
         && data.createdAt is timestamp
@@ -688,6 +702,149 @@ service cloud.firestore {
           'showKop', 'showSignatureAssets', 'backPage'
         ])
         && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNipdConfigDoc(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'kind', 'prefix', 'separator', 'yearFormat',
+          'digits', 'nextSequence', 'autoGenerateOnAccept',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'kind', 'prefix', 'separator', 'yearFormat',
+          'digits', 'nextSequence', 'autoGenerateOnAccept',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.kind == 'NIPD_CONFIG'
+        && isValidStr(data.prefix, 20)
+        && isValidStr(data.separator, 5)
+        && data.yearFormat in ['NONE', 'YY', 'YYYY']
+        && data.digits is number && data.digits >= 3 && data.digits <= 6
+        && data.nextSequence is number && data.nextSequence >= 1 && data.nextSequence <= 1000000
+        && data.autoGenerateOnAccept is bool
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMutationRecordDoc(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'kind', 'mutationType', 'studentId', 'studentName',
+          'nisn', 'nipd', 'birthPlace', 'birthDate', 'gender',
+          'originSchool', 'destinationSchool', 'mutationDate', 'academicYear',
+          'targetClass', 'letterId', 'letterNumber', 'reasonOrNote',
+          'createdByName', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'kind', 'mutationType', 'studentId', 'studentName',
+          'nisn', 'nipd', 'birthPlace', 'birthDate', 'gender',
+          'originSchool', 'destinationSchool', 'mutationDate', 'academicYear',
+          'targetClass', 'letterId', 'letterNumber', 'reasonOrNote',
+          'createdByName', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.kind == 'MUTATION_RECORD'
+        && data.mutationType in ['MASUK', 'KELUAR']
+        && isValidStr(data.studentId, 128)
+        && isValidStr(data.studentName, 200) && data.studentName.size() >= 1
+        && isValidStr(data.nisn, 40)
+        && isValidStr(data.nipd, 40)
+        && isValidStr(data.birthPlace, 120)
+        && isValidStr(data.birthDate, 40)
+        && isValidStr(data.gender, 20)
+        && isValidStr(data.originSchool, 200)
+        && isValidStr(data.destinationSchool, 200)
+        && isValidStr(data.mutationDate, 20)
+        && isValidStr(data.academicYear, 40)
+        && isValidStr(data.targetClass, 80)
+        && isValidStr(data.letterId, 128)
+        && isValidStr(data.letterNumber, 120)
+        && isValidStr(data.reasonOrNote, 500)
+        && isValidStr(data.createdByName, 120)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentMutation(data) {
+      return (data.kind == 'NIPD_CONFIG' && isValidNipdConfigDoc(data))
+        || (data.kind == 'MUTATION_RECORD' && isValidMutationRecordDoc(data));
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'title', 'content', 'category', 'priority',
+          'createdDate', 'startDate', 'endDate', 'attachment',
+          'createdByName', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'title', 'content', 'category', 'priority',
+          'createdDate', 'startDate', 'endDate', 'attachment',
+          'createdByName', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.title, 200) && data.title.size() >= 1
+        && isValidStr(data.content, 4000)
+        && data.category in ['UMUM', 'AKADEMIK', 'KESISWAAN', 'KEGIATAN', 'DINAS', 'RAPAT', 'LAINNYA']
+        && data.priority in ['NORMAL', 'PENTING']
+        && isValidStr(data.createdDate, 20)
+        && isValidStr(data.startDate, 20)
+        && isValidStr(data.endDate, 20)
+        && (
+          data.attachment == null || (
+            data.attachment is map
+            && data.attachment.size() == 6
+            && data.attachment.keys().hasAll(['fileId', 'fileName', 'originalName', 'mimeType', 'size', 'uploadedAt'])
+            && data.attachment.keys().hasOnly(['fileId', 'fileName', 'originalName', 'mimeType', 'size', 'uploadedAt'])
+            && isValidId(data.attachment.fileId)
+            && isValidStr(data.attachment.fileName, 200)
+            && isValidStr(data.attachment.originalName, 200)
+            && isValidStr(data.attachment.mimeType, 80)
+            && data.attachment.size is number && data.attachment.size >= 0 && data.attachment.size <= 10485760
+            && isValidStr(data.attachment.uploadedAt, 64)
+          )
+        )
+        && isValidStr(data.createdByName, 120)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementFileChunk(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'fileId', 'announcementId', 'chunkIndex', 'totalChunks',
+          'fileName', 'originalName', 'mimeType', 'size', 'dataUrlChunk',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'fileId', 'announcementId', 'chunkIndex', 'totalChunks',
+          'fileName', 'originalName', 'mimeType', 'size', 'dataUrlChunk',
+          'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidId(data.fileId)
+        && isValidId(data.announcementId)
+        && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 32
+        && data.totalChunks is number && data.totalChunks >= 1 && data.totalChunks <= 32
+        && isValidStr(data.fileName, 200) && data.fileName.size() >= 1
+        && isValidStr(data.originalName, 200)
+        && data.mimeType in ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp']
+        && data.size is number && data.size >= 0 && data.size <= 10485760
+        && isValidStr(data.dataUrlChunk, 750000) && data.dataUrlChunk.size() >= 1
         && isValidStr(data.clientUpdatedAt, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1158,6 +1315,89 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(sppdId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /studentMutations/{mutationId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(mutationId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(mutationId) && isValidStudentMutation(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == mutationId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(mutationId) && isValidStudentMutation(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && (
+              (existing().kind == 'NIPD_CONFIG' && incoming().diff(existing()).affectedKeys().hasOnly([
+                'prefix', 'separator', 'yearFormat', 'digits',
+                'nextSequence', 'autoGenerateOnAccept', 'clientUpdatedAt', 'updatedAt'
+              ])) ||
+              (existing().kind == 'MUTATION_RECORD' && incoming().diff(existing()).affectedKeys().hasOnly([
+                'mutationType', 'studentId', 'studentName', 'nisn', 'nipd',
+                'birthPlace', 'birthDate', 'gender', 'originSchool', 'destinationSchool',
+                'mutationDate', 'academicYear', 'targetClass', 'letterId', 'letterNumber',
+                'reasonOrNote', 'createdByName', 'clientUpdatedAt', 'updatedAt'
+              ]))
+            ))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(mutationId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /announcements/{announcementId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(announcementId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(announcementId) && isValidAnnouncement(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == announcementId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(announcementId) && isValidAnnouncement(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'content', 'category', 'priority',
+              'createdDate', 'startDate', 'endDate', 'attachment',
+              'createdByName', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(announcementId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /announcementFiles/{chunkId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && isValidAnnouncementFileChunk(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == chunkId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && isValidAnnouncementFileChunk(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileId', 'announcementId', 'chunkIndex', 'totalChunks',
+              'fileName', 'originalName', 'mimeType', 'size', 'dataUrlChunk',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

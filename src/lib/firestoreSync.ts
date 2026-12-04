@@ -83,6 +83,20 @@ import type {
   StaffAttendanceStatus,
 } from '../types/schoolOps';
 import {
+  DEFAULT_NIPD_CONFIG,
+  type NipdConfig,
+  type StudentMutationRecord,
+  type StudentMutationStoreSnapshot,
+} from '../types/mutation';
+import type {
+  AnnouncementAttachmentMeta,
+  AnnouncementCategory,
+  AnnouncementFileSyncPayload,
+  AnnouncementPriority,
+  AnnouncementRecord,
+  AnnouncementStoreSnapshot,
+} from '../types/announcement';
+import {
   auth,
   db,
   handleFirestoreError,
@@ -111,9 +125,13 @@ const BOOKS_COL_PATH = `schools/${SCHOOL_ID}/libraryBooks`;
 const LOANS_COL_PATH = `schools/${SCHOOL_ID}/libraryLoans`;
 const SCHOOL_OPS_COL_PATH = `schools/${SCHOOL_ID}/schoolOps`;
 const SCHOOL_DOC_CHUNKS_COL_PATH = `schools/${SCHOOL_ID}/schoolDocChunks`;
+const STUDENT_MUTATIONS_COL_PATH = `schools/${SCHOOL_ID}/studentMutations`;
+const ANNOUNCEMENTS_COL_PATH = `schools/${SCHOOL_ID}/announcements`;
+const ANNOUNCEMENT_FILES_COL_PATH = `schools/${SCHOOL_ID}/announcementFiles`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
+const NIPD_CONFIG_DOC_ID = 'nipd_config';
 const KGB_FILE_CHUNK_LENGTH = 700_000;
 
 export interface CloudAssetPayload {
@@ -143,6 +161,9 @@ export interface ServerSyncSnapshot {
   sarpras?: SarprasStoreSnapshot;
   schoolOps?: SchoolOpsStoreSnapshot;
   schoolDocFiles?: SchoolDocumentChunkSyncPayload[];
+  studentMutations?: StudentMutationStoreSnapshot;
+  announcements?: AnnouncementStoreSnapshot;
+  announcementFiles?: AnnouncementFileSyncPayload[];
 }
 
 export interface CloudSyncSummary {
@@ -161,6 +182,8 @@ export interface CloudSyncSummary {
     finance: number;
     sarpras: number;
     schoolOps: number;
+    studentMutations?: number;
+    announcements?: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -178,6 +201,8 @@ export interface CloudSyncSummary {
     finance: number;
     sarpras: number;
     schoolOps: number;
+    studentMutations?: number;
+    announcements?: number;
     assets: number;
   };
 }
@@ -333,6 +358,36 @@ function buildStudentPayload(
       beratBadan: cut(s.beratBadan, 20),
       tinggiBadan: cut(s.tinggiBadan, 20),
       lingkarKepala: cut(s.lingkarKepala, 20),
+      statusMutasi:
+        s.statusMutasi === 'KELUAR'
+          ? 'KELUAR'
+          : s.statusMutasi === 'LULUS'
+            ? 'LULUS'
+            : 'AKTIF',
+      ...(s.mutationInfo
+        ? {
+            mutationInfo: {
+              type: s.mutationInfo.type === 'KELUAR' ? 'KELUAR' : 'MASUK',
+              date: cut(s.mutationInfo.date, 40),
+              schoolName: cut(s.mutationInfo.schoolName, 200),
+              reason: cut(s.mutationInfo.reason, 400),
+              letterId: cut(s.mutationInfo.letterId, 128),
+              letterNumber: cut(s.mutationInfo.letterNumber, 120),
+              recordedAt: cut(s.mutationInfo.recordedAt, 64),
+            },
+          }
+        : {}),
+      ...(Array.isArray(s.classHistory) && s.classHistory.length > 0
+        ? {
+            classHistory: s.classHistory.slice(-30).map((h) => ({
+              fromRombel: cut(h.fromRombel, 80),
+              toRombel: cut(h.toRombel, 80),
+              changedAt: cut(h.changedAt, 64),
+              reason: cut(h.reason, 180),
+              academicYear: cut(h.academicYear, 40),
+            })),
+          }
+        : {}),
     },
     clientCreatedAt: cut(s.createdAt, 64),
     clientUpdatedAt: cut(s.updatedAt, 64),
@@ -489,6 +544,11 @@ function buildLetterPayload(
       requirementClause: cut(d?.requirementClause, 500),
       closingClause: cut(d?.closingClause, 500),
       nipdNisn: cut(d?.nipdNisn, 80),
+      nisn: cut(d?.nisn, 40),
+      nipd: cut(d?.nipd, 40),
+      autoGenerateNipd: d?.autoGenerateNipd !== false,
+      mutationDate: cut(d?.mutationDate, 40),
+      syncedStudentId: cut(d?.syncedStudentId, 128),
       parentName: cut(d?.parentName, 150),
       parentJob: cut(d?.parentJob, 100),
       destinationSchool: cut(d?.destinationSchool, 180),
@@ -788,6 +848,48 @@ function fromCloudStudentDoc(data: DocumentData): StudentRecord {
     beratBadan: String(details.beratBadan ?? ''),
     tinggiBadan: String(details.tinggiBadan ?? ''),
     lingkarKepala: String(details.lingkarKepala ?? ''),
+    statusMutasi:
+      details.statusMutasi === 'KELUAR'
+        ? 'KELUAR'
+        : details.statusMutasi === 'LULUS'
+          ? 'LULUS'
+          : 'AKTIF',
+    mutationInfo:
+      details.mutationInfo && typeof details.mutationInfo === 'object'
+        ? {
+            type:
+              (details.mutationInfo as Record<string, unknown>).type === 'KELUAR'
+                ? 'KELUAR'
+                : 'MASUK',
+            date: String((details.mutationInfo as Record<string, unknown>).date ?? ''),
+            schoolName: String(
+              (details.mutationInfo as Record<string, unknown>).schoolName ?? ''
+            ),
+            reason: String(
+              (details.mutationInfo as Record<string, unknown>).reason ?? ''
+            ),
+            letterId: String(
+              (details.mutationInfo as Record<string, unknown>).letterId ?? ''
+            ),
+            letterNumber: String(
+              (details.mutationInfo as Record<string, unknown>).letterNumber ?? ''
+            ),
+            recordedAt: String(
+              (details.mutationInfo as Record<string, unknown>).recordedAt ?? ''
+            ),
+          }
+        : undefined,
+    classHistory: Array.isArray(details.classHistory)
+      ? details.classHistory
+          .filter((h) => h && typeof h === 'object')
+          .map((h) => ({
+            fromRombel: String((h as Record<string, unknown>).fromRombel ?? ''),
+            toRombel: String((h as Record<string, unknown>).toRombel ?? ''),
+            changedAt: String((h as Record<string, unknown>).changedAt ?? ''),
+            reason: String((h as Record<string, unknown>).reason ?? ''),
+            academicYear: String((h as Record<string, unknown>).academicYear ?? ''),
+          }))
+      : undefined,
     createdAt: String(data.clientCreatedAt ?? ''),
     updatedAt: String(data.clientUpdatedAt ?? ''),
   };
@@ -1123,6 +1225,14 @@ function fromCloudLetterDoc(data: DocumentData): LetterRecord {
       requirementClause: String(payload.requirementClause ?? ''),
       closingClause: String(payload.closingClause ?? ''),
       nipdNisn: String(payload.nipdNisn ?? ''),
+      nisn: String(payload.nisn ?? ''),
+      nipd: String(payload.nipd ?? ''),
+      autoGenerateNipd: payload.autoGenerateNipd !== false,
+      mutationDate: String(payload.mutationDate ?? ''),
+      syncedStudentId:
+        typeof payload.syncedStudentId === 'string' && payload.syncedStudentId.trim()
+          ? payload.syncedStudentId.trim()
+          : null,
       parentName: String(payload.parentName ?? ''),
       parentJob: String(payload.parentJob ?? ''),
       destinationSchool: String(payload.destinationSchool ?? ''),
@@ -2229,6 +2339,293 @@ function reassembleKgbFileChunks(
   return result;
 }
 
+function buildNipdConfigPayload(
+  config: NipdConfig,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: NIPD_CONFIG_DOC_ID,
+    kind: 'NIPD_CONFIG',
+    prefix: cut(config.prefix, 20),
+    separator: cut(config.separator, 5),
+    yearFormat:
+      config.yearFormat === 'NONE' || config.yearFormat === 'YYYY'
+        ? config.yearFormat
+        : 'YY',
+    digits: Math.max(3, Math.min(6, Math.round(Number(config.digits || 4)))),
+    nextSequence: Math.max(1, Math.round(Number(config.nextSequence || 1))),
+    autoGenerateOnAccept: config.autoGenerateOnAccept !== false,
+    clientUpdatedAt: cut(config.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudNipdConfig(data: DocumentData): NipdConfig {
+  const yf = String(data.yearFormat ?? '').toUpperCase();
+  return {
+    prefix: String(data.prefix ?? ''),
+    separator: String(data.separator ?? ''),
+    yearFormat: yf === 'NONE' || yf === 'YYYY' ? yf : 'YY',
+    digits: Math.max(3, Math.min(6, Math.round(Number(data.digits ?? 4)))),
+    nextSequence: Math.max(1, Math.round(Number(data.nextSequence ?? 1))),
+    autoGenerateOnAccept: data.autoGenerateOnAccept !== false,
+    updatedAt:
+      typeof data.clientUpdatedAt === 'string' && data.clientUpdatedAt
+        ? data.clientUpdatedAt
+        : null,
+  };
+}
+
+function buildStudentMutationPayload(
+  m: StudentMutationRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(m.id, 128),
+    kind: 'MUTATION_RECORD',
+    mutationType: m.mutationType === 'KELUAR' ? 'KELUAR' : 'MASUK',
+    studentId: cut(m.studentId, 128),
+    studentName: cut(m.studentName, 200) || 'Siswa',
+    nisn: cut(m.nisn, 40),
+    nipd: cut(m.nipd, 40),
+    birthPlace: cut(m.birthPlace, 120),
+    birthDate: cut(m.birthDate, 40),
+    gender: cut(m.gender, 20),
+    originSchool: cut(m.originSchool, 200),
+    destinationSchool: cut(m.destinationSchool, 200),
+    mutationDate: cut(m.mutationDate, 20),
+    academicYear: cut(m.academicYear, 40),
+    targetClass: cut(m.targetClass, 80),
+    letterId: cut(m.letterId, 128),
+    letterNumber: cut(m.letterNumber, 120),
+    reasonOrNote: cut(m.reasonOrNote, 500),
+    createdByName: cut(m.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(m.createdAt, 64),
+    clientUpdatedAt: cut(m.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudStudentMutationDoc(data: DocumentData): StudentMutationRecord {
+  return {
+    id: String(data.id ?? ''),
+    mutationType: data.mutationType === 'KELUAR' ? 'KELUAR' : 'MASUK',
+    studentId:
+      typeof data.studentId === 'string' && data.studentId.trim()
+        ? data.studentId.trim()
+        : null,
+    studentName: String(data.studentName ?? ''),
+    nisn: String(data.nisn ?? ''),
+    nipd: String(data.nipd ?? ''),
+    birthPlace: String(data.birthPlace ?? ''),
+    birthDate: String(data.birthDate ?? ''),
+    gender: String(data.gender ?? ''),
+    originSchool: String(data.originSchool ?? ''),
+    destinationSchool: String(data.destinationSchool ?? ''),
+    mutationDate: String(data.mutationDate ?? ''),
+    academicYear: String(data.academicYear ?? ''),
+    targetClass: String(data.targetClass ?? ''),
+    letterId:
+      typeof data.letterId === 'string' && data.letterId.trim()
+        ? data.letterId.trim()
+        : null,
+    letterNumber: String(data.letterNumber ?? ''),
+    reasonOrNote: String(data.reasonOrNote ?? ''),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function sanitizeAnnCategory(val: unknown): AnnouncementCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'AKADEMIK' ||
+    s === 'KESISWAAN' ||
+    s === 'KEGIATAN' ||
+    s === 'DINAS' ||
+    s === 'RAPAT' ||
+    s === 'LAINNYA'
+  ) {
+    return s;
+  }
+  return 'UMUM';
+}
+
+function sanitizeAnnPriority(val: unknown): AnnouncementPriority {
+  return String(val ?? '').trim().toUpperCase() === 'PENTING'
+    ? 'PENTING'
+    : 'NORMAL';
+}
+
+function buildAnnouncementPayload(
+  a: AnnouncementRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(a.id, 128),
+    title: cut(a.title, 200) || 'Pengumuman',
+    content: cut(a.content, 4000),
+    category: sanitizeAnnCategory(a.category),
+    priority: sanitizeAnnPriority(a.priority),
+    createdDate: cut(a.createdDate, 20),
+    startDate: cut(a.startDate, 20),
+    endDate: cut(a.endDate, 20),
+    attachment: a.attachment
+      ? {
+          fileId: cut(a.attachment.fileId, 128),
+          fileName: cut(a.attachment.fileName, 200),
+          originalName: cut(a.attachment.originalName, 200),
+          mimeType: cut(a.attachment.mimeType, 80),
+          size: Math.round(clampKgbNum(a.attachment.size, 0, 10_485_760, 0)),
+          uploadedAt: cut(a.attachment.uploadedAt, 64),
+        }
+      : null,
+    createdByName: cut(a.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(a.createdAt, 64),
+    clientUpdatedAt: cut(a.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudAnnouncementDoc(data: DocumentData): AnnouncementRecord {
+  const attRaw =
+    data.attachment && typeof data.attachment === 'object'
+      ? (data.attachment as Record<string, unknown>)
+      : null;
+  const attachment: AnnouncementAttachmentMeta | null =
+    attRaw && attRaw.fileId
+      ? {
+          fileId: String(attRaw.fileId ?? ''),
+          fileName: String(attRaw.fileName ?? ''),
+          originalName: String(attRaw.originalName ?? ''),
+          mimeType: String(attRaw.mimeType ?? 'application/octet-stream'),
+          size: Math.round(clampKgbNum(attRaw.size, 0, 10_485_760, 0)),
+          uploadedAt: String(attRaw.uploadedAt ?? ''),
+        }
+      : null;
+
+  return {
+    id: String(data.id ?? ''),
+    title: String(data.title ?? ''),
+    content: String(data.content ?? ''),
+    category: sanitizeAnnCategory(data.category),
+    priority: sanitizeAnnPriority(data.priority),
+    createdDate: String(data.createdDate ?? ''),
+    startDate: String(data.startDate ?? ''),
+    endDate: String(data.endDate ?? ''),
+    attachment,
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function buildAnnouncementFileChunkPayloads(
+  file: AnnouncementFileSyncPayload,
+  ownerUid: string,
+  existingMap: Map<string, DocumentData>
+): Array<{ chunkDocId: string; data: Record<string, unknown> }> {
+  const dataUrl = String(file.dataUrl || '');
+  if (!dataUrl || !file.fileId) return [];
+
+  const slices: string[] = [];
+  for (let i = 0; i < dataUrl.length; i += KGB_FILE_CHUNK_LENGTH) {
+    slices.push(dataUrl.slice(i, i + KGB_FILE_CHUNK_LENGTH));
+  }
+  if (slices.length === 0 || slices.length > 32) return [];
+
+  const allowedMime = [
+    'application/pdf',
+    'image/png',
+    'image/jpeg',
+    'image/jpg',
+    'image/webp',
+  ].includes(file.mimeType)
+    ? file.mimeType
+    : 'application/pdf';
+
+  return slices.map((chunkStr, idx) => {
+    const chunkDocId = `${cut(file.fileId, 110)}_p${idx}`;
+    const prev = existingMap.get(chunkDocId);
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : ownerUid;
+    return {
+      chunkDocId,
+      data: {
+        ownerUid: effectiveOwner,
+        id: chunkDocId,
+        fileId: cut(file.fileId, 128),
+        announcementId: cut(file.announcementId, 128),
+        chunkIndex: idx,
+        totalChunks: slices.length,
+        fileName: cut(file.fileName, 200) || 'lampiran-pengumuman',
+        originalName: cut(file.originalName, 200),
+        mimeType: allowedMime,
+        size: Math.round(clampKgbNum(file.size, 0, 10_485_760, 0)),
+        dataUrlChunk: chunkStr,
+        clientUpdatedAt: cut(file.updatedAt, 64),
+        createdAt: prev?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+    };
+  });
+}
+
+function reassembleAnnouncementFileChunks(
+  chunksMap: Map<string, DocumentData>
+): AnnouncementFileSyncPayload[] {
+  const byFile = new Map<string, DocumentData[]>();
+  chunksMap.forEach((val) => {
+    const fileId = String(val.fileId ?? '').trim();
+    if (!fileId) return;
+    const list = byFile.get(fileId) || [];
+    list.push(val);
+    byFile.set(fileId, list);
+  });
+
+  const result: AnnouncementFileSyncPayload[] = [];
+  for (const [fileId, chunks] of byFile.entries()) {
+    const sorted = chunks
+      .slice()
+      .sort((a, b) => Number(a.chunkIndex ?? 0) - Number(b.chunkIndex ?? 0));
+    const totalChunks = Number(sorted[0]?.totalChunks ?? 0);
+    if (!totalChunks || sorted.length !== totalChunks) continue;
+    let validSequence = true;
+    for (let i = 0; i < sorted.length; i++) {
+      if (Number(sorted[i]?.chunkIndex ?? -1) !== i) {
+        validSequence = false;
+        break;
+      }
+    }
+    if (!validSequence) continue;
+
+    const dataUrl = sorted.map((c) => String(c.dataUrlChunk ?? '')).join('');
+    if (!dataUrl.startsWith('data:')) continue;
+    result.push({
+      fileId,
+      announcementId: String(sorted[0]?.announcementId ?? ''),
+      fileName: String(sorted[0]?.fileName ?? 'lampiran-pengumuman'),
+      originalName: String(
+        sorted[0]?.originalName ?? sorted[0]?.fileName ?? 'lampiran-pengumuman'
+      ),
+      mimeType: String(sorted[0]?.mimeType ?? 'application/pdf'),
+      size: Number(sorted[0]?.size ?? 0),
+      dataUrl,
+      updatedAt: String(sorted[0]?.clientUpdatedAt ?? ''),
+    });
+  }
+  return result;
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -2305,6 +2702,8 @@ export async function syncSnapshotToCloud(
   finance: number;
   sarpras: number;
   schoolOps: number;
+  studentMutations: number;
+  announcements: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -2323,6 +2722,8 @@ export async function syncSnapshotToCloud(
       finance: 0,
       sarpras: 0,
       schoolOps: 0,
+      studentMutations: 0,
+      announcements: 0,
       assets: 0,
     };
   }
@@ -2348,6 +2749,9 @@ export async function syncSnapshotToCloud(
     existingLoans,
     existingSchoolOps,
     existingSchoolDocChunks,
+    existingStudentMutations,
+    existingAnnouncements,
+    existingAnnouncementFiles,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -2367,6 +2771,9 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(LOANS_COL_PATH, ['schools', SCHOOL_ID, 'libraryLoans']),
     fetchExistingMap(SCHOOL_OPS_COL_PATH, ['schools', SCHOOL_ID, 'schoolOps']),
     fetchExistingMap(SCHOOL_DOC_CHUNKS_COL_PATH, ['schools', SCHOOL_ID, 'schoolDocChunks']),
+    fetchExistingMap(STUDENT_MUTATIONS_COL_PATH, ['schools', SCHOOL_ID, 'studentMutations']),
+    fetchExistingMap(ANNOUNCEMENTS_COL_PATH, ['schools', SCHOOL_ID, 'announcements']),
+    fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
   ]);
 
   const ops: Array<{
@@ -2389,7 +2796,10 @@ export async function syncSnapshotToCloud(
       | 'finance'
       | 'sarpras'
       | 'schoolOps'
-      | 'schoolDocChunk';
+      | 'schoolDocChunk'
+      | 'studentMutation'
+      | 'announcement'
+      | 'announcementFile';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -2798,6 +3208,82 @@ export async function syncSnapshotToCloud(
     }
   }
 
+  // Student Mutations & NIPD Config
+  if (snapshot.studentMutations?.config) {
+    const prevCfg = existingStudentMutations.get(NIPD_CONFIG_DOC_ID);
+    const cfgTs = snapshot.studentMutations.config.updatedAt || '';
+    if (!prevCfg || (cfgTs && prevCfg.clientUpdatedAt !== cfgTs)) {
+      const effectiveOwner = prevCfg?.ownerUid ? String(prevCfg.ownerUid) : uid;
+      ops.push({
+        path: `${STUDENT_MUTATIONS_COL_PATH}/${NIPD_CONFIG_DOC_ID}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'studentMutations', NIPD_CONFIG_DOC_ID),
+        data: buildNipdConfigPayload(
+          snapshot.studentMutations.config,
+          effectiveOwner,
+          prevCfg?.createdAt
+        ),
+        kind: 'studentMutation',
+      });
+    }
+  }
+
+  for (const mut of snapshot.studentMutations?.items || []) {
+    if (!mut?.id) continue;
+    const prev = existingStudentMutations.get(mut.id);
+    if (prev && prev.clientUpdatedAt === mut.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${STUDENT_MUTATIONS_COL_PATH}/${mut.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'studentMutations', mut.id),
+      data: buildStudentMutationPayload(mut, effectiveOwner, prev?.createdAt),
+      kind: 'studentMutation',
+    });
+  }
+
+  // Announcements & Chunks
+  const deletedAnnSet = new Set(snapshot.announcements?.deletedIds || []);
+  for (const ann of snapshot.announcements?.items || []) {
+    if (!ann?.id || deletedAnnSet.has(ann.id)) continue;
+    const prev = existingAnnouncements.get(ann.id);
+    if (prev && prev.clientUpdatedAt === ann.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ANNOUNCEMENTS_COL_PATH}/${ann.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'announcements', ann.id),
+      data: buildAnnouncementPayload(ann, effectiveOwner, prev?.createdAt),
+      kind: 'announcement',
+    });
+  }
+
+  const deletedAnnFileSet = new Set(snapshot.announcements?.deletedFileIds || []);
+  for (const filePayload of snapshot.announcementFiles || []) {
+    if (
+      !filePayload?.fileId ||
+      deletedAnnFileSet.has(filePayload.fileId) ||
+      deletedAnnSet.has(filePayload.announcementId)
+    ) {
+      continue;
+    }
+    const firstChunkId = `${cut(filePayload.fileId, 110)}_p0`;
+    const prevFirst = existingAnnouncementFiles.get(firstChunkId);
+    if (prevFirst && prevFirst.clientUpdatedAt === filePayload.updatedAt) {
+      continue;
+    }
+    const chunks = buildAnnouncementFileChunkPayloads(
+      filePayload,
+      uid,
+      existingAnnouncementFiles
+    );
+    for (const chunk of chunks) {
+      ops.push({
+        path: `${ANNOUNCEMENT_FILES_COL_PATH}/${chunk.chunkDocId}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'announcementFiles', chunk.chunkDocId),
+        data: chunk.data,
+        kind: 'announcementFile',
+      });
+    }
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -2827,6 +3313,26 @@ export async function syncSnapshotToCloud(
       }
     });
   }
+  for (const deletedAnnId of deletedAnnSet) {
+    if (existingAnnouncements.has(deletedAnnId)) {
+      deleteCloudRefs.push({
+        path: `${ANNOUNCEMENTS_COL_PATH}/${deletedAnnId}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'announcements', deletedAnnId),
+      });
+    }
+  }
+  if (deletedAnnFileSet.size > 0 || deletedAnnSet.size > 0) {
+    existingAnnouncementFiles.forEach((chunkData, chunkId) => {
+      const fid = String(chunkData.fileId ?? '');
+      const aid = String(chunkData.announcementId ?? '');
+      if (deletedAnnFileSet.has(fid) || deletedAnnSet.has(aid)) {
+        deleteCloudRefs.push({
+          path: `${ANNOUNCEMENT_FILES_COL_PATH}/${chunkId}`,
+          ref: doc(db, 'schools', SCHOOL_ID, 'announcementFiles', chunkId),
+        });
+      }
+    });
+  }
 
   const counts = {
     accounts: 0,
@@ -2842,6 +3348,8 @@ export async function syncSnapshotToCloud(
     finance: 0,
     sarpras: 0,
     schoolOps: 0,
+    studentMutations: 0,
+    announcements: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -2864,6 +3372,8 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'finance') counts.finance++;
       if (op.kind === 'sarpras') counts.sarpras++;
       if (op.kind === 'schoolOps') counts.schoolOps++;
+      if (op.kind === 'studentMutation') counts.studentMutations++;
+      if (op.kind === 'announcement') counts.announcements++;
     }
     try {
       await batch.commit();
@@ -2911,6 +3421,9 @@ export async function fetchCloudSnapshot(): Promise<{
   sarpras: SarprasStoreSnapshot;
   schoolOps: SchoolOpsStoreSnapshot;
   schoolDocFiles: SchoolDocumentChunkSyncPayload[];
+  studentMutations: StudentMutationStoreSnapshot;
+  announcements: AnnouncementStoreSnapshot;
+  announcementFiles: AnnouncementFileSyncPayload[];
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -2943,6 +3456,16 @@ export async function fetchCloudSnapshot(): Promise<{
     documents: [],
   };
 
+  const emptyMutations: StudentMutationStoreSnapshot = {
+    config: { ...DEFAULT_NIPD_CONFIG },
+    items: [],
+  };
+  const emptyAnnouncements: AnnouncementStoreSnapshot = {
+    items: [],
+    deletedIds: [],
+    deletedFileIds: [],
+  };
+
   const uid = getAuthenticatedCloudUid();
   if (!uid) {
     return {
@@ -2963,6 +3486,9 @@ export async function fetchCloudSnapshot(): Promise<{
       sarpras: emptySarpras,
       schoolOps: emptySchoolOps,
       schoolDocFiles: [],
+      studentMutations: emptyMutations,
+      announcements: emptyAnnouncements,
+      announcementFiles: [],
     };
   }
 
@@ -2993,6 +3519,9 @@ export async function fetchCloudSnapshot(): Promise<{
       sarpras: emptySarpras,
       schoolOps: emptySchoolOps,
       schoolDocFiles: [],
+      studentMutations: emptyMutations,
+      announcements: emptyAnnouncements,
+      announcementFiles: [],
     };
   }
 
@@ -3015,6 +3544,9 @@ export async function fetchCloudSnapshot(): Promise<{
     loansMap,
     schoolOpsMap,
     schoolDocChunksMap,
+    studentMutationsMap,
+    announcementsMap,
+    announcementFilesMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3034,6 +3566,9 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(LOANS_COL_PATH, ['schools', SCHOOL_ID, 'libraryLoans']),
     fetchExistingMap(SCHOOL_OPS_COL_PATH, ['schools', SCHOOL_ID, 'schoolOps']),
     fetchExistingMap(SCHOOL_DOC_CHUNKS_COL_PATH, ['schools', SCHOOL_ID, 'schoolDocChunks']),
+    fetchExistingMap(STUDENT_MUTATIONS_COL_PATH, ['schools', SCHOOL_ID, 'studentMutations']),
+    fetchExistingMap(ANNOUNCEMENTS_COL_PATH, ['schools', SCHOOL_ID, 'announcements']),
+    fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
   ]);
 
   const sd = schoolSnap.data();
@@ -3201,6 +3736,30 @@ export async function fetchCloudSnapshot(): Promise<{
   });
   const schoolDocFiles = reassembleSchoolDocChunks(schoolDocChunksMap);
 
+  let nipdConfig: NipdConfig = { ...DEFAULT_NIPD_CONFIG };
+  let hasNipdConfig = false;
+  const mutationItems: StudentMutationRecord[] = [];
+  studentMutationsMap.forEach((val, docId) => {
+    if (val.kind === 'NIPD_CONFIG' || docId === NIPD_CONFIG_DOC_ID) {
+      nipdConfig = fromCloudNipdConfig(val);
+      hasNipdConfig = true;
+    } else if (val.kind === 'MUTATION_RECORD') {
+      const parsed = fromCloudStudentMutationDoc(val);
+      if (parsed.id && parsed.studentName) {
+        mutationItems.push(parsed);
+      }
+    }
+  });
+
+  const announcementItems: AnnouncementRecord[] = [];
+  announcementsMap.forEach((val) => {
+    const parsed = fromCloudAnnouncementDoc(val);
+    if (parsed.id && parsed.title) {
+      announcementItems.push(parsed);
+    }
+  });
+  const announcementFiles = reassembleAnnouncementFileChunks(announcementFilesMap);
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -3252,7 +3811,10 @@ export async function fetchCloudSnapshot(): Promise<{
     Object.keys(staffSheets).length > 0 ||
     guests.length > 0 ||
     incidents.length > 0 ||
-    documents.length > 0;
+    documents.length > 0 ||
+    hasNipdConfig ||
+    mutationItems.length > 0 ||
+    announcementItems.length > 0;
 
   return {
     hasData,
@@ -3278,6 +3840,13 @@ export async function fetchCloudSnapshot(): Promise<{
     sarpras: { inventory, books, loans },
     schoolOps: { staffSheets, guests, incidents, documents },
     schoolDocFiles,
+    studentMutations: { config: nipdConfig, items: mutationItems },
+    announcements: {
+      items: announcementItems,
+      deletedIds: [],
+      deletedFileIds: [],
+    },
+    announcementFiles,
   };
 }
 
@@ -3321,6 +3890,8 @@ async function executeFullCloudSync(
       finance: 0,
       sarpras: 0,
       schoolOps: 0,
+      studentMutations: 0,
+      announcements: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -3338,6 +3909,8 @@ async function executeFullCloudSync(
       finance: 0,
       sarpras: 0,
       schoolOps: 0,
+      studentMutations: 0,
+      announcements: 0,
       assets: 0,
     },
   };
@@ -3368,6 +3941,9 @@ async function executeFullCloudSync(
         sarpras: cloud.sarpras,
         schoolOps: cloud.schoolOps,
         schoolDocFiles: cloud.schoolDocFiles,
+        studentMutations: cloud.studentMutations,
+        announcements: cloud.announcements,
+        announcementFiles: cloud.announcementFiles,
       }),
     });
 
@@ -3415,6 +3991,15 @@ async function executeFullCloudSync(
       finance?: number;
       sarpras?: number;
       schoolOps?: number;
+      studentMutations?: {
+        configUpdated?: boolean;
+        restored?: number;
+        updated?: number;
+      };
+      announcements?: {
+        restored?: number;
+        updated?: number;
+      };
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -3455,6 +4040,13 @@ async function executeFullCloudSync(
     summary.restoredFromCloud.finance = Number(restoreData.finance || 0);
     summary.restoredFromCloud.sarpras = Number(restoreData.sarpras || 0);
     summary.restoredFromCloud.schoolOps = Number(restoreData.schoolOps || 0);
+    summary.restoredFromCloud.studentMutations =
+      (restoreData.studentMutations?.restored || 0) +
+      (restoreData.studentMutations?.updated || 0) +
+      (restoreData.studentMutations?.configUpdated ? 1 : 0);
+    summary.restoredFromCloud.announcements =
+      (restoreData.announcements?.restored || 0) +
+      (restoreData.announcements?.updated || 0);
   }
 
   if (isOperatorSession) {
@@ -3789,6 +4381,75 @@ export async function deleteSchoolDocChunksFromCloud(
         error,
         OperationType.DELETE,
         SCHOOL_DOC_CHUNKS_COL_PATH
+      );
+    }
+  }
+}
+
+export async function deleteStudentMutationFromCloud(
+  mutationId: string
+): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || !mutationId) return;
+  const path = `${STUDENT_MUTATIONS_COL_PATH}/${mutationId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'studentMutations', mutationId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteAnnouncementFromCloud(
+  announcementId: string,
+  fileId?: string | null
+): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || !announcementId) return;
+  const path = `${ANNOUNCEMENTS_COL_PATH}/${announcementId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'announcements', announcementId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+  await deleteAnnouncementFileChunksFromCloud(fileId || null, announcementId);
+}
+
+export async function deleteAnnouncementFileChunksFromCloud(
+  fileId: string | null,
+  announcementId?: string
+): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || (!fileId && !announcementId)) return;
+  const existing = await fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, [
+    'schools',
+    SCHOOL_ID,
+    'announcementFiles',
+  ]);
+  const toDelete: string[] = [];
+  existing.forEach((val, chunkId) => {
+    const matchFile = fileId && String(val.fileId ?? '') === fileId;
+    const matchAnn =
+      announcementId && String(val.announcementId ?? '') === announcementId;
+    if (matchFile || matchAnn) {
+      toDelete.push(chunkId);
+    }
+  });
+  if (toDelete.length === 0) return;
+
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < toDelete.length; i += CHUNK_SIZE) {
+    const chunk = toDelete.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const chunkId of chunk) {
+      batch.delete(doc(db, 'schools', SCHOOL_ID, 'announcementFiles', chunkId));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(
+        error,
+        OperationType.DELETE,
+        ANNOUNCEMENT_FILES_COL_PATH
       );
     }
   }

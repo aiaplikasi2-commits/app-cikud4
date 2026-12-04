@@ -260,6 +260,24 @@ function diffStudentFields(
   return changed;
 }
 
+function sanitizeStatusMutasi(val: unknown): 'AKTIF' | 'KELUAR' | 'LULUS' {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'KELUAR') return 'KELUAR';
+  if (s === 'LULUS') return 'LULUS';
+  return 'AKTIF';
+}
+
+function isStudentActive(record: Pick<StudentRecord, 'statusMutasi'>): boolean {
+  const status = sanitizeStatusMutasi(record.statusMutasi);
+  return status === 'AKTIF';
+}
+
+function normalizeNameAndBirthKey(nama: string, tanggalLahir: string): string {
+  const cleanName = cleanStr(nama).toLowerCase().replace(/\s+/g, ' ');
+  const cleanDob = cleanStr(tanggalLahir).toLowerCase();
+  return cleanName && cleanDob ? `${cleanName}|${cleanDob}` : '';
+}
+
 function toListItem(record: StudentRecord): StudentListItem {
   return {
     id: record.id,
@@ -271,6 +289,7 @@ function toListItem(record: StudentRecord): StudentListItem {
     tanggalLahir: record.tanggalLahir,
     rombelSaatIni: record.rombelSaatIni,
     statusData: record.statusData,
+    statusMutasi: sanitizeStatusMutasi(record.statusMutasi),
     updatedAt: record.updatedAt,
   };
 }
@@ -307,17 +326,26 @@ export function createStudentStore(storageDir: string) {
     return readAll();
   }
 
+  function getActiveRaw(): StudentRecord[] {
+    return readAll().filter(isStudentActive);
+  }
+
   function listStudents(filters: {
     search?: string;
     rombel?: string;
+    includeInactive?: boolean;
   }): {
     totalAll: number;
     rombels: string[];
     students: StudentListItem[];
   } {
-    const all = readAll();
+    const allRecords = readAll();
+    const pool = filters.includeInactive
+      ? allRecords
+      : allRecords.filter(isStudentActive);
+
     const rombelSet = new Set<string>();
-    for (const s of all) {
+    for (const s of pool) {
       if (s.rombelSaatIni.trim()) {
         rombelSet.add(s.rombelSaatIni.trim());
       }
@@ -329,7 +357,7 @@ export function createStudentStore(storageDir: string) {
     const search = (filters.search || '').trim().toLowerCase();
     const rombel = (filters.rombel || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-    const filtered = all
+    const filtered = pool
       .filter((s) => {
         if (
           rombel &&
@@ -354,7 +382,7 @@ export function createStudentStore(storageDir: string) {
       .map(toListItem);
 
     return {
-      totalAll: all.length,
+      totalAll: pool.length,
       rombels,
       students: filtered,
     };
@@ -390,7 +418,10 @@ export function createStudentStore(storageDir: string) {
       payload.nipd &&
       all.some((s) => s.id !== excludeId && s.nipd.trim() === payload.nipd)
     ) {
-      throw new StudentStoreError(409, 'NIPD sudah terdaftar pada siswa lain.');
+      throw new StudentStoreError(
+        409,
+        'NIPD sudah pernah digunakan pada siswa lain (termasuk arsip mutasi).'
+      );
     }
   }
 
@@ -400,10 +431,27 @@ export function createStudentStore(storageDir: string) {
     validateUniqueIdentifiers(all, payload);
 
     const nowIso = new Date().toISOString();
+    const statusMutasi = sanitizeStatusMutasi(input.statusMutasi);
+    const classHistory = Array.isArray(input.classHistory)
+      ? input.classHistory
+      : payload.rombelSaatIni
+        ? [
+            {
+              fromRombel: '',
+              toRombel: payload.rombelSaatIni,
+              changedAt: nowIso,
+              reason: 'Pendaftaran Siswa Baru',
+            },
+          ]
+        : [];
+
     const record: StudentRecord = {
       id: crypto.randomUUID(),
       ...payload,
       statusData: computeStatusData(payload),
+      statusMutasi,
+      mutationInfo: input.mutationInfo,
+      classHistory,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -419,6 +467,7 @@ export function createStudentStore(storageDir: string) {
     options?: {
       actorRole?: UserRole;
       lockedRombel?: string;
+      academicYear?: string;
     }
   ): {
     student: StudentRecord;
@@ -442,13 +491,36 @@ export function createStudentStore(storageDir: string) {
     validateUniqueIdentifiers(all, payload, id);
 
     const changedFields = diffStudentFields(existing, payload);
+    const nowIso = new Date().toISOString();
+    const existingHistory = Array.isArray(existing.classHistory)
+      ? [...existing.classHistory]
+      : [];
+    const prevRombel = cleanStr(existing.rombelSaatIni);
+    const nextRombel = cleanStr(payload.rombelSaatIni);
+    if (nextRombel && prevRombel.toLowerCase() !== nextRombel.toLowerCase()) {
+      existingHistory.push({
+        fromRombel: prevRombel,
+        toRombel: nextRombel,
+        changedAt: nowIso,
+        reason: prevRombel ? 'Perpindahan Rombel' : 'Penempatan Rombel',
+        academicYear: cleanStr(options?.academicYear),
+      });
+    }
+
     const updated: StudentRecord = {
       ...existing,
       ...payload,
       id: existing.id,
       statusData: computeStatusData(payload),
+      statusMutasi:
+        input.statusMutasi !== undefined
+          ? sanitizeStatusMutasi(input.statusMutasi)
+          : sanitizeStatusMutasi(existing.statusMutasi),
+      mutationInfo:
+        input.mutationInfo !== undefined ? input.mutationInfo : existing.mutationInfo,
+      classHistory: existingHistory,
       createdAt: existing.createdAt,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     };
 
     all[index] = updated;
@@ -476,6 +548,291 @@ export function createStudentStore(storageDir: string) {
       throw new StudentStoreError(404, 'Data siswa tidak ditemukan.');
     }
     writeAllAtomic(remaining);
+  }
+
+  function markStudentExited(params: {
+    studentId?: string | null;
+    studentName?: string;
+    date: string;
+    schoolName: string;
+    reason: string;
+    letterId?: string | null;
+    letterNumber?: string;
+  }): StudentRecord | null {
+    const all = readAll();
+    let idx = -1;
+    if (params.studentId) {
+      idx = all.findIndex((s) => s.id === params.studentId);
+    }
+    if (idx === -1 && params.studentName) {
+      const targetName = cleanStr(params.studentName).toLowerCase().replace(/\s+/g, ' ');
+      idx = all.findIndex(
+        (s) =>
+          isStudentActive(s) &&
+          cleanStr(s.nama).toLowerCase().replace(/\s+/g, ' ') === targetName
+      );
+      if (idx === -1) {
+        idx = all.findIndex(
+          (s) => cleanStr(s.nama).toLowerCase().replace(/\s+/g, ' ') === targetName
+        );
+      }
+    }
+    if (idx === -1) return null;
+
+    const existing = all[idx];
+    const nowIso = new Date().toISOString();
+    const updated: StudentRecord = {
+      ...existing,
+      statusMutasi: 'KELUAR',
+      mutationInfo: {
+        type: 'KELUAR',
+        date: cleanStr(params.date) || nowIso.slice(0, 10),
+        schoolName: cleanStr(params.schoolName),
+        reason: cleanStr(params.reason),
+        letterId: cleanStr(params.letterId),
+        letterNumber: cleanStr(params.letterNumber),
+        recordedAt: nowIso,
+      },
+      updatedAt: nowIso,
+    };
+    all[idx] = updated;
+    writeAllAtomic(all);
+    return updated;
+  }
+
+  function restoreStudentActive(studentId: string, targetRombel?: string): StudentRecord {
+    const all = readAll();
+    const idx = all.findIndex((s) => s.id === studentId);
+    if (idx === -1) {
+      throw new StudentStoreError(404, 'Data siswa tidak ditemukan.');
+    }
+    const existing = all[idx];
+    const nowIso = new Date().toISOString();
+    const nextRombel = cleanStr(targetRombel) || existing.rombelSaatIni;
+    const classHistory = Array.isArray(existing.classHistory)
+      ? [...existing.classHistory]
+      : [];
+    if (
+      nextRombel &&
+      nextRombel.toLowerCase() !== cleanStr(existing.rombelSaatIni).toLowerCase()
+    ) {
+      classHistory.push({
+        fromRombel: cleanStr(existing.rombelSaatIni),
+        toRombel: nextRombel,
+        changedAt: nowIso,
+        reason: 'Pemulihan Siswa Aktif',
+      });
+    }
+
+    const updated: StudentRecord = {
+      ...existing,
+      rombelSaatIni: nextRombel,
+      statusMutasi: 'AKTIF',
+      classHistory,
+      updatedAt: nowIso,
+    };
+    all[idx] = updated;
+    writeAllAtomic(all);
+    return updated;
+  }
+
+  function admitOrLinkStudent(params: {
+    studentId?: string | null;
+    nama: string;
+    nisn?: string;
+    nipd?: string;
+    jk?: string;
+    tempatLahir?: string;
+    tanggalLahir?: string;
+    agama?: string;
+    alamat?: string;
+    parentName?: string;
+    originSchool?: string;
+    targetClass: string;
+    admissionDate: string;
+    letterId?: string | null;
+    letterNumber?: string;
+    academicYear?: string;
+  }): { student: StudentRecord; mode: 'CREATED' | 'UPDATED' } {
+    const all = readAll();
+    const cleanName = cleanStr(params.nama);
+    if (!cleanName) {
+      throw new StudentStoreError(400, 'Nama lengkap siswa wajib diisi.');
+    }
+    const cleanNisn = cleanStr(params.nisn);
+    const cleanNipd = cleanStr(params.nipd);
+    const cleanTargetClass = cleanStr(params.targetClass);
+    const cleanJk = cleanStr(params.jk).toUpperCase().startsWith('P')
+      ? 'P'
+      : cleanStr(params.jk).toUpperCase().startsWith('L')
+        ? 'L'
+        : cleanStr(params.jk).toUpperCase();
+
+    if (!cleanNisn && !cleanNipd) {
+      throw new StudentStoreError(
+        400,
+        'Minimal NISN atau NIPD wajib tersedia agar siswa dapat didaftarkan ke Data Siswa.'
+      );
+    }
+
+    // Check for existing student to prevent duplicates
+    let matchIdx = -1;
+    if (params.studentId) {
+      matchIdx = all.findIndex((s) => s.id === params.studentId);
+    }
+    if (matchIdx === -1 && cleanNisn) {
+      matchIdx = all.findIndex((s) => cleanStr(s.nisn) === cleanNisn);
+    }
+    if (matchIdx === -1 && cleanNipd) {
+      matchIdx = all.findIndex((s) => cleanStr(s.nipd) === cleanNipd);
+    }
+    if (matchIdx === -1) {
+      const dobKey = normalizeNameAndBirthKey(cleanName, params.tanggalLahir || '');
+      if (dobKey) {
+        matchIdx = all.findIndex(
+          (s) => normalizeNameAndBirthKey(s.nama, s.tanggalLahir) === dobKey
+        );
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+
+    if (matchIdx !== -1) {
+      const existing = all[matchIdx];
+      // Prevent NISN/NIPD collision with a DIFFERENT student
+      if (
+        cleanNisn &&
+        all.some((s) => s.id !== existing.id && cleanStr(s.nisn) === cleanNisn)
+      ) {
+        throw new StudentStoreError(409, 'NISN sudah digunakan oleh siswa lain.');
+      }
+      if (
+        cleanNipd &&
+        all.some((s) => s.id !== existing.id && cleanStr(s.nipd) === cleanNipd)
+      ) {
+        throw new StudentStoreError(
+          409,
+          'NIPD sudah digunakan oleh siswa lain.'
+        );
+      }
+
+      const nextRombel = cleanTargetClass || existing.rombelSaatIni;
+      const history = Array.isArray(existing.classHistory)
+        ? [...existing.classHistory]
+        : [];
+      if (
+        nextRombel &&
+        nextRombel.toLowerCase() !== cleanStr(existing.rombelSaatIni).toLowerCase()
+      ) {
+        history.push({
+          fromRombel: cleanStr(existing.rombelSaatIni),
+          toRombel: nextRombel,
+          changedAt: nowIso,
+          reason: 'Diterima / Penempatan Rombel',
+          academicYear: cleanStr(params.academicYear),
+        });
+      }
+
+      const mergedPayload = sanitizeStudentPayload({
+        ...existing,
+        nama: cleanName || existing.nama,
+        nisn: cleanNisn || existing.nisn,
+        nipd: existing.nipd || cleanNipd,
+        jk: cleanJk || existing.jk,
+        tempatLahir: cleanStr(params.tempatLahir) || existing.tempatLahir,
+        tanggalLahir: cleanStr(params.tanggalLahir) || existing.tanggalLahir,
+        agama: cleanStr(params.agama) || existing.agama,
+        alamat: cleanStr(params.alamat) || existing.alamat,
+        sekolahAsal: cleanStr(params.originSchool) || existing.sekolahAsal,
+        rombelSaatIni: nextRombel,
+        ayah: {
+          ...existing.ayah,
+          nama: existing.ayah?.nama || cleanStr(params.parentName),
+        },
+      });
+
+      const updated: StudentRecord = {
+        ...existing,
+        ...mergedPayload,
+        id: existing.id,
+        statusData: computeStatusData(mergedPayload),
+        statusMutasi: 'AKTIF',
+        mutationInfo: {
+          type: 'MASUK',
+          date: cleanStr(params.admissionDate) || nowIso.slice(0, 10),
+          schoolName: cleanStr(params.originSchool) || existing.sekolahAsal,
+          reason: cleanStr(params.originSchool)
+            ? `Pindahan dari ${cleanStr(params.originSchool)}`
+            : 'Siswa Diterima',
+          letterId: cleanStr(params.letterId),
+          letterNumber: cleanStr(params.letterNumber),
+          recordedAt: nowIso,
+        },
+        classHistory: history,
+        createdAt: existing.createdAt,
+        updatedAt: nowIso,
+      };
+      all[matchIdx] = updated;
+      writeAllAtomic(all);
+      return { student: updated, mode: 'UPDATED' };
+    }
+
+    const payload = sanitizeStudentPayload({
+      no: String(all.filter(isStudentActive).length + 1),
+      nama: cleanName,
+      nipd: cleanNipd,
+      nisn: cleanNisn,
+      jk: cleanJk,
+      tempatLahir: cleanStr(params.tempatLahir),
+      tanggalLahir: cleanStr(params.tanggalLahir),
+      agama: cleanStr(params.agama),
+      alamat: cleanStr(params.alamat),
+      sekolahAsal: cleanStr(params.originSchool),
+      rombelSaatIni: cleanTargetClass,
+      ayah: {
+        nama: cleanStr(params.parentName),
+        tahunLahir: '',
+        jenjangPendidikan: '',
+        pekerjaan: '',
+        penghasilan: '',
+        nik: '',
+      },
+    });
+    validateUniqueIdentifiers(all, payload);
+
+    const created: StudentRecord = {
+      id: crypto.randomUUID(),
+      ...payload,
+      statusData: computeStatusData(payload),
+      statusMutasi: 'AKTIF',
+      mutationInfo: {
+        type: 'MASUK',
+        date: cleanStr(params.admissionDate) || nowIso.slice(0, 10),
+        schoolName: cleanStr(params.originSchool),
+        reason: cleanStr(params.originSchool)
+          ? `Pindahan dari ${cleanStr(params.originSchool)}`
+          : 'Siswa Diterima',
+        letterId: cleanStr(params.letterId),
+        letterNumber: cleanStr(params.letterNumber),
+        recordedAt: nowIso,
+      },
+      classHistory: cleanTargetClass
+        ? [
+            {
+              fromRombel: '',
+              toRombel: cleanTargetClass,
+              changedAt: nowIso,
+              reason: 'Siswa Baru Diterima',
+              academicYear: cleanStr(params.academicYear),
+            },
+          ]
+        : [],
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    all.push(created);
+    writeAllAtomic(all);
+    return { student: created, mode: 'CREATED' };
   }
 
   function commitDapodikImport(options: {
@@ -628,6 +985,9 @@ export function createStudentStore(storageDir: string) {
             ...payload,
             id: existing.id,
             statusData: computeStatusData(payload),
+            statusMutasi: sanitizeStatusMutasi(existing.statusMutasi),
+            mutationInfo: existing.mutationInfo,
+            classHistory: existing.classHistory,
             createdAt: existing.createdAt,
             updatedAt: nowIso,
           };
@@ -636,15 +996,11 @@ export function createStudentStore(storageDir: string) {
           continue;
         }
 
-        // Insert new student
-        if (override === 'UPDATE') {
-          // Operator requested update even if not matched, insert cleanly if no existing record
-        }
-
         const created: StudentRecord = {
           id: crypto.randomUUID(),
           ...payload,
           statusData: computeStatusData(payload),
+          statusMutasi: 'AKTIF',
           createdAt: nowIso,
           updatedAt: nowIso,
         };
@@ -703,6 +1059,14 @@ export function createStudentStore(storageDir: string) {
         id,
         ...payload,
         statusData: computeStatusData(payload),
+        statusMutasi: sanitizeStatusMutasi(item.statusMutasi),
+        mutationInfo:
+          item.mutationInfo && typeof item.mutationInfo === 'object'
+            ? item.mutationInfo
+            : undefined,
+        classHistory: Array.isArray(item.classHistory)
+          ? item.classHistory
+          : undefined,
         createdAt: String(item.createdAt ?? '').trim() || nowIso,
         updatedAt: String(item.updatedAt ?? '').trim() || nowIso,
       };
@@ -736,6 +1100,7 @@ export function createStudentStore(storageDir: string) {
     sourceRombel: string;
     targetRombel: string;
     studentIds?: string[];
+    academicYear?: string;
   }): { updatedCount: number; sourceRombel: string; targetRombel: string } {
     const src = cleanStr(options.sourceRombel).replace(/\s+/g, ' ');
     const dst = cleanStr(options.targetRombel).replace(/\s+/g, ' ');
@@ -763,15 +1128,25 @@ export function createStudentStore(storageDir: string) {
 
     for (let i = 0; i < all.length; i++) {
       const s = all[i];
+      if (!isStudentActive(s)) continue;
       if (s.rombelSaatIni.trim().replace(/\s+/g, ' ').toLowerCase() !== src.toLowerCase()) {
         continue;
       }
       if (idFilter && !idFilter.has(s.id)) {
         continue;
       }
+      const history = Array.isArray(s.classHistory) ? [...s.classHistory] : [];
+      history.push({
+        fromRombel: s.rombelSaatIni.trim(),
+        toRombel: dst,
+        changedAt: nowIso,
+        reason: 'Kenaikan Kelas / Pindah Rombel',
+        academicYear: cleanStr(options.academicYear),
+      });
       all[i] = {
         ...s,
         rombelSaatIni: dst,
+        classHistory: history,
         updatedAt: nowIso,
       };
       updatedCount++;
@@ -780,7 +1155,7 @@ export function createStudentStore(storageDir: string) {
     if (updatedCount === 0) {
       throw new StudentStoreError(
         404,
-        'Tidak ada siswa yang sesuai untuk diproses kenaikan kelas.'
+        'Tidak ada siswa aktif yang sesuai untuk diproses kenaikan kelas.'
       );
     }
 
@@ -794,6 +1169,7 @@ export function createStudentStore(storageDir: string) {
 
   return {
     getAllRaw,
+    getActiveRaw,
     restoreRawStudents,
     listStudents,
     getStudentById,
@@ -801,6 +1177,9 @@ export function createStudentStore(storageDir: string) {
     updateStudent,
     updateStudentWithAudit,
     deleteStudent,
+    markStudentExited,
+    restoreStudentActive,
+    admitOrLinkStudent,
     commitDapodikImport,
     promoteRombel,
   };

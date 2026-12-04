@@ -54,7 +54,7 @@ export function createClassAssignmentService(deps: {
       throw new ClassAssignmentError(400, 'Nama kelas maksimal 80 karakter.');
     }
     const targetKey = normalizeClassKey(cleaned);
-    const students = studentStore.getAllRaw();
+    const students = studentStore.getActiveRaw();
     for (const s of students) {
       const candidate = cleanText(s.rombelSaatIni);
       if (candidate && normalizeClassKey(candidate) === targetKey) {
@@ -238,7 +238,7 @@ export function createClassAssignmentService(deps: {
     const cleaned = cleanText(raw);
     if (!cleaned) return '';
     const targetKey = normalizeClassKey(cleaned);
-    const students = studentStore.getAllRaw();
+    const students = studentStore.getActiveRaw();
     for (const s of students) {
       const candidate = cleanText(s.rombelSaatIni);
       if (candidate && normalizeClassKey(candidate) === targetKey) {
@@ -330,7 +330,7 @@ export function createClassAssignmentService(deps: {
     const accounts = authStore.listTeacherAccounts();
     const claimants = collectAllClaimants(teachers, accounts);
     const { homerooms } = attendanceStore.getAllRaw();
-    const students = studentStore.getAllRaw();
+    const students = studentStore.getActiveRaw();
 
     const canonicalByKey = new Map<string, string>();
     const addClassName = (raw: unknown) => {

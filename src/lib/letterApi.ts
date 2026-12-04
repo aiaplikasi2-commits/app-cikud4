@@ -1,4 +1,5 @@
 import type { LetterInputPayload, LetterRecord, LetterTypeId } from '../types/letter';
+import type { StudentMutationRecord } from '../types/mutation';
 import { apiFetch, buildAuthHeaders, readJsonSafe } from './authApi';
 import {
   deleteLetterFromCloud,
@@ -9,6 +10,20 @@ export interface LetterListResponse {
   totalAll: number;
   nextSequenceNumber: number;
   letters: LetterRecord[];
+}
+
+export interface LetterIntegrationInfo {
+  action: 'STUDENT_EXITED' | 'STUDENT_ADMITTED' | 'STUDENT_LINKED';
+  studentId: string | null;
+  studentName: string;
+  nipd?: string;
+  targetClass?: string;
+  mutationRecord?: StudentMutationRecord | null;
+}
+
+export interface LetterSaveResult {
+  letter: LetterRecord;
+  integration: LetterIntegrationInfo | null;
 }
 
 export async function listLetters(params?: {
@@ -44,39 +59,60 @@ export async function getLetterDetail(id: string): Promise<LetterRecord> {
   return data.letter;
 }
 
-export async function createLetter(
+export async function createLetterWithIntegration(
   payload: LetterInputPayload
-): Promise<LetterRecord> {
+): Promise<LetterSaveResult> {
   const response = await apiFetch('/api/letters', {
     method: 'POST',
     credentials: 'include',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
-  const data = await readJsonSafe<{ letter: LetterRecord }>(
-    response,
-    'Gagal menyimpan arsip surat.'
-  );
+  const data = await readJsonSafe<{
+    letter: LetterRecord;
+    integration?: LetterIntegrationInfo | null;
+  }>(response, 'Gagal menyimpan arsip surat.');
   await syncServerSnapshotIfOperator(buildAuthHeaders());
-  return data.letter;
+  return {
+    letter: data.letter,
+    integration: data.integration ?? null,
+  };
 }
 
-export async function updateLetter(
+export async function updateLetterWithIntegration(
   id: string,
   payload: LetterInputPayload
-): Promise<LetterRecord> {
+): Promise<LetterSaveResult> {
   const response = await apiFetch(`/api/letters/${encodeURIComponent(id)}`, {
     method: 'PUT',
     credentials: 'include',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(payload),
   });
-  const data = await readJsonSafe<{ letter: LetterRecord }>(
-    response,
-    'Gagal memperbarui arsip surat.'
-  );
+  const data = await readJsonSafe<{
+    letter: LetterRecord;
+    integration?: LetterIntegrationInfo | null;
+  }>(response, 'Gagal memperbarui arsip surat.');
   await syncServerSnapshotIfOperator(buildAuthHeaders());
-  return data.letter;
+  return {
+    letter: data.letter,
+    integration: data.integration ?? null,
+  };
+}
+
+export async function createLetter(
+  payload: LetterInputPayload
+): Promise<LetterRecord> {
+  const res = await createLetterWithIntegration(payload);
+  return res.letter;
+}
+
+export async function updateLetter(
+  id: string,
+  payload: LetterInputPayload
+): Promise<LetterRecord> {
+  const res = await updateLetterWithIntegration(id, payload);
+  return res.letter;
 }
 
 export async function deleteLetter(id: string): Promise<void> {

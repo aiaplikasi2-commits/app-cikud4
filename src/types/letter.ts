@@ -75,6 +75,11 @@ export interface StudentAcceptedLetterData {
   customSignerPosition: string;
   customSignerName: string;
   customSignerNip: string;
+  nisn?: string;
+  nipd?: string;
+  autoGenerateNipd?: boolean;
+  mutationDate?: string;
+  syncedStudentId?: string | null;
 }
 
 export interface LetterRecord {

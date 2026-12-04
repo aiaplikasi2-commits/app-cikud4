@@ -13,6 +13,8 @@ import {
   SarprasIcon,
   PiketArsipIcon,
   SppdIcon,
+  MutasiSiswaIcon,
+  PengumumanIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -137,6 +139,28 @@ export const BASE_MENU_ITEMS: MenuItem[] = [
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <PiketArsipIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
+  {
+    id: 'mutasi-siswa',
+    title: 'Rekap Mutasi',
+    description: 'Siswa Keluar Masuk',
+    cardClass:
+      'bg-gradient-to-br from-[#6EE7B7] via-[#10B981] to-[#047857] border-[#A7F3D0]/80 shadow-[0_10px_24px_-6px_rgba(4,120,87,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(4,120,87,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(3,42,26,0.42)]',
+    descClass: 'text-emerald-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <MutasiSiswaIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'pengumuman',
+    title: 'Pengumuman',
+    description: 'Papan Informasi',
+    cardClass:
+      'bg-gradient-to-br from-[#FDA4AF] via-[#E11D48] to-[#9F1239] border-[#FECDD3]/80 shadow-[0_10px_24px_-6px_rgba(159,18,57,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(159,18,57,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(65,10,25,0.42)]',
+    descClass: 'text-rose-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <PengumumanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
 ];
 
 export const OPERATOR_MENU_ITEMS: MenuItem[] = [
@@ -179,6 +203,8 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
 export const GURU_MENU_ITEMS: MenuItem[] = BASE_MENU_ITEMS.filter((item) =>
   [
     'siswa',
+    'mutasi-siswa',
+    'pengumuman',
     'guru',
     'absen-siswa',
     'agenda-harian',

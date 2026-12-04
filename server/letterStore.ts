@@ -61,6 +61,14 @@ function sanitizeLetterData(
     closingClause:
       cleanStr(input?.closingClause) ||
       'Demikian surat keterangan ini dibuat dengan sebenarnya dan dapat dipergunakan oleh yang bersangkutan dengan sebaik-baiknya.',
+    nisn: cleanStr(input?.nisn),
+    nipd: cleanStr(input?.nipd),
+    autoGenerateNipd: input?.autoGenerateNipd !== false,
+    mutationDate: cleanStr(input?.mutationDate),
+    syncedStudentId:
+      typeof input?.syncedStudentId === 'string' && input.syncedStudentId.trim()
+        ? input.syncedStudentId.trim()
+        : null,
     nipdNisn: cleanStr(input?.nipdNisn),
     parentName: cleanStr(input?.parentName),
     parentJob: cleanStr(input?.parentJob),

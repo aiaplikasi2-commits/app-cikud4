@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowDownLeft,
-  ArrowUpRight,
   Building2,
   Calendar,
   CheckCircle2,
@@ -12,10 +10,11 @@ import {
   Loader2,
   LogOut,
   MapPin,
+  Megaphone,
+  Paperclip,
   RotateCw,
   Send,
   UserCheck,
-  Users,
   Volume2,
   VolumeX,
   WifiOff,
@@ -25,7 +24,6 @@ import type {
   DashboardAgendaItem,
   DashboardDinasItem,
   DashboardInfoPayload,
-  DashboardMutasiItem,
   DinasReportStatus,
 } from '../types/dashboardInfo';
 import type { AgendaStatus } from '../types/agenda';
@@ -38,16 +36,17 @@ import {
   unlockAudioOutput,
   type AgendaSpeechReminderInput,
 } from '../lib/dinasVoiceReminder';
+import { AutoScrollContainer } from './AutoScrollContainer';
 
 interface InformationDashboardProps {
   user: AuthUser;
   publicSchool: PublicSchoolInfo;
+  onOpenAnnouncementBoard?: () => void;
   onLogout: () => void;
   loggingOut: boolean;
 }
 
 const POLL_INTERVAL_MS = 15_000;
-const PAGE_ROTATE_MS = 9_000;
 const DINAS_VOICE_REMINDER_INTERVAL_MS = 30 * 60 * 1000; // 30 minutes
 const VOICE_PREF_STORAGE_KEY = 'dashboard_dinas_voice_enabled';
 const SCREEN_ROTATION_STORAGE_KEY = 'dashboard_screen_rotation_deg';
@@ -67,10 +66,6 @@ function readSavedRotation(): ScreenRotationDeg {
   }
   return 0;
 }
-
-const AGENDA_PAGE_SIZE = 4;
-const MUTASI_PAGE_SIZE = 5;
-const DINAS_PAGE_SIZE = 5;
 
 const INDONESIAN_MONTHS_SHORT = [
   'Jan',
@@ -226,36 +221,17 @@ function getDinasStatusMeta(status: DinasReportStatus): {
   }
 }
 
-function paginateItems<T>(items: T[], page: number, pageSize: number): {
-  slice: T[];
-  totalPages: number;
-  currentPage: number;
-} {
-  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
-  const currentPage = page % totalPages;
-  const start = currentPage * pageSize;
-  return {
-    slice: items.slice(start, start + pageSize),
-    totalPages,
-    currentPage,
-  };
-}
-
 export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   publicSchool,
+  onOpenAnnouncementBoard,
   onLogout,
   loggingOut,
 }) => {
   const [data, setData] = useState<DashboardInfoPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
-  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null);
   const [now, setNow] = useState<Date>(() => new Date());
   const [logoError, setLogoError] = useState(false);
-
-  const [agendaPage, setAgendaPage] = useState(0);
-  const [mutasiPage, setMutasiPage] = useState(0);
-  const [dinasPage, setDinasPage] = useState(0);
 
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => {
     try {
@@ -270,7 +246,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   );
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [voiceWarning, setVoiceWarning] = useState<string | null>(null);
-  const [lastReminderAt, setLastReminderAt] = useState<number | null>(null);
   const [rotationDeg, setRotationDeg] = useState<ScreenRotationDeg>(() =>
     readSavedRotation()
   );
@@ -290,7 +265,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
     try {
       const payload = await fetchDashboardInfo();
       setData(payload);
-      setLastSyncedAt(new Date());
       setSyncError(null);
     } catch (err) {
       // Keep last known live data on screen during temporary network hiccups
@@ -331,16 +305,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
     return () => window.clearInterval(clockTimer);
   }, []);
 
-  // Auto-rotate pages for long lists so TV stays strictly single-screen with zero scrollbars
-  useEffect(() => {
-    const rotateTimer = window.setInterval(() => {
-      setAgendaPage((p) => p + 1);
-      setMutasiPage((p) => p + 1);
-      setDinasPage((p) => p + 1);
-    }, PAGE_ROTATE_MS);
-    return () => window.clearInterval(rotateTimer);
-  }, []);
-
   const effectiveSchool = data?.school ?? publicSchool;
   const schoolName = (effectiveSchool.schoolName || '').trim();
   const marqueeTitle = schoolName
@@ -355,7 +319,7 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
 
   const agendasToday = data?.agendasToday ?? [];
   const agendasTomorrow = data?.agendasTomorrow ?? [];
-  const mutasiStudents = data?.mutasiStudents ?? [];
+  const announcements = data?.announcements ?? [];
   const dinasReports = data?.dinasReports ?? [];
   const warnings = data?.warnings;
   const stats = data?.stats;
@@ -453,7 +417,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
           ) {
             const spokenNow = Date.now();
             lastReminderAtRef.current = spokenNow;
-            setLastReminderAt(spokenNow);
           }
         }
       } finally {
@@ -602,23 +565,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
       return next;
     });
   };
-
-  const pagedAgenda = useMemo(
-    () =>
-      paginateItems<{
-        item: DashboardAgendaItem;
-        dayType: 'HARI_INI' | 'BESOK';
-      }>(agendaReminderItems, agendaPage, AGENDA_PAGE_SIZE),
-    [agendaReminderItems, agendaPage]
-  );
-  const pagedMutasi = useMemo(
-    () => paginateItems<DashboardMutasiItem>(mutasiStudents, mutasiPage, MUTASI_PAGE_SIZE),
-    [mutasiStudents, mutasiPage]
-  );
-  const pagedDinas = useMemo(
-    () => paginateItems<DashboardDinasItem>(dinasReports, dinasPage, DINAS_PAGE_SIZE),
-    [dinasReports, dinasPage]
-  );
 
   const warningChips = useMemo(() => {
     if (!warnings || !warnings.hasWarnings) return [];
@@ -903,17 +849,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                 </span>
               )}
             </div>
-
-            <div className="flex items-center gap-3 shrink-0 font-bold tabular-nums text-slate-700">
-              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] text-emerald-800">
-                PTK Hadir: {data.staffSummary.presentCount}/{data.staffSummary.totalStaff}
-              </span>
-              {data.staffSummary.recordedCount === 0 && (
-                <span className="text-[11px] font-medium text-slate-500">
-                  (Presensi hari ini belum direkap)
-                </span>
-              )}
-            </div>
           </section>
         )}
 
@@ -962,113 +897,110 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {pagedAgenda.totalPages > 1 && (
-                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                      Hal {pagedAgenda.currentPage + 1}/{pagedAgenda.totalPages}
-                    </span>
-                  )}
                   <span className="rounded-lg bg-[#0D274D] px-2.5 py-1 text-xs font-extrabold text-white tabular-nums">
                     {stats?.agendaReminderCount ?? agendaReminderItems.length}
                   </span>
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col gap-2.5 justify-start">
+              <AutoScrollContainer
+                speedPxPerSec={18}
+                className="flex-1 min-h-0 p-3.5"
+              >
                 {agendaReminderItems.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+                  <div className="flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
                     <Calendar className="w-9 h-9 text-slate-300 mb-2" aria-hidden="true" />
                     <p className="text-base font-bold text-slate-700">
                       Tidak ada agenda hari ini maupun besok
                     </p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Pengingat agenda hari ini &amp; besok tampil otomatis saat dijadwalkan di menu Agenda.
-                    </p>
                   </div>
                 ) : (
-                  pagedAgenda.slice.map(({ item, dayType }) => {
-                    const statusMeta = getAgendaStatusMeta(item.status);
-                    const isTomorrow = dayType === 'BESOK';
-                    const timeLabel = item.startTime
-                      ? item.endTime
-                        ? `${item.startTime} – ${item.endTime}`
-                        : `${item.startTime} WIB`
-                      : 'Sepanjang Hari';
-                    const detailLine = item.description || item.notes;
+                  <div className="flex flex-col gap-2.5">
+                    {agendaReminderItems.map(({ item, dayType }) => {
+                      const statusMeta = getAgendaStatusMeta(item.status);
+                      const isTomorrow = dayType === 'BESOK';
+                      const timeLabel = item.startTime
+                        ? item.endTime
+                          ? `${item.startTime} – ${item.endTime}`
+                          : `${item.startTime} WIB`
+                        : 'Sepanjang Hari';
+                      const detailLine = item.description || item.notes;
 
-                    return (
-                      <article
-                        key={`${dayType}-${item.id}`}
-                        className={`rounded-xl border px-3.5 py-2.5 flex flex-col gap-1.5 ${
-                          isTomorrow
-                            ? 'border-indigo-200/90 bg-indigo-50/35'
-                            : item.status === 'BERLANGSUNG'
-                              ? 'border-amber-300 bg-amber-50/45'
-                              : 'border-slate-200/90 bg-slate-50/40'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
+                      return (
+                        <article
+                          key={`${dayType}-${item.id}`}
+                          className={`rounded-xl border px-3.5 py-2.5 flex flex-col gap-1.5 ${
+                            isTomorrow
+                              ? 'border-indigo-200/90 bg-indigo-50/35'
+                              : item.status === 'BERLANGSUNG'
+                                ? 'border-amber-300 bg-amber-50/45'
+                                : 'border-slate-200/90 bg-slate-50/40'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                              <span
+                                className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shrink-0 ${
+                                  isTomorrow
+                                    ? 'bg-indigo-100 text-indigo-900 border-indigo-300'
+                                    : 'bg-[#0D274D] text-white border-[#0D274D]'
+                                }`}
+                              >
+                                {isTomorrow ? 'Besok' : 'Hari Ini'}
+                              </span>
+                              <span className="inline-flex items-center gap-1 text-xs sm:text-[13px] font-bold text-[#0D274D] tabular-nums">
+                                <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                {timeLabel}
+                              </span>
+                            </div>
                             <span
-                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shrink-0 ${
-                                isTomorrow
-                                  ? 'bg-indigo-100 text-indigo-900 border-indigo-300'
-                                  : 'bg-[#0D274D] text-white border-[#0D274D]'
-                              }`}
+                              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold shrink-0 ${statusMeta.className}`}
                             >
-                              {isTomorrow ? 'Besok' : 'Hari Ini'}
-                            </span>
-                            <span className="inline-flex items-center gap-1 text-xs sm:text-[13px] font-bold text-[#0D274D] tabular-nums truncate">
-                              <Clock className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                              {timeLabel}
+                              {statusMeta.label}
                             </span>
                           </div>
-                          <span
-                            className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold shrink-0 ${statusMeta.className}`}
-                          >
-                            {statusMeta.label}
-                          </span>
-                        </div>
 
-                        <h3 className="text-[15px] xl:text-base font-extrabold text-slate-900 leading-snug line-clamp-2">
-                          {item.title}
-                        </h3>
+                          <h3 className="text-[15px] xl:text-base font-extrabold text-slate-900 leading-snug break-words">
+                            {item.title}
+                          </h3>
 
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                          {isTomorrow && (
-                            <span className="inline-flex items-center gap-1 font-semibold text-indigo-800 tabular-nums">
-                              <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                              {formatShortDate(item.date)}
-                            </span>
-                          )}
-                          {item.location && (
-                            <span className="inline-flex items-center gap-1 truncate max-w-full">
-                              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              {item.location}
-                            </span>
-                          )}
-                          {item.picName && (
-                            <span className="inline-flex items-center gap-1 truncate max-w-full">
-                              <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                              PJ: {item.picName}
-                            </span>
-                          )}
-                        </div>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                            {isTomorrow && (
+                              <span className="inline-flex items-center gap-1 font-semibold text-indigo-800 tabular-nums">
+                                <Calendar className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                {formatShortDate(item.date)}
+                              </span>
+                            )}
+                            {item.location && (
+                              <span className="inline-flex items-center gap-1 break-words">
+                                <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                {item.location}
+                              </span>
+                            )}
+                            {item.picName && (
+                              <span className="inline-flex items-center gap-1 break-words">
+                                <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                PJ: {item.picName}
+                              </span>
+                            )}
+                          </div>
 
-                        {detailLine && (
-                          <p className="text-xs text-slate-600 line-clamp-1">
-                            {detailLine}
-                          </p>
-                        )}
-                      </article>
-                    );
-                  })
+                          {detailLine && (
+                            <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line break-words">
+                              {detailLine}
+                            </p>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
                 )}
-              </div>
+              </AutoScrollContainer>
             </section>
 
-            {/* PANEL B: INFORMASI SISWA MUTASI */}
+            {/* PANEL B: PAPAN PENGUMUMAN SEKOLAH */}
             <section
-              aria-label="Informasi Siswa Mutasi"
+              aria-label="Papan Pengumuman Sekolah"
               className={`${
                 isQuarterTurn
                   ? 'col-span-4 overflow-hidden'
@@ -1077,95 +1009,94 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
             >
               <div className="shrink-0 px-4 py-3 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-100/80 border border-emerald-200 text-emerald-800 flex items-center justify-center shrink-0">
-                    <Users className="w-5 h-5" aria-hidden="true" />
+                  <div className="w-9 h-9 rounded-xl bg-rose-100/80 border border-rose-200 text-rose-800 flex items-center justify-center shrink-0">
+                    <Megaphone className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div className="min-w-0">
                     <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-slate-900 truncate">
-                      INFORMASI SISWA MUTASI
+                      PAPAN PENGUMUMAN
                     </h2>
                     <p className="text-xs font-medium text-slate-500 tabular-nums truncate">
-                      Masuk: {stats?.mutasiMasukCount ?? 0} · Keluar:{' '}
-                      {stats?.mutasiKeluarCount ?? 0}
+                      Aktif: {stats?.announcementActiveCount ?? announcements.length} · Penting:{' '}
+                      {stats?.announcementImportantCount ??
+                        announcements.filter((a) => a.priority === 'PENTING').length}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {pagedMutasi.totalPages > 1 && (
-                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                      Hal {pagedMutasi.currentPage + 1}/{pagedMutasi.totalPages}
-                    </span>
+                  {onOpenAnnouncementBoard && (
+                    <button
+                      type="button"
+                      onClick={onOpenAnnouncementBoard}
+                      title="Perbesar Papan Pengumuman"
+                      className="rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2 py-1 text-[11px] font-extrabold text-rose-800 cursor-pointer"
+                    >
+                      Buka TV
+                    </button>
                   )}
-                  <span className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-extrabold text-white tabular-nums">
-                    {stats?.mutasiTotalCount ?? mutasiStudents.length}
+                  <span className="rounded-lg bg-rose-700 px-2.5 py-1 text-xs font-extrabold text-white tabular-nums">
+                    {stats?.announcementActiveCount ?? announcements.length}
                   </span>
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col gap-2.5 justify-start">
-                {mutasiStudents.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
-                    <Users className="w-9 h-9 text-slate-300 mb-2" aria-hidden="true" />
+              <AutoScrollContainer
+                speedPxPerSec={18}
+                className="flex-1 min-h-0 p-3.5"
+              >
+                {announcements.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+                    <Megaphone className="w-9 h-9 text-slate-300 mb-2" aria-hidden="true" />
                     <p className="text-base font-bold text-slate-700">
-                      Belum ada data siswa mutasi
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Mutasi masuk dan mutasi keluar tersinkron otomatis dari data siswa &amp; surat mutasi sekolah.
+                      Belum ada pengumuman aktif
                     </p>
                   </div>
                 ) : (
-                  pagedMutasi.slice.map((item) => {
-                    const isMasuk = item.mutationType === 'MASUK';
-                    return (
-                      <article
-                        key={item.id}
-                        className="rounded-xl border border-slate-200/90 bg-slate-50/40 px-3.5 py-2.5 flex flex-col gap-1"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-[15px] xl:text-base font-extrabold text-slate-900 truncate">
-                              {item.studentName}
+                  <div className="flex flex-col gap-2.5">
+                    {announcements.map((item) => {
+                      const isImportant = item.priority === 'PENTING';
+                      return (
+                        <article
+                          key={item.id}
+                          className={`rounded-xl border px-3.5 py-2.5 flex flex-col gap-1.5 ${
+                            isImportant
+                              ? 'border-rose-300 bg-rose-50/45'
+                              : 'border-slate-200/90 bg-slate-50/40'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="text-[15px] xl:text-base font-extrabold text-slate-900 leading-snug break-words">
+                              {item.title}
                             </h3>
-                            <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-600 tabular-nums">
-                              <span className="font-semibold text-slate-700">
-                                {item.className ? `Kelas ${item.className}` : 'Kelas -'}
+                            {isImportant && (
+                              <span className="inline-flex items-center rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white shrink-0">
+                                PENTING
                               </span>
-                              <span aria-hidden="true">·</span>
-                              <span>{formatShortDate(item.mutationDate)}</span>
-                            </div>
+                            )}
                           </div>
 
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold shrink-0 ${
-                              isMasuk
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                                : 'bg-amber-50 text-amber-900 border-amber-300'
-                            }`}
-                          >
-                            {isMasuk ? (
-                              <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                            ) : (
-                              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                            )}
-                            {isMasuk ? 'Mutasi Masuk' : 'Mutasi Keluar'}
-                          </span>
-                        </div>
-
-                        {(item.originOrDestinationSchool || item.reasonOrNote) && (
-                          <p className="text-xs text-slate-600 truncate">
-                            {item.originOrDestinationSchool
-                              ? isMasuk
-                                ? `Asal: ${item.originOrDestinationSchool}`
-                                : `Tujuan: ${item.originOrDestinationSchool}`
-                              : item.reasonOrNote}
+                          <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed whitespace-pre-line break-words">
+                            {item.content}
                           </p>
-                        )}
-                      </article>
-                    );
-                  })
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums">
+                            <span className="font-semibold">
+                              {item.category} · s.d. {formatShortDate(item.endDate)}
+                            </span>
+                            {item.attachment && (
+                              <span className="inline-flex items-center gap-1 font-bold text-[#0D274D]">
+                                <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                Lampiran
+                              </span>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 )}
-              </div>
+              </AutoScrollContainer>
             </section>
 
             {/* PANEL C: LAPORAN & DEADLINE PENGIRIMAN DINAS */}
@@ -1196,139 +1127,114 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  {pagedDinas.totalPages > 1 && (
-                    <span className="text-[11px] font-bold text-slate-500 tabular-nums">
-                      Hal {pagedDinas.currentPage + 1}/{pagedDinas.totalPages}
-                    </span>
-                  )}
                   <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-extrabold text-white tabular-nums">
                     {stats?.dinasTotalCount ?? dinasReports.length}
                   </span>
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col gap-2.5 justify-start">
+              <AutoScrollContainer
+                speedPxPerSec={18}
+                className="flex-1 min-h-0 p-3.5"
+              >
                 {dinasReports.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
+                  <div className="flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
                     <ClipboardList className="w-9 h-9 text-slate-300 mb-2" aria-hidden="true" />
                     <p className="text-base font-bold text-slate-700">
                       Belum ada data laporan
                     </p>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Laporan dari Menu Laporan, agenda Dinas, surat Dinas, dan pengajuan KGB jatuh tempo akan tampil otomatis di sini.
-                    </p>
                   </div>
                 ) : (
-                  pagedDinas.slice.map((item) => {
-                    const statusMeta = getDinasStatusMeta(item.status);
-                    const StatusIcon = statusMeta.Icon;
+                  <div className="flex flex-col gap-2.5">
+                    {dinasReports.map((item) => {
+                      const statusMeta = getDinasStatusMeta(item.status);
+                      const StatusIcon = statusMeta.Icon;
 
-                    let deadlineUrgency = '';
-                    if (!item.isCompleted) {
-                      if (item.isOverdue && item.daysRemaining !== null) {
-                        deadlineUrgency = `Terlambat ${Math.abs(item.daysRemaining)} hari`;
-                      } else if (
-                        item.isApproachingDeadline &&
-                        item.daysRemaining !== null
-                      ) {
-                        deadlineUrgency =
-                          item.daysRemaining === 0
-                            ? 'Selesaikan Hari Ini'
-                            : `Jatuh Tempo H-${item.daysRemaining}`;
+                      let deadlineUrgency = '';
+                      if (!item.isCompleted) {
+                        if (item.isOverdue && item.daysRemaining !== null) {
+                          deadlineUrgency = `Terlambat ${Math.abs(item.daysRemaining)} hari`;
+                        } else if (
+                          item.isApproachingDeadline &&
+                          item.daysRemaining !== null
+                        ) {
+                          deadlineUrgency =
+                            item.daysRemaining === 0
+                              ? 'Selesaikan Hari Ini'
+                              : `Jatuh Tempo H-${item.daysRemaining}`;
+                        }
                       }
-                    }
 
-                    return (
-                      <article
-                        key={item.id}
-                        className={`rounded-xl border px-3.5 py-2.5 flex flex-col gap-1.5 ${
-                          item.isOverdue
-                            ? 'border-rose-200 bg-rose-50/40'
-                            : item.isApproachingDeadline
-                              ? 'border-amber-200 bg-amber-50/40'
-                              : item.isIncomplete
-                                ? 'border-rose-100 bg-rose-50/20'
-                                : 'border-slate-200/90 bg-slate-50/40'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h3 className="text-[14px] xl:text-[15px] font-extrabold text-slate-900 leading-snug line-clamp-1">
-                              {item.documentName}
-                            </h3>
-                            {item.recipient && (
-                              <p className="text-[11px] sm:text-xs font-semibold text-[#0D274D] truncate">
-                                Tujuan: {item.recipient}
-                              </p>
+                      return (
+                        <article
+                          key={item.id}
+                          className={`rounded-xl border px-3.5 py-2.5 flex flex-col gap-1.5 ${
+                            item.isOverdue
+                              ? 'border-rose-200 bg-rose-50/40'
+                              : item.isApproachingDeadline
+                                ? 'border-amber-200 bg-amber-50/40'
+                                : item.isIncomplete
+                                  ? 'border-rose-100 bg-rose-50/20'
+                                  : 'border-slate-200/90 bg-slate-50/40'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-[14px] xl:text-[15px] font-extrabold text-slate-900 leading-snug break-words">
+                                {item.documentName}
+                              </h3>
+                              {item.recipient && (
+                                <p className="text-[11px] sm:text-xs font-semibold text-[#0D274D] break-words">
+                                  Tujuan: {item.recipient}
+                                </p>
+                              )}
+                            </div>
+                            {deadlineUrgency && (
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shrink-0 tabular-nums ${
+                                  item.isOverdue
+                                    ? 'bg-rose-600 text-white'
+                                    : 'bg-amber-500 text-slate-950'
+                                }`}
+                              >
+                                {deadlineUrgency}
+                              </span>
                             )}
                           </div>
-                          {deadlineUrgency && (
-                            <span
-                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide shrink-0 tabular-nums ${
-                                item.isOverdue
-                                  ? 'bg-rose-600 text-white'
-                                  : 'bg-amber-500 text-slate-950'
-                              }`}
-                            >
-                              {deadlineUrgency}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs text-slate-600 tabular-nums">
+                              {item.deadlineDate
+                                ? `Deadline: ${formatShortDate(item.deadlineDate)}`
+                                : 'Tanpa batas waktu'}
+                              {item.status === 'SUDAH_DIKIRIM' && item.sentDate
+                                ? ` · Dikirim: ${formatShortDate(item.sentDate)}`
+                                : ''}
                             </span>
+
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold shrink-0 ${statusMeta.className}`}
+                            >
+                              <StatusIcon className="w-3.5 h-3.5 shrink-0" />
+                              {statusMeta.label}
+                            </span>
+                          </div>
+
+                          {item.notes && (
+                            <p className="text-[11px] text-slate-500 leading-relaxed whitespace-pre-line break-words">
+                              {item.notes}
+                            </p>
                           )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs text-slate-600 tabular-nums">
-                            {item.deadlineDate
-                              ? `Deadline: ${formatShortDate(item.deadlineDate)}`
-                              : 'Tanpa batas waktu'}
-                            {item.status === 'SUDAH_DIKIRIM' && item.sentDate
-                              ? ` · Dikirim: ${formatShortDate(item.sentDate)}`
-                              : ''}
-                          </span>
-
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-bold shrink-0 ${statusMeta.className}`}
-                          >
-                            <StatusIcon className="w-3.5 h-3.5 shrink-0" />
-                            {statusMeta.label}
-                          </span>
-                        </div>
-
-                        {item.notes && (
-                          <p className="text-[11px] text-slate-500 truncate">
-                            {item.notes}
-                          </p>
-                        )}
-                      </article>
-                    );
-                  })
+                        </article>
+                      );
+                    })}
+                  </div>
                 )}
-              </div>
+              </AutoScrollContainer>
             </section>
           </>
         )}
       </main>
-
-      {/* 4. FOOTER RINGKAS SINKRONISASI */}
-      <footer className="shrink-0 bg-white border-t border-slate-200 px-3 sm:px-5 lg:px-6 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <span className="font-medium">
-          Papan Informasi Sekolah (Tampilan Baca-Saja) · Terhubung langsung dengan data administrasi sekolah
-        </span>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-semibold text-slate-700 tabular-nums">
-          {voiceEnabled && unsentReports.length > 0 && lastReminderAt !== null && (
-            <span className="text-rose-700">
-              Pengingat suara berikutnya:{' '}
-              {formatJakartaClock(
-                new Date(lastReminderAt + DINAS_VOICE_REMINDER_INTERVAL_MS)
-              )}
-            </span>
-          )}
-          <span>
-            {lastSyncedAt
-              ? `Pembaruan terakhir: ${formatJakartaClock(lastSyncedAt)}`
-              : 'Menyiapkan data...'}
-          </span>
-        </div>
-      </footer>
     </div>
     </div>
   );

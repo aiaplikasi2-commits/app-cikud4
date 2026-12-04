@@ -3,6 +3,7 @@ import {
   AlertCircle,
   Archive,
   ArrowLeft,
+  ArrowRightLeft,
   CheckCircle2,
   ClipboardList,
   Download,
@@ -30,11 +31,13 @@ import type { TeacherListItem, TeacherRecord } from '../types/teacher';
 import { getStudentDetail, listStudents } from '../lib/studentApi';
 import { getTeacherDetail, listTeachers } from '../lib/teacherApi';
 import {
-  createLetter,
+  createLetterWithIntegration,
   deleteLetter,
   listLetters,
-  updateLetter,
+  updateLetterWithIntegration,
+  type LetterIntegrationInfo,
 } from '../lib/letterApi';
+import { previewNextNipd } from '../lib/mutationApi';
 import {
   applyStudentToLetterData,
   createDefaultLetterData,
@@ -59,6 +62,7 @@ interface LettersPageProps {
   onBack: () => void;
   onNavigateSettings: () => void;
   onNavigateStudents: () => void;
+  onNavigateMutations?: () => void;
 }
 
 type LettersTab = 'editor' | 'archive';
@@ -87,6 +91,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   onBack,
   onNavigateSettings,
   onNavigateStudents,
+  onNavigateMutations,
 }) => {
   const [activeTab, setActiveTab] = useState<LettersTab>('editor');
   const [selectedType, setSelectedType] = useState<LetterTypeId>(
@@ -101,8 +106,9 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [archiveTypeFilter, setArchiveTypeFilter] = useState<'ALL' | LetterTypeId>('ALL');
   const [loadingArchive, setLoadingArchive] = useState(true);
 
-  // Linked student directory for auto-fill
+  // Linked student directory for auto-fill & rombel suggestions
   const [studentOptions, setStudentOptions] = useState<StudentListItem[]>([]);
+  const [activeRombels, setActiveRombels] = useState<string[]>([]);
   const [studentSearch, setStudentSearch] = useState('');
   const [loadingStudents, setLoadingStudents] = useState(true);
   const [loadingStudentDetail, setLoadingStudentDetail] = useState(false);
@@ -131,10 +137,13 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     createDefaultLetterData(settings, 1)
   );
   const [saving, setSaving] = useState(false);
+  const [generatingNipd, setGeneratingNipd] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LetterRecord | null>(null);
   const [dinasModalOpen, setDinasModalOpen] = useState(false);
+  const [integrationBanner, setIntegrationBanner] =
+    useState<LetterIntegrationInfo | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -190,20 +199,23 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     fetchArchive('', archiveTypeFilter);
   }, [fetchArchive, archiveTypeFilter]);
 
-  useEffect(() => {
-    let active = true;
+  const refreshStudentDirectory = useCallback(async () => {
     setLoadingStudents(true);
-    listStudents()
-      .then((res) => {
-        if (active) setStudentOptions(res.students);
-      })
-      .catch(() => {
-        // Non-fatal if student directory is empty
-      })
-      .finally(() => {
-        if (active) setLoadingStudents(false);
-      });
+    try {
+      const res = await listStudents();
+      setStudentOptions(res.students);
+      setActiveRombels(res.rombels || []);
+    } catch {
+      // Non-fatal if student directory is empty
+    } finally {
+      setLoadingStudents(false);
+    }
+  }, []);
 
+  useEffect(() => {
+    void refreshStudentDirectory();
+
+    let active = true;
     setLoadingTeachers(true);
     listTeachers()
       .then((res) => {
@@ -219,7 +231,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshStudentDirectory]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -442,9 +454,32 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handlePreviewNipd = async () => {
+    setGeneratingNipd(true);
+    setErrorMsg(null);
+    try {
+      const res = await previewNextNipd();
+      setFormData((prev) => {
+        const cleanNisn = (prev.nisn || '').trim();
+        return {
+          ...prev,
+          nipd: res.nipd,
+          nipdNisn: cleanNisn ? `${res.nipd} / ${cleanNisn}` : res.nipd,
+        };
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal membuat pratinjau NIPD.'
+      );
+    } finally {
+      setGeneratingNipd(false);
+    }
+  };
+
   const handleSave = async (): Promise<LetterRecord | null> => {
     setErrorMsg(null);
     setSuccessMsg(null);
+    setIntegrationBanner(null);
 
     if (!formData.letterNumber.trim()) {
       setErrorMsg('Nomor surat wajib diisi.');
@@ -462,24 +497,57 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     } else if (!formData.studentName.trim()) {
       setErrorMsg('Nama siswa wajib diisi.');
       return null;
+    } else if (
+      selectedType === 'SUKET_SISWA_DITERIMA' &&
+      !formData.nisn?.trim() &&
+      !formData.nipd?.trim() &&
+      formData.autoGenerateNipd === false
+    ) {
+      setErrorMsg(
+        'Isi NISN/NIPD atau aktifkan "Buat NIPD Otomatis" agar siswa dapat didaftarkan ke Data Siswa.'
+      );
+      return null;
     }
 
     setSaving(true);
     try {
-      const saved = editingId
-        ? await updateLetter(editingId, { type: selectedType, data: formData })
-        : await createLetter({ type: selectedType, data: formData });
+      const result = editingId
+        ? await updateLetterWithIntegration(editingId, {
+            type: selectedType,
+            data: formData,
+          })
+        : await createLetterWithIntegration({
+            type: selectedType,
+            data: formData,
+          });
 
+      const saved = result.letter;
       setEditingId(saved.id);
       setFormData({
         ...createDefaultLetterData(settings, nextSeq),
         ...saved.data,
       });
-      setSuccessMsg(
-        editingId
-          ? `Surat ${saved.letterNumber} diperbarui.`
-          : `Surat ${saved.letterNumber} tersimpan.`
-      );
+
+      if (result.integration) {
+        setIntegrationBanner(result.integration);
+        if (result.integration.action === 'STUDENT_EXITED') {
+          setSuccessMsg(
+            `Surat ${saved.letterNumber} tersimpan. "${result.integration.studentName}" berstatus Keluar dan dipindahkan ke Rekap Mutasi.`
+          );
+        } else {
+          setSuccessMsg(
+            `Surat ${saved.letterNumber} tersimpan. "${result.integration.studentName}" terdaftar aktif (NIPD: ${result.integration.nipd || '—'}) di kelas ${result.integration.targetClass || '—'}.`
+          );
+        }
+        await refreshStudentDirectory();
+      } else {
+        setSuccessMsg(
+          editingId
+            ? `Surat ${saved.letterNumber} diperbarui.`
+            : `Surat ${saved.letterNumber} tersimpan.`
+        );
+      }
+
       await fetchArchive(archiveSearch, archiveTypeFilter);
       return saved;
     } catch (err) {
@@ -630,6 +698,16 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               </span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              {onNavigateMutations && (
+                <button
+                  type="button"
+                  onClick={onNavigateMutations}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-semibold text-[#1D63D8] whitespace-nowrap cursor-pointer"
+                >
+                  <ArrowRightLeft className="w-3 h-3" />
+                  Rekap Mutasi
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onNavigateStudents}
@@ -655,20 +733,45 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       {successMsg && (
         <div
           role="status"
-          className="print-hidden flex items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2 text-xs sm:text-sm text-emerald-800"
+          className="print-hidden flex flex-wrap items-center justify-between gap-2.5 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs sm:text-sm text-emerald-800"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span className="font-medium">{successMsg}</span>
           </div>
-          <button
-            type="button"
-            onClick={() => setSuccessMsg(null)}
-            className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer"
-            aria-label="Tutup"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {integrationBanner && (
+              <>
+                <button
+                  type="button"
+                  onClick={onNavigateStudents}
+                  className="rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 cursor-pointer whitespace-nowrap"
+                >
+                  Cek Data Siswa
+                </button>
+                {onNavigateMutations && (
+                  <button
+                    type="button"
+                    onClick={onNavigateMutations}
+                    className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                  >
+                    Lihat Rekap Mutasi
+                  </button>
+                )}
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSuccessMsg(null);
+                setIntegrationBanner(null);
+              }}
+              className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer"
+              aria-label="Tutup"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -847,6 +950,9 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                     ))}
                   </select>
                 </div>
+                <p className="text-[11px] text-blue-900/80 bg-blue-100/60 rounded-lg px-2.5 py-1.5">
+                  Saat surat disimpan, siswa terpilih otomatis berstatus <strong>Keluar</strong>, dikeluarkan dari daftar aktif Data Siswa, dan tercatat di Rekap Siswa Keluar Masuk (arsip tetap tersimpan).
+                </p>
               </div>
             )}
 
@@ -1558,14 +1664,40 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                     />
                   </div>
+
+                  <div>
+                    <label
+                      htmlFor="exit-mutation-date"
+                      className="block text-xs font-bold text-slate-700 mb-1"
+                    >
+                      Tanggal Keluar / Mutasi
+                    </label>
+                    <input
+                      id="exit-mutation-date"
+                      type="date"
+                      value={formData.mutationDate || formData.letterDate}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          mutationDate: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
                 </div>
               </div>
             ) : (
               <>
                 <div className="pt-3 border-t border-slate-100 space-y-3">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-                    Identitas Siswa
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                      Identitas Siswa &amp; Penempatan Rombel
+                    </h3>
+                    <span className="text-[11px] font-semibold text-emerald-700">
+                      Otomatis masuk Data Siswa &amp; Rekap Mutasi
+                    </span>
+                  </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2">
@@ -1588,6 +1720,91 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                         placeholder="Nama lengkap siswa"
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                       />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="student-nisn"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        NISN
+                      </label>
+                      <input
+                        id="student-nisn"
+                        type="text"
+                        value={formData.nisn || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            nisn: val,
+                            nipdNisn: [prev.nipd?.trim(), val.trim()]
+                              .filter(Boolean)
+                              .join(' / '),
+                          }));
+                        }}
+                        placeholder="10 digit angka NISN"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label
+                          htmlFor="student-nipd"
+                          className="block text-xs font-bold text-slate-700"
+                        >
+                          NIPD
+                        </label>
+                        <button
+                          type="button"
+                          disabled={generatingNipd}
+                          onClick={() => {
+                            void handlePreviewNipd();
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D63D8] hover:underline disabled:opacity-50 cursor-pointer"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 ${generatingNipd ? 'animate-spin' : ''}`}
+                          />
+                          {generatingNipd ? 'Membuat...' : 'Pratinjau NIPD'}
+                        </button>
+                      </div>
+                      <input
+                        id="student-nipd"
+                        type="text"
+                        value={formData.nipd || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setFormData((prev) => ({
+                            ...prev,
+                            nipd: val,
+                            nipdNisn: [val.trim(), prev.nisn?.trim()]
+                              .filter(Boolean)
+                              .join(' / '),
+                          }));
+                        }}
+                        placeholder={
+                          formData.autoGenerateNipd !== false
+                            ? 'Kosongkan untuk dibuat otomatis saat simpan'
+                            : 'Masukkan NIPD unik'
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                      <label className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={formData.autoGenerateNipd !== false}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              autoGenerateNipd: e.target.checked,
+                            }))
+                          }
+                          className="w-3.5 h-3.5 rounded border-slate-300 text-[#1D63D8]"
+                        />
+                        Buat NIPD otomatis sesuai format jika dikosongkan
+                      </label>
                     </div>
 
                     <div>
@@ -1682,6 +1899,49 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       />
                     </div>
 
+                    <div>
+                      <label
+                        htmlFor="accepted-parent-name"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        Nama Orang Tua / Wali
+                      </label>
+                      <input
+                        id="accepted-parent-name"
+                        type="text"
+                        value={formData.parentName}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            parentName: e.target.value,
+                          }))
+                        }
+                        placeholder="Nama ayah / ibu / wali"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="accepted-mutation-date"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        Tanggal Diterima / Masuk
+                      </label>
+                      <input
+                        id="accepted-mutation-date"
+                        type="date"
+                        value={formData.mutationDate || formData.letterDate}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            mutationDate: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+
                     <div className="sm:col-span-2">
                       <label
                         htmlFor="student-address"
@@ -1709,7 +1969,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                         htmlFor="student-origin-school"
                         className="block text-xs font-bold text-slate-700 mb-1"
                       >
-                        Asal Sekolah
+                        Asal Sekolah Sebelumnya
                       </label>
                       <input
                         id="student-origin-school"
@@ -1721,7 +1981,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                             originSchool: e.target.value,
                           }))
                         }
-                        placeholder="Sekolah asal"
+                        placeholder="Nama sekolah asal"
                         className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                       />
                     </div>
@@ -1731,30 +1991,61 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                         htmlFor="student-target-class"
                         className="block text-xs font-bold text-slate-700 mb-1"
                       >
-                        Kelas
+                        Masuk Kelas / Rombel Tujuan
                       </label>
-                      <input
-                        id="student-target-class"
-                        type="text"
-                        list="roman-class-list"
-                        value={formData.targetClass}
-                        onChange={(e) =>
-                          setFormData((prev) => ({
-                            ...prev,
-                            targetClass: e.target.value,
-                          }))
-                        }
-                        placeholder="Contoh: IV"
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                      />
-                      <datalist id="roman-class-list">
-                        <option value="I" />
-                        <option value="II" />
-                        <option value="III" />
-                        <option value="IV" />
-                        <option value="V" />
-                        <option value="VI" />
-                      </datalist>
+                      <div className="space-y-1.5">
+                        {activeRombels.length > 0 && (
+                          <select
+                            aria-label="Pilih rombel terdaftar"
+                            value={
+                              activeRombels.includes(formData.targetClass)
+                                ? formData.targetClass
+                                : ''
+                            }
+                            onChange={(e) => {
+                              if (e.target.value) {
+                                setFormData((prev) => ({
+                                  ...prev,
+                                  targetClass: e.target.value,
+                                }));
+                              }
+                            }}
+                            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                          >
+                            <option value="">— Pilih dari Rombel Aktif —</option>
+                            {activeRombels.map((r) => (
+                              <option key={r} value={r}>
+                                {r}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <input
+                          id="student-target-class"
+                          type="text"
+                          list="roman-class-list"
+                          value={formData.targetClass}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              targetClass: e.target.value,
+                            }))
+                          }
+                          placeholder="Contoh: Kelas 4A atau IV"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        />
+                        <datalist id="roman-class-list">
+                          {activeRombels.map((r) => (
+                            <option key={r} value={r} />
+                          ))}
+                          <option value="I" />
+                          <option value="II" />
+                          <option value="III" />
+                          <option value="IV" />
+                          <option value="V" />
+                          <option value="VI" />
+                        </datalist>
+                      </div>
                     </div>
                   </div>
                 </div>

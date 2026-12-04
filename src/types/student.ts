@@ -1,5 +1,25 @@
 export type StudentDataStatus = 'LENGKAP' | 'PERLU_PERIKSA';
 
+export type StudentMutationStatus = 'AKTIF' | 'KELUAR' | 'LULUS';
+
+export interface StudentMutationInfo {
+  type?: 'MASUK' | 'KELUAR';
+  date?: string;
+  schoolName?: string;
+  reason?: string;
+  letterId?: string;
+  letterNumber?: string;
+  recordedAt?: string;
+}
+
+export interface StudentClassHistoryItem {
+  fromRombel: string;
+  toRombel: string;
+  changedAt: string;
+  reason?: string;
+  academicYear?: string;
+}
+
 export interface ParentGuardianInfo {
   nama: string;
   tahunLahir: string;
@@ -78,8 +98,11 @@ export interface StudentRecord {
   tinggiBadan: string;
   lingkarKepala: string;
 
-  // 9. Administrasi Tambahan
+  // 9. Administrasi Tambahan & Status Mutasi
   statusData: StudentDataStatus;
+  statusMutasi?: StudentMutationStatus;
+  mutationInfo?: StudentMutationInfo;
+  classHistory?: StudentClassHistoryItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -94,6 +117,7 @@ export interface StudentListItem {
   tanggalLahir: string;
   rombelSaatIni: string;
   statusData: StudentDataStatus;
+  statusMutasi?: StudentMutationStatus;
   updatedAt: string;
 }
 

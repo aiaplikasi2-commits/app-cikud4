@@ -29,6 +29,7 @@ import { SppdPage } from './components/SppdPage';
 import { StudentMutationPage } from './components/StudentMutationPage';
 import { AnnouncementsPage } from './components/AnnouncementsPage';
 import { AnnouncementBoardTvPage } from './components/AnnouncementBoardTvPage';
+import { WorkLinksPage } from './components/WorkLinksPage';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -65,6 +66,7 @@ type OperatorView =
   | 'keuangan'
   | 'sarpras'
   | 'layanan-arsip'
+  | 'link-terkait'
   | 'notifikasi-admin';
 type GuruView =
   | 'beranda'
@@ -76,7 +78,8 @@ type GuruView =
   | 'sppd'
   | 'agenda-harian'
   | 'sarpras'
-  | 'layanan-arsip';
+  | 'layanan-arsip'
+  | 'link-terkait';
 
 const EMPTY_PUBLIC_SCHOOL: PublicSchoolInfo = {
   schoolName: '',
@@ -105,6 +108,7 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/keuangan') return 'keuangan';
   if (clean === '/sarpras') return 'sarpras';
   if (clean === '/layanan-arsip') return 'layanan-arsip';
+  if (clean === '/link-terkait') return 'link-terkait';
   if (clean === '/notifikasi-admin') return 'notifikasi-admin';
   return 'beranda';
 }
@@ -120,6 +124,7 @@ function parseGuruViewFromPath(pathname: string): GuruView {
   if (clean === '/agenda-harian') return 'agenda-harian';
   if (clean === '/sarpras') return 'sarpras';
   if (clean === '/layanan-arsip') return 'layanan-arsip';
+  if (clean === '/link-terkait') return 'link-terkait';
   return 'beranda';
 }
 
@@ -140,6 +145,7 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'keuangan') return '/keuangan';
   if (view === 'sarpras') return '/sarpras';
   if (view === 'layanan-arsip') return '/layanan-arsip';
+  if (view === 'link-terkait') return '/link-terkait';
   if (view === 'notifikasi-admin') return '/notifikasi-admin';
   return '/';
 }
@@ -444,7 +450,8 @@ export default function App() {
         target !== 'sppd' &&
         target !== 'agenda-harian' &&
         target !== 'sarpras' &&
-        target !== 'layanan-arsip'
+        target !== 'layanan-arsip' &&
+        target !== 'link-terkait'
       ) {
         return;
       }
@@ -481,7 +488,8 @@ export default function App() {
       menu.id === 'laporan' ||
       menu.id === 'keuangan' ||
       menu.id === 'sarpras' ||
-      menu.id === 'layanan-arsip'
+      menu.id === 'layanan-arsip' ||
+      menu.id === 'link-terkait'
     ) {
       setOperatorView(menu.id);
       navigateUrl(getPathForOperatorView(menu.id));
@@ -501,7 +509,8 @@ export default function App() {
       menu.id === 'sppd' ||
       menu.id === 'agenda-harian' ||
       menu.id === 'sarpras' ||
-      menu.id === 'layanan-arsip'
+      menu.id === 'layanan-arsip' ||
+      menu.id === 'link-terkait'
     ) {
       setGuruView(menu.id);
       navigateUrl(`/${menu.id}`);
@@ -752,6 +761,17 @@ export default function App() {
             />
           ) : guruView === 'layanan-arsip' ? (
             <SchoolOpsPage
+              userRole="GURU"
+              onBack={() => {
+                setGuruView('beranda');
+                setActiveTab('beranda');
+                setSelectedMenuId(null);
+                navigateUrl('/');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+            />
+          ) : guruView === 'link-terkait' ? (
+            <WorkLinksPage
               userRole="GURU"
               onBack={() => {
                 setGuruView('beranda');
@@ -1097,6 +1117,17 @@ export default function App() {
           />
         ) : operatorView === 'layanan-arsip' ? (
           <SchoolOpsPage
+            userRole="OPERATOR"
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : operatorView === 'link-terkait' ? (
+          <WorkLinksPage
             userRole="OPERATOR"
             onBack={() => {
               setOperatorView('beranda');

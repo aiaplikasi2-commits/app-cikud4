@@ -850,6 +850,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidWorkLink(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'title', 'url', 'category', 'notes',
+          'createdByName', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'title', 'url', 'category', 'notes',
+          'createdByName', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.title, 160) && data.title.size() >= 1
+        && isValidStr(data.url, 500) && data.url.size() >= 8
+        && data.url.matches('^https?://.+')
+        && data.category in ['DAPODIK', 'VERVAL', 'DINAS', 'KEPEGAWAIAN', 'LAINNYA']
+        && isValidStr(data.notes, 400)
+        && isValidStr(data.createdByName, 120)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || resource == null || existing().ownerUid == request.auth.uid);
@@ -1398,6 +1423,30 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(chunkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /workLinks/{linkId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(linkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(linkId) && isValidWorkLink(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == linkId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(linkId) && isValidWorkLink(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'url', 'category', 'notes', 'createdByName',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(linkId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

@@ -78,6 +78,10 @@ import {
   AnnouncementStoreError,
   createAnnouncementStore,
 } from './server/announcementStore.ts';
+import {
+  createWorkLinkStore,
+  WorkLinkStoreError,
+} from './server/workLinkStore.ts';
 import { buildDashboardInfoPayload } from './server/dashboardInfoService.ts';
 import {
   DinasVoiceTtsError,
@@ -391,6 +395,7 @@ async function startServer() {
   const schoolOpsStore = createSchoolOpsStore(STORAGE_DIR);
   const mutationStore = createMutationStore(STORAGE_DIR);
   const announcementStore = createAnnouncementStore(STORAGE_DIR);
+  const workLinkStore = createWorkLinkStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -455,6 +460,7 @@ async function startServer() {
       studentMutations: mutationStore.getSnapshot(),
       announcements: announcementStore.getSnapshot(),
       announcementFiles: announcementStore.getFileSyncPayloads(),
+      workLinks: workLinkStore.getSnapshot(),
     };
   }
 
@@ -505,6 +511,7 @@ async function startServer() {
       studentMutations?: Record<string, any>;
       announcements?: Record<string, any>;
       announcementFiles?: unknown[];
+      workLinks?: Record<string, any>;
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -700,6 +707,10 @@ async function startServer() {
               : undefined
           )
         : { restored: 0, updated: 0 };
+    const workLinksRes =
+      body.workLinks && typeof body.workLinks === 'object'
+        ? workLinkStore.mergeSnapshot(body.workLinks as any)
+        : { restored: 0, updated: 0 };
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -733,7 +744,9 @@ async function startServer() {
       (mutationsRes.restored || 0) +
       (mutationsRes.updated || 0) +
       (announcementsRes.restored || 0) +
-      (announcementsRes.updated || 0);
+      (announcementsRes.updated || 0) +
+      (workLinksRes.restored || 0) +
+      (workLinksRes.updated || 0);
 
     return {
       settingsUpdated,
@@ -752,6 +765,7 @@ async function startServer() {
       schoolOps: schoolOpsRestored,
       studentMutations: mutationsRes,
       announcements: announcementsRes,
+      workLinks: workLinksRes,
       totalRestoredCount,
     };
   }
@@ -4480,6 +4494,7 @@ async function startServer() {
         schoolOps: restored.schoolOps,
         studentMutations: restored.studentMutations,
         announcements: restored.announcements,
+        workLinks: restored.workLinks,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -5562,6 +5577,88 @@ async function startServer() {
         res.sendFile(fileInfo.filePath);
       } catch {
         res.status(500).json({ error: 'Gagal membaca lampiran pengumuman.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // WORK LINKS (LINK TERKAIT PEKERJAAN SEKOLAH) ROUTES
+  // =========================================================================
+
+  app.get(
+    '/api/work-links',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const result = workLinkStore.listLinks({
+          category: typeof req.query.category === 'string' ? req.query.category : '',
+          search: typeof req.query.search === 'string' ? req.query.search : '',
+        });
+        res.json(result);
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat daftar link terkait.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/work-links',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const link = workLinkStore.createLink(req.body || {}, actorName);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ link });
+      } catch (err) {
+        if (err instanceof WorkLinkStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan link terkait.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/work-links/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '1mb' }),
+    (req, res) => {
+      try {
+        const link = workLinkStore.updateLink(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ link });
+      } catch (err) {
+        if (err instanceof WorkLinkStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui link terkait.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/work-links/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        workLinkStore.deleteLink(req.params.id);
+        void firestoreBridge.deleteWorkLink(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof WorkLinkStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus link terkait.' });
       }
     }
   );

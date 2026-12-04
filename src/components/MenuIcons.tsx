@@ -637,3 +637,46 @@ export const PengumumanIcon: React.FC<IconProps> = ({
   );
 };
 
+export const LinkTerkaitIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-window`} x1="12" y1="15" x2="62" y2="58" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#E0E7FF" />
+        </linearGradient>
+        <linearGradient id={`${uid}-badge`} x1="44" y1="38" x2="68" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#38BDF8" />
+          <stop offset="1" stopColor="#2563EB" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#1E1B4B" fillOpacity="0.24" />
+      <rect x="13" y="16" width="48" height="42" rx="7" fill={`url(#${uid}-window)`} stroke="#312E81" strokeWidth="1.5" />
+      {/* Browser Top Bar */}
+      <path d="M13 23C13 19.134 16.134 16 20 16H54C57.866 16 61 19.134 61 23V25H13V23Z" fill="#4F46E5" />
+      <circle cx="19" cy="20.5" r="1.5" fill="#C7D2FE" />
+      <circle cx="24" cy="20.5" r="1.5" fill="#C7D2FE" />
+      {/* Chain Link Graphic */}
+      <path
+        d="M31.5 42.5L28 46C25.8 48.2 22.2 48.2 20 46C17.8 43.8 17.8 40.2 20 38L24.5 33.5C26.7 31.3 30.3 31.3 32.5 33.5"
+        stroke="#4338CA"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      <path
+        d="M27.5 36.5L31 33C33.2 30.8 36.8 30.8 39 33C41.2 35.2 41.2 38.8 39 41L34.5 45.5C32.3 47.7 28.7 47.7 26.5 45.5"
+        stroke="#2563EB"
+        strokeWidth="3"
+        strokeLinecap="round"
+      />
+      {/* Launch Badge */}
+      <circle cx="56" cy="49" r="12" fill={`url(#${uid}-badge)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M52 53L60 45M60 45H54M60 45V51" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+

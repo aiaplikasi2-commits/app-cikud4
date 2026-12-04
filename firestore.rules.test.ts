@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 22, 'Harus ada 22 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 23, 'Harus ada 23 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -41,6 +41,7 @@ for (const requiredMatch of [
   'match /studentMutations/{mutationId}',
   'match /announcements/{announcementId}',
   'match /announcementFiles/{chunkId}',
+  'match /workLinks/{linkId}',
 ]) {
   assert.ok(
     rulesText.includes(requiredMatch),
@@ -89,6 +90,8 @@ const dirtyPayloads = [
   { name: 'Invalid Announcement Priority Enum', announcementPriority: 'DARURAT_FAKE' },
   { name: 'Oversized Announcement Content', announcementContent: 'P'.repeat(4001) },
   { name: 'Invalid Announcement Attachment MIME', announcementMimeType: 'text/javascript' },
+  { name: 'Invalid WorkLink URL Scheme', workLinkUrl: 'javascript:alert(1)' },
+  { name: 'Invalid WorkLink Category Enum', workLinkCategory: 'HACKED' },
 ];
 
 for (const payload of dirtyPayloads) {
@@ -195,6 +198,22 @@ for (const payload of dirtyPayloads) {
     assert.strictEqual(
       ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(
         payload.announcementMimeType
+      ),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('workLinkUrl' in payload && payload.workLinkUrl) {
+    assert.strictEqual(
+      /^https?:\/\/.+/.test(payload.workLinkUrl),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('workLinkCategory' in payload && payload.workLinkCategory) {
+    assert.strictEqual(
+      ['DAPODIK', 'VERVAL', 'DINAS', 'KEPEGAWAIAN', 'LAINNYA'].includes(
+        payload.workLinkCategory
       ),
       false,
       `${payload.name} harus ditolak`

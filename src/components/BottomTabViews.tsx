@@ -35,6 +35,7 @@ export type AppNavigationTarget =
   | 'mutasi-siswa'
   | 'pengumuman'
   | 'papan-pengumuman'
+  | 'link-terkait'
   | 'absen-siswa'
   | 'guru'
   | 'tendik'

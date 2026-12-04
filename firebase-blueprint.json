@@ -972,6 +972,41 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "WorkLink": {
+      "title": "WorkLink",
+      "description": "Daftar tautan/link portal pekerjaan administrasi sekolah (Verval PD, Dapodik, Verval PTK, dll.)",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "url": { "type": "string", "maxLength": 500, "pattern": "^https?://.+" },
+        "category": {
+          "type": "string",
+          "enum": ["DAPODIK", "VERVAL", "DINAS", "KEPEGAWAIAN", "LAINNYA"],
+          "maxLength": 30
+        },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "title",
+        "url",
+        "category",
+        "notes",
+        "createdByName",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1062,6 +1097,10 @@
     "/schools/{schoolId}/announcementFiles/{chunkId}": {
       "schema": { "$ref": "#/entities/AnnouncementFileChunk" },
       "description": "Koleksi potongan berkas lampiran pengumuman terenkode untuk sinkronisasi online"
+    },
+    "/schools/{schoolId}/workLinks/{linkId}": {
+      "schema": { "$ref": "#/entities/WorkLink" },
+      "description": "Koleksi link pekerjaan terkait (Dapodik, Verval PD, Verval PTK, portal dinas, dan lain-lain)"
     }
   }
 }

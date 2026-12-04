@@ -97,6 +97,12 @@ import type {
   AnnouncementStoreSnapshot,
 } from '../types/announcement';
 import {
+  normalizeSafeExternalUrl,
+  type WorkLinkCategory,
+  type WorkLinkRecord,
+  type WorkLinkStoreSnapshot,
+} from '../types/workLink';
+import {
   auth,
   db,
   handleFirestoreError,
@@ -128,6 +134,7 @@ const SCHOOL_DOC_CHUNKS_COL_PATH = `schools/${SCHOOL_ID}/schoolDocChunks`;
 const STUDENT_MUTATIONS_COL_PATH = `schools/${SCHOOL_ID}/studentMutations`;
 const ANNOUNCEMENTS_COL_PATH = `schools/${SCHOOL_ID}/announcements`;
 const ANNOUNCEMENT_FILES_COL_PATH = `schools/${SCHOOL_ID}/announcementFiles`;
+const WORK_LINKS_COL_PATH = `schools/${SCHOOL_ID}/workLinks`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
@@ -164,6 +171,7 @@ export interface ServerSyncSnapshot {
   studentMutations?: StudentMutationStoreSnapshot;
   announcements?: AnnouncementStoreSnapshot;
   announcementFiles?: AnnouncementFileSyncPayload[];
+  workLinks?: WorkLinkStoreSnapshot;
 }
 
 export interface CloudSyncSummary {
@@ -184,6 +192,7 @@ export interface CloudSyncSummary {
     schoolOps: number;
     studentMutations?: number;
     announcements?: number;
+    workLinks?: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -203,6 +212,7 @@ export interface CloudSyncSummary {
     schoolOps: number;
     studentMutations?: number;
     announcements?: number;
+    workLinks?: number;
     assets: number;
   };
 }
@@ -2626,6 +2636,58 @@ function reassembleAnnouncementFileChunks(
   return result;
 }
 
+function sanitizeWorkLinkCategory(val: unknown): WorkLinkCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'DAPODIK' ||
+    s === 'VERVAL' ||
+    s === 'DINAS' ||
+    s === 'KEPEGAWAIAN' ||
+    s === 'LAINNYA'
+  ) {
+    return s;
+  }
+  return 'LAINNYA';
+}
+
+function buildWorkLinkPayload(
+  w: WorkLinkRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const safeUrl = normalizeSafeExternalUrl(w.url) || 'https://example.com';
+  return {
+    ownerUid,
+    id: cut(w.id, 128),
+    title: cut(w.title, 160) || 'Link Terkait',
+    url: cut(safeUrl, 500),
+    category: sanitizeWorkLinkCategory(w.category),
+    notes: cut(w.notes, 400),
+    createdByName: cut(w.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(w.createdAt, 64),
+    clientUpdatedAt: cut(w.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudWorkLinkDoc(data: DocumentData): WorkLinkRecord | null {
+  const safeUrl = normalizeSafeExternalUrl(data.url);
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  if (!id || !title || !safeUrl) return null;
+  return {
+    id,
+    title,
+    url: safeUrl,
+    category: sanitizeWorkLinkCategory(data.category),
+    notes: String(data.notes ?? ''),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -2704,6 +2766,7 @@ export async function syncSnapshotToCloud(
   schoolOps: number;
   studentMutations: number;
   announcements: number;
+  workLinks: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -2724,6 +2787,7 @@ export async function syncSnapshotToCloud(
       schoolOps: 0,
       studentMutations: 0,
       announcements: 0,
+      workLinks: 0,
       assets: 0,
     };
   }
@@ -2752,6 +2816,7 @@ export async function syncSnapshotToCloud(
     existingStudentMutations,
     existingAnnouncements,
     existingAnnouncementFiles,
+    existingWorkLinks,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -2774,6 +2839,7 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(STUDENT_MUTATIONS_COL_PATH, ['schools', SCHOOL_ID, 'studentMutations']),
     fetchExistingMap(ANNOUNCEMENTS_COL_PATH, ['schools', SCHOOL_ID, 'announcements']),
     fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
+    fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
   ]);
 
   const ops: Array<{
@@ -2799,7 +2865,8 @@ export async function syncSnapshotToCloud(
       | 'schoolDocChunk'
       | 'studentMutation'
       | 'announcement'
-      | 'announcementFile';
+      | 'announcementFile'
+      | 'workLink';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -3284,6 +3351,22 @@ export async function syncSnapshotToCloud(
     }
   }
 
+  // Work Links (Link Terkait)
+  const deletedWorkLinkSet = new Set(snapshot.workLinks?.deletedIds || []);
+  for (const wlink of snapshot.workLinks?.items || []) {
+    if (!wlink?.id || deletedWorkLinkSet.has(wlink.id)) continue;
+    if (!normalizeSafeExternalUrl(wlink.url)) continue;
+    const prev = existingWorkLinks.get(wlink.id);
+    if (prev && prev.clientUpdatedAt === wlink.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${WORK_LINKS_COL_PATH}/${wlink.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'workLinks', wlink.id),
+      data: buildWorkLinkPayload(wlink, effectiveOwner, prev?.createdAt),
+      kind: 'workLink',
+    });
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -3333,6 +3416,14 @@ export async function syncSnapshotToCloud(
       }
     });
   }
+  for (const deletedWorkLinkId of deletedWorkLinkSet) {
+    if (existingWorkLinks.has(deletedWorkLinkId)) {
+      deleteCloudRefs.push({
+        path: `${WORK_LINKS_COL_PATH}/${deletedWorkLinkId}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'workLinks', deletedWorkLinkId),
+      });
+    }
+  }
 
   const counts = {
     accounts: 0,
@@ -3350,6 +3441,7 @@ export async function syncSnapshotToCloud(
     schoolOps: 0,
     studentMutations: 0,
     announcements: 0,
+    workLinks: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -3374,6 +3466,7 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'schoolOps') counts.schoolOps++;
       if (op.kind === 'studentMutation') counts.studentMutations++;
       if (op.kind === 'announcement') counts.announcements++;
+      if (op.kind === 'workLink') counts.workLinks++;
     }
     try {
       await batch.commit();
@@ -3424,6 +3517,7 @@ export async function fetchCloudSnapshot(): Promise<{
   studentMutations: StudentMutationStoreSnapshot;
   announcements: AnnouncementStoreSnapshot;
   announcementFiles: AnnouncementFileSyncPayload[];
+  workLinks: WorkLinkStoreSnapshot;
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -3465,6 +3559,10 @@ export async function fetchCloudSnapshot(): Promise<{
     deletedIds: [],
     deletedFileIds: [],
   };
+  const emptyWorkLinks: WorkLinkStoreSnapshot = {
+    items: [],
+    deletedIds: [],
+  };
 
   const uid = getAuthenticatedCloudUid();
   if (!uid) {
@@ -3489,6 +3587,7 @@ export async function fetchCloudSnapshot(): Promise<{
       studentMutations: emptyMutations,
       announcements: emptyAnnouncements,
       announcementFiles: [],
+      workLinks: emptyWorkLinks,
     };
   }
 
@@ -3522,6 +3621,7 @@ export async function fetchCloudSnapshot(): Promise<{
       studentMutations: emptyMutations,
       announcements: emptyAnnouncements,
       announcementFiles: [],
+      workLinks: emptyWorkLinks,
     };
   }
 
@@ -3547,6 +3647,7 @@ export async function fetchCloudSnapshot(): Promise<{
     studentMutationsMap,
     announcementsMap,
     announcementFilesMap,
+    workLinksMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3569,6 +3670,7 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(STUDENT_MUTATIONS_COL_PATH, ['schools', SCHOOL_ID, 'studentMutations']),
     fetchExistingMap(ANNOUNCEMENTS_COL_PATH, ['schools', SCHOOL_ID, 'announcements']),
     fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
+    fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
   ]);
 
   const sd = schoolSnap.data();
@@ -3760,6 +3862,12 @@ export async function fetchCloudSnapshot(): Promise<{
   });
   const announcementFiles = reassembleAnnouncementFileChunks(announcementFilesMap);
 
+  const workLinkItems: WorkLinkRecord[] = [];
+  workLinksMap.forEach((val) => {
+    const parsed = fromCloudWorkLinkDoc(val);
+    if (parsed) workLinkItems.push(parsed);
+  });
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -3814,7 +3922,8 @@ export async function fetchCloudSnapshot(): Promise<{
     documents.length > 0 ||
     hasNipdConfig ||
     mutationItems.length > 0 ||
-    announcementItems.length > 0;
+    announcementItems.length > 0 ||
+    workLinkItems.length > 0;
 
   return {
     hasData,
@@ -3847,6 +3956,10 @@ export async function fetchCloudSnapshot(): Promise<{
       deletedFileIds: [],
     },
     announcementFiles,
+    workLinks: {
+      items: workLinkItems,
+      deletedIds: [],
+    },
   };
 }
 
@@ -3892,6 +4005,7 @@ async function executeFullCloudSync(
       schoolOps: 0,
       studentMutations: 0,
       announcements: 0,
+      workLinks: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -3911,6 +4025,7 @@ async function executeFullCloudSync(
       schoolOps: 0,
       studentMutations: 0,
       announcements: 0,
+      workLinks: 0,
       assets: 0,
     },
   };
@@ -3944,6 +4059,7 @@ async function executeFullCloudSync(
         studentMutations: cloud.studentMutations,
         announcements: cloud.announcements,
         announcementFiles: cloud.announcementFiles,
+        workLinks: cloud.workLinks,
       }),
     });
 
@@ -4000,6 +4116,10 @@ async function executeFullCloudSync(
         restored?: number;
         updated?: number;
       };
+      workLinks?: {
+        restored?: number;
+        updated?: number;
+      };
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -4047,6 +4167,9 @@ async function executeFullCloudSync(
     summary.restoredFromCloud.announcements =
       (restoreData.announcements?.restored || 0) +
       (restoreData.announcements?.updated || 0);
+    summary.restoredFromCloud.workLinks =
+      (restoreData.workLinks?.restored || 0) +
+      (restoreData.workLinks?.updated || 0);
   }
 
   if (isOperatorSession) {
@@ -4454,4 +4577,16 @@ export async function deleteAnnouncementFileChunksFromCloud(
     }
   }
 }
+
+export async function deleteWorkLinkFromCloud(linkId: string): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || !linkId) return;
+  const path = `${WORK_LINKS_COL_PATH}/${linkId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'workLinks', linkId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

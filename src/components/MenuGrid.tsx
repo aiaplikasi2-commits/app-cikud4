@@ -15,6 +15,7 @@ import {
   SppdIcon,
   MutasiSiswaIcon,
   PengumumanIcon,
+  LinkTerkaitIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -161,6 +162,17 @@ export const BASE_MENU_ITEMS: MenuItem[] = [
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <PengumumanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
+  {
+    id: 'link-terkait',
+    title: 'Link Terkait',
+    description: 'Portal & Tautan Kerja',
+    cardClass:
+      'bg-gradient-to-br from-[#818CF8] via-[#4F46E5] to-[#312E81] border-[#A5B4FC]/80 shadow-[0_10px_24px_-6px_rgba(79,70,229,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(79,70,229,0.6)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.45)]',
+    descClass: 'text-indigo-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <LinkTerkaitIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
 ];
 
 export const OPERATOR_MENU_ITEMS: MenuItem[] = [
@@ -205,6 +217,7 @@ export const GURU_MENU_ITEMS: MenuItem[] = BASE_MENU_ITEMS.filter((item) =>
     'siswa',
     'mutasi-siswa',
     'pengumuman',
+    'link-terkait',
     'guru',
     'absen-siswa',
     'agenda-harian',

@@ -96,6 +96,12 @@ import type {
   AnnouncementRecord,
   AnnouncementStoreSnapshot,
 } from '../src/types/announcement.ts';
+import {
+  normalizeSafeExternalUrl,
+  type WorkLinkCategory,
+  type WorkLinkRecord,
+  type WorkLinkStoreSnapshot,
+} from '../src/types/workLink.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -147,6 +153,7 @@ export interface BridgeSnapshotPayload {
   studentMutations?: StudentMutationStoreSnapshot;
   announcements?: AnnouncementStoreSnapshot;
   announcementFiles?: AnnouncementFileSyncPayload[];
+  workLinks?: WorkLinkStoreSnapshot;
 }
 
 export interface BridgeRestoreIncoming {
@@ -170,6 +177,7 @@ export interface BridgeRestoreIncoming {
   studentMutations?: StudentMutationStoreSnapshot;
   announcements?: AnnouncementStoreSnapshot;
   announcementFiles?: AnnouncementFileSyncPayload[];
+  workLinks?: WorkLinkStoreSnapshot;
 }
 
 export interface BridgeSyncResult {
@@ -2658,6 +2666,58 @@ function reassembleAnnouncementFileChunks(
   return result;
 }
 
+function sanitizeWorkLinkCategory(val: unknown): WorkLinkCategory {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'DAPODIK' ||
+    s === 'VERVAL' ||
+    s === 'DINAS' ||
+    s === 'KEPEGAWAIAN' ||
+    s === 'LAINNYA'
+  ) {
+    return s;
+  }
+  return 'LAINNYA';
+}
+
+function buildWorkLinkPayload(
+  w: WorkLinkRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const safeUrl = normalizeSafeExternalUrl(w.url) || 'https://example.com';
+  return {
+    ownerUid,
+    id: cut(w.id, 128),
+    title: cut(w.title, 160) || 'Link Terkait',
+    url: cut(safeUrl, 500),
+    category: sanitizeWorkLinkCategory(w.category),
+    notes: cut(w.notes, 400),
+    createdByName: cut(w.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(w.createdAt, 64),
+    clientUpdatedAt: cut(w.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudWorkLinkDoc(data: DocumentData): WorkLinkRecord | null {
+  const safeUrl = normalizeSafeExternalUrl(data.url);
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  if (!id || !title || !safeUrl) return null;
+  return {
+    id,
+    title,
+    url: safeUrl,
+    category: sanitizeWorkLinkCategory(data.category),
+    notes: String(data.notes ?? ''),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
 export function createFirestoreBridge(deps: {
   getSnapshot: () => BridgeSnapshotPayload;
   applyIncomingRestore: (incoming: BridgeRestoreIncoming) => number;
@@ -2744,6 +2804,7 @@ export function createFirestoreBridge(deps: {
         studentMutationsMap,
         announcementsMap,
         announcementFilesMap,
+        workLinksMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -2766,6 +2827,7 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'studentMutations'),
         fetchCollectionMap(db, 'announcements'),
         fetchCollectionMap(db, 'announcementFiles'),
+        fetchCollectionMap(db, 'workLinks'),
       ]);
 
       let restoredCount = 0;
@@ -2975,6 +3037,12 @@ export function createFirestoreBridge(deps: {
         const announcementFiles =
           reassembleAnnouncementFileChunks(announcementFilesMap);
 
+        const workLinkItems: WorkLinkRecord[] = [];
+        workLinksMap.forEach((val) => {
+          const parsed = fromCloudWorkLinkDoc(val);
+          if (parsed) workLinkItems.push(parsed);
+        });
+
         const incomingSettings: SchoolSettings = {
           identity: {
             schoolName: String(sd.schoolName ?? ''),
@@ -3033,6 +3101,10 @@ export function createFirestoreBridge(deps: {
             deletedFileIds: [],
           },
           announcementFiles,
+          workLinks: {
+            items: workLinkItems,
+            deletedIds: [],
+          },
         });
       }
 
@@ -3062,7 +3134,8 @@ export function createFirestoreBridge(deps: {
         (snapshot.schoolOps?.documents || []).length > 0 ||
         (snapshot.studentMutations?.items || []).length > 0 ||
         Boolean(snapshot.studentMutations?.config?.updatedAt) ||
-        (snapshot.announcements?.items || []).length > 0;
+        (snapshot.announcements?.items || []).length > 0 ||
+        (snapshot.workLinks?.items || []).length > 0;
 
       let pushedCount = 0;
       const existingSchoolData = schoolSnap.exists ? schoolSnap.data() : null;
@@ -3576,6 +3649,22 @@ export function createFirestoreBridge(deps: {
           }
         }
 
+        const deletedWorkLinkSet = new Set(snapshot.workLinks?.deletedIds || []);
+        for (const wlink of snapshot.workLinks?.items || []) {
+          if (!wlink?.id || deletedWorkLinkSet.has(wlink.id)) continue;
+          if (!normalizeSafeExternalUrl(wlink.url)) continue;
+          const prev = workLinksMap.get(wlink.id);
+          if (prev && prev.clientUpdatedAt === wlink.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('workLinks').doc(wlink.id),
+            data: buildWorkLinkPayload(
+              wlink,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
         const deleteRefs: DocumentReference[] = [];
         for (const deletedId of deletedNotifSet) {
           if (notificationsMap.has(deletedId)) {
@@ -3615,6 +3704,13 @@ export function createFirestoreBridge(deps: {
               );
             }
           });
+        }
+        for (const deletedWorkLinkId of deletedWorkLinkSet) {
+          if (workLinksMap.has(deletedWorkLinkId)) {
+            deleteRefs.push(
+              schoolRef.collection('workLinks').doc(deletedWorkLinkId)
+            );
+          }
         }
 
         const CHUNK_SIZE = 200;
@@ -3952,5 +4048,6 @@ export function createFirestoreBridge(deps: {
     },
     deleteAnnouncementFile: (fileId: string | null) =>
       deleteAnnouncementFileChunks(fileId),
+    deleteWorkLink: (id: string) => deleteDoc('workLinks', id),
   };
 }

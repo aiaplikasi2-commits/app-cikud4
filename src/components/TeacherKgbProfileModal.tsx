@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileDown,
   FileText,
+  MessageCircle,
   Pencil,
   Plus,
   Printer,
@@ -24,9 +25,14 @@ import {
   fetchKgbDocumentBlobUrl,
   fetchTeacherKgb,
 } from '../lib/kgbApi';
+import {
+  buildTeacherCareerShareText,
+  getTeacherCareerSummary,
+} from '../lib/teacherCareer';
 import { KgbFormModal } from './KgbFormModal';
 import type { KgbPrintRequest } from './KgbPrintReports';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal } from './WhatsAppShareModal';
 
 interface TeacherKgbProfileModalProps {
   teacherId: string;
@@ -83,6 +89,7 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
     filename: string;
   } | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
+  const [waShareOpen, setWaShareOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -271,6 +278,14 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
               <FileDown className="w-3.5 h-3.5" />
               {downloadingPdf ? 'Menyiapkan...' : 'Download PDF'}
             </button>
+            <button
+              type="button"
+              onClick={() => setWaShareOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Bagikan WA
+            </button>
           </div>
         ) : undefined
       }
@@ -449,6 +464,40 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
                     </div>
                   )}
                 </div>
+
+                {(() => {
+                  const career = getTeacherCareerSummary(teacher);
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2.5 border-t border-slate-100 text-xs">
+                      <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 px-3 py-2">
+                        <span className="text-[11px] text-slate-500 block">
+                          SK Awal Pertama
+                        </span>
+                        <span className="font-extrabold text-[#17325C]">
+                          {career.skAwal ? career.skAwal.periodLabel : 'Belum diisi'}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-emerald-50/70 border border-emerald-200/80 px-3 py-2">
+                        <span className="text-[11px] text-slate-500 block">
+                          Masa Kerja Otomatis
+                        </span>
+                        <span className="font-extrabold text-emerald-700 tabular-nums">
+                          {career.masaKerja ? career.masaKerja.longLabel : '—'}
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-amber-50/70 border border-amber-200/80 px-3 py-2">
+                        <span className="text-[11px] text-slate-500 block">
+                          Bulan &amp; Tahun Pensiun (BUP {career.pensiun?.bup ?? (career.roleCategory === 'TENDIK' ? 58 : 60)} thn)
+                        </span>
+                        <span className="font-extrabold text-amber-800">
+                          {career.pensiun
+                            ? `${career.pensiun.pensiunLabel} (${career.pensiun.sisaLabel})`
+                            : 'Tanggal lahir kosong'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })()}
               </section>
 
               {/* GAJI TERAKHIR */}
@@ -787,6 +836,7 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
         <KgbFormModal
           teacherId={teacher.id}
           teacherName={teacher.nama}
+          teacher={teacher}
           defaultGolongan={latest?.golonganSesudah || teacher.pangkatGolongan || ''}
           defaultPrevGaji={latest?.gajiPokokSesudah ?? null}
           existingRecord={editingKgb}
@@ -905,6 +955,24 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
             juga akan dihapus permanen.
           </p>
         </ModalShell>
+      )}
+      {teacher && summary && (
+        <WhatsAppShareModal
+          isOpen={waShareOpen}
+          onClose={() => setWaShareOpen(false)}
+          payload={{
+            title: `Profil & KGB ${teacher.nama}`,
+            subtitle: `NIP: ${teacher.nip || '-'} · ${teacher.jabatan || teacher.jenisPtk || ''}`,
+            defaultPhone: teacher.hp || teacher.telepon || '',
+            downloadFilename: `kgb-profil-${teacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+            message: [
+              buildTeacherCareerShareText(teacher, teacher.unitKerja),
+              latest
+                ? `\n*SK KGB TERAKHIR*\nNomor SK: ${latest.nomorSk}\nTMT KGB: ${formatDateId(latest.tmtKgb)}\nGaji Pokok Terakhir: ${formatRupiah(latest.gajiPokokSesudah)}${summary.nextKgbDate ? `\nEstimasi KGB Berikutnya: ${formatDateId(summary.nextKgbDate)}` : ''}`
+                : '\nBelum terdapat riwayat SK KGB tercatat.',
+            ].join('\n'),
+          }}
+        />
       )}
     </ModalShell>
   );

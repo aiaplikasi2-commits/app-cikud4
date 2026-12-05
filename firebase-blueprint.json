@@ -68,7 +68,7 @@
     },
     "UserAccount": {
       "title": "UserAccount",
-      "description": "Akun login Operator dan Guru yang tersinkronisasi online",
+      "description": "Akun login Operator, Guru, dan Siswa yang tersinkronisasi online",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "maxLength": 128 },
@@ -77,10 +77,11 @@
         "nip": { "type": "string", "maxLength": 40 },
         "username": { "type": "string", "maxLength": 60 },
         "email": { "type": "string", "maxLength": 150 },
-        "role": { "type": "string", "enum": ["OPERATOR", "GURU"], "maxLength": 20 },
+        "role": { "type": "string", "enum": ["OPERATOR", "GURU", "SISWA"], "maxLength": 20 },
         "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"], "maxLength": 20 },
         "mustChangePassword": { "type": "boolean" },
         "teacherRecordId": { "type": "string", "maxLength": 128 },
+        "studentRecordId": { "type": "string", "maxLength": 128 },
         "assignedClass": { "type": "string", "maxLength": 80 },
         "passwordSalt": { "type": "string", "maxLength": 128 },
         "passwordHash": { "type": "string", "maxLength": 256 },
@@ -1007,6 +1008,73 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "NipdHistory": {
+      "title": "NipdHistory",
+      "description": "Ledger nomor NIPD permanen (TTTT-KK-NNN), log audit perbaikan NIPD/NISN, dan metadata pemeriksaan validasi",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["LEDGER", "AUDIT", "META"], "maxLength": 20 },
+        "nipd": { "type": "string", "maxLength": 40 },
+        "yearCode": { "type": "string", "maxLength": 8 },
+        "classCode": { "type": "string", "maxLength": 8 },
+        "sequenceNumber": { "type": "number" },
+        "comboKey": { "type": "string", "maxLength": 20 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 200 },
+        "nisn": { "type": "string", "maxLength": 40 },
+        "entryType": {
+          "type": "string",
+          "enum": ["", "SISWA_BARU", "SISWA_PINDAHAN", "IMPORT", "REPAIR", "EXISTING"],
+          "maxLength": 30
+        },
+        "originSchool": { "type": "string", "maxLength": 200 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "targetClass": { "type": "string", "maxLength": 80 },
+        "previousNipd": { "type": "string", "maxLength": 40 },
+        "auditAction": {
+          "type": "string",
+          "enum": ["", "GENERATE_NEW", "GENERATE_TRANSFER", "REUSE_TRANSFER", "BATCH_GENERATE", "REPAIR_NIPD", "REPAIR_NISN"],
+          "maxLength": 30
+        },
+        "reason": { "type": "string", "maxLength": 400 },
+        "actorName": { "type": "string", "maxLength": 150 },
+        "active": { "type": "boolean" },
+        "lastValidatedAt": { "type": "string", "maxLength": 64 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "kind",
+        "nipd",
+        "yearCode",
+        "classCode",
+        "sequenceNumber",
+        "comboKey",
+        "studentId",
+        "studentName",
+        "nisn",
+        "entryType",
+        "originSchool",
+        "academicYear",
+        "targetClass",
+        "previousNipd",
+        "auditAction",
+        "reason",
+        "actorName",
+        "active",
+        "lastValidatedAt",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1020,7 +1088,7 @@
     },
     "/schools/{schoolId}/accounts/{accountId}": {
       "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "Daftar akun login Operator dan Guru"
+      "description": "Daftar akun login Operator, Guru, dan Siswa"
     },
     "/schools/{schoolId}/students/{studentId}": {
       "schema": { "$ref": "#/entities/Student" },
@@ -1101,6 +1169,10 @@
     "/schools/{schoolId}/workLinks/{linkId}": {
       "schema": { "$ref": "#/entities/WorkLink" },
       "description": "Koleksi link pekerjaan terkait (Dapodik, Verval PD, Verval PTK, portal dinas, dan lain-lain)"
+    },
+    "/schools/{schoolId}/nipdHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/NipdHistory" },
+      "description": "Koleksi ledger permanen penomoran NIPD dan audit validasi data siswa"
     }
   }
 }

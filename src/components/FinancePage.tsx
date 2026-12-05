@@ -9,6 +9,7 @@ import {
   FileSpreadsheet,
   FileWarning,
   Loader2,
+  MessageCircle,
   Pencil,
   Plus,
   Printer,
@@ -37,7 +38,9 @@ import {
 import { createDinasReport } from '../lib/dashboardInfoApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { resolveAssetUrl } from '../lib/authApi';
+import { formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface FinancePageProps {
   onBack: () => void;
@@ -235,6 +238,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<FinanceRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const [isSpjModalOpen, setIsSpjModalOpen] = useState(false);
   const [spjName, setSpjName] = useState('');
@@ -404,6 +408,45 @@ export const FinancePage: React.FC<FinancePageProps> = ({
     });
     return withBalance.reverse();
   }, [entries]);
+
+  const handleShareWhatsApp = () => {
+    const periodeLabel = monthFilter ? formatMonthId(monthFilter) : 'Semua Periode';
+    const fundLabel = fundSourceFilter
+      ? getFundLabel(fundSourceFilter as FinanceFundSource)
+      : 'Semua Sumber Dana';
+    const recentLines = runningEntries.slice(0, 10).map((item, idx) => {
+      const sign = item.type === 'MASUK' ? '+' : '-';
+      return `${idx + 1}. ${formatDateId(item.txDate)} | ${item.description} | ${sign}${formatRupiah(item.amount)}`;
+    });
+
+    const message = formatWhatsAppReport({
+      title: 'RINGKASAN KEUANGAN & BKU BOS',
+      schoolName: settings.identity.schoolName,
+      subtitle: `Periode: ${periodeLabel} · ${fundLabel}`,
+      lines: [
+        `Pemasukan Periode: ${formatRupiah(summary.totalIncome)}`,
+        `Pengeluaran Periode: ${formatRupiah(summary.totalExpense)}`,
+        `Selisih Periode Filter: ${formatRupiah(summary.balance)}`,
+        `Saldo Kas Keseluruhan: ${formatRupiah(overallSummary.balance)} (${overallSummary.totalCount} transaksi)`,
+        '',
+        recentLines.length > 0
+          ? '*Transaksi Terfilter Terbaru:*'
+          : 'Belum ada transaksi pada filter ini.',
+        ...recentLines,
+        runningEntries.length > 10
+          ? `... dan ${runningEntries.length - 10} transaksi lainnya.`
+          : '',
+      ],
+      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
+    });
+
+    setSharePayload({
+      title: 'Bagikan Ringkasan Keuangan BOS ke WhatsApp',
+      subtitle: `${periodeLabel} • Saldo Kas: ${formatRupiah(overallSummary.balance)}`,
+      message,
+      downloadFilename: `ringkasan-bku-${monthFilter || 'semua'}`,
+    });
+  };
 
   const handlePrintBku = () => {
     const schoolName = settings.identity.schoolName || 'SEKOLAH';
@@ -623,6 +666,15 @@ export const FinancePage: React.FC<FinancePageProps> = ({
               <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
             )}
             <span>Export Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <MessageCircle className="w-4 h-4 text-emerald-700" />
+            <span>Bagikan WA</span>
           </button>
 
           <button
@@ -1242,6 +1294,12 @@ export const FinancePage: React.FC<FinancePageProps> = ({
           ({deleteTarget ? formatRupiah(deleteTarget.amount) : ''})?
         </p>
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

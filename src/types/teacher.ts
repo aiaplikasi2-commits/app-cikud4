@@ -80,6 +80,9 @@ export interface TeacherInputPayload {
   jabatan?: string;
   unitKerja?: string;
   tmtBekerja?: string;
+  skAwalBulan?: string;
+  skAwalTahun?: string;
+  batasUsiaPensiun?: string;
   pendidikanTerakhir?: string;
   catatan?: string;
 }
@@ -109,6 +112,12 @@ export interface TeacherListItem {
   pangkatGolongan: string;
   unitKerja: string;
   tmtBekerja: string;
+  tmtPengangkatan?: string;
+  tanggalCpns?: string;
+  tmtPns?: string;
+  skAwalBulan?: string;
+  skAwalTahun?: string;
+  batasUsiaPensiun?: string;
   pendidikanTerakhir: string;
   email: string;
   hp: string;

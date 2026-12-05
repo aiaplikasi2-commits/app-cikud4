@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, FileUp, Paperclip, Trash2 } from 'lucide-react';
+import { AlertCircle, FileUp, Paperclip, Sparkles, Trash2 } from 'lucide-react';
 import type { KgbInputPayload, KgbRecord } from '../types/kgb';
+import type { TeacherRecord } from '../types/teacher';
 import {
   createKgbRecord,
   deleteKgbDocument,
@@ -8,11 +9,16 @@ import {
   uploadKgbDocument,
   validateKgbDocumentSelection,
 } from '../lib/kgbApi';
+import {
+  calculateMasaKerjaAtIsoDate,
+  getTeacherCareerSummary,
+} from '../lib/teacherCareer';
 import { ModalShell } from './ModalShell';
 
 interface KgbFormModalProps {
   teacherId: string;
   teacherName: string;
+  teacher?: TeacherRecord | null;
   defaultGolongan?: string;
   defaultPrevGaji?: number | null;
   existingRecord?: KgbRecord | null;
@@ -58,6 +64,7 @@ function parseOptionalInt(val: string): number | null {
 export const KgbFormModal: React.FC<KgbFormModalProps> = ({
   teacherId,
   teacherName,
+  teacher,
   defaultGolongan = '',
   defaultPrevGaji = null,
   existingRecord,
@@ -65,16 +72,29 @@ export const KgbFormModal: React.FC<KgbFormModalProps> = ({
   onSaved,
 }) => {
   const isEdit = Boolean(existingRecord);
+  const initialAutoMk = useMemo(
+    () => (teacher ? getTeacherCareerSummary(teacher).masaKerja : null),
+    [teacher]
+  );
 
   const [nomorSk, setNomorSk] = useState(existingRecord?.nomorSk || '');
   const [tanggalSk, setTanggalSk] = useState(existingRecord?.tanggalSk || '');
   const [tmtKgb, setTmtKgb] = useState(existingRecord?.tmtKgb || '');
   const [masaKerjaTahun, setMasaKerjaTahun] = useState(
-    existingRecord ? String(existingRecord.masaKerjaTahun) : '0'
+    existingRecord
+      ? String(existingRecord.masaKerjaTahun)
+      : initialAutoMk
+        ? String(initialAutoMk.tahun)
+        : '0'
   );
   const [masaKerjaBulan, setMasaKerjaBulan] = useState(
-    existingRecord ? String(existingRecord.masaKerjaBulan) : '0'
+    existingRecord
+      ? String(existingRecord.masaKerjaBulan)
+      : initialAutoMk
+        ? String(initialAutoMk.bulan)
+        : '0'
   );
+  const [mkgTouched, setMkgTouched] = useState(false);
   const [golonganSebelum, setGolonganSebelum] = useState(
     existingRecord?.golonganSebelum || defaultGolongan
   );
@@ -295,38 +315,75 @@ export const KgbFormModal: React.FC<KgbFormModalProps> = ({
                 type="date"
                 required
                 value={tmtKgb}
-                onChange={(e) => setTmtKgb(e.target.value)}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setTmtKgb(nextDate);
+                  if (!isEdit && !mkgTouched && teacher && nextDate) {
+                    const mkAtDate = calculateMasaKerjaAtIsoDate(teacher, nextDate);
+                    if (mkAtDate) {
+                      setMasaKerjaTahun(String(mkAtDate.tahun));
+                      setMasaKerjaBulan(String(mkAtDate.bulan));
+                    }
+                  }
+                }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Masa Kerja (Thn)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={60}
-                  value={masaKerjaTahun}
-                  onChange={(e) => setMasaKerjaTahun(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
+            <div className="space-y-1">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Masa Kerja (Thn)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    value={masaKerjaTahun}
+                    onChange={(e) => {
+                      setMkgTouched(true);
+                      setMasaKerjaTahun(e.target.value);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Masa Kerja (Bln)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={11}
+                    value={masaKerjaBulan}
+                    onChange={(e) => {
+                      setMkgTouched(true);
+                      setMasaKerjaBulan(e.target.value);
+                    }}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Masa Kerja (Bln)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={11}
-                  value={masaKerjaBulan}
-                  onChange={(e) => setMasaKerjaBulan(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-              </div>
+              {teacher && initialAutoMk && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const computed = tmtKgb
+                      ? calculateMasaKerjaAtIsoDate(teacher, tmtKgb)
+                      : initialAutoMk;
+                    if (computed) {
+                      setMasaKerjaTahun(String(computed.tahun));
+                      setMasaKerjaBulan(String(computed.bulan));
+                      setMkgTouched(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-[10px] font-bold text-[#1D63D8] hover:underline cursor-pointer"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  Hitung otomatis dari SK Awal ({initialAutoMk.skAwal.periodLabel})
+                </button>
+              )}
             </div>
           </div>
 

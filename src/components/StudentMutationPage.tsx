@@ -9,6 +9,7 @@ import {
   Download,
   FileSpreadsheet,
   FileText,
+  MessageCircle,
   Pencil,
   Plus,
   Printer,
@@ -45,7 +46,9 @@ import {
 import { generateMutationPdf } from '../lib/mutationPdf';
 import { formatCityTitleCase, formatIndonesianFullDate, getTodayIsoDate } from '../lib/letterHelpers';
 import { resolveAssetUrl } from '../lib/authApi';
+import { formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface StudentMutationPageProps {
   userRole: UserRole;
@@ -137,6 +140,7 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   // Form Modal
   const [formOpen, setFormOpen] = useState(false);
@@ -453,6 +457,40 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
     }
   };
 
+  const handleShareWhatsApp = () => {
+    const previewRows = items.slice(0, 12).map((item, idx) => {
+      const jenis = item.mutationType === 'MASUK' ? 'MASUK' : 'KELUAR';
+      const tgl = formatIndonesianFullDate(item.mutationDate) || item.mutationDate || '-';
+      const sekolah =
+        item.mutationType === 'MASUK' ? item.originSchool : item.destinationSchool;
+      return `${idx + 1}. [${jenis}] ${item.studentName} | NIPD: ${item.nipd || '-'} | Kelas: ${item.targetClass || '-'} | ${tgl}${sekolah ? ` (${sekolah})` : ''}`;
+    });
+
+    const message = formatWhatsAppReport({
+      title: 'REKAP MUTASI SISWA KELUAR MASUK',
+      schoolName: settings.identity.schoolName,
+      subtitle: `Filter: ${filterLabel}`,
+      lines: [
+        `Total Mutasi: ${summary.totalAll} (Masuk: ${summary.totalMasuk}, Keluar: ${summary.totalKeluar})`,
+        `Sesuai Filter: ${items.length} data (Masuk: ${masukItems.length}, Keluar: ${keluarItems.length})`,
+        '',
+        previewRows.length > 0
+          ? '*Daftar Mutasi Terbaru:*'
+          : 'Belum ada data mutasi pada filter ini.',
+        ...previewRows,
+        items.length > 12 ? `... dan ${items.length - 12} data lainnya.` : '',
+      ],
+      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
+    });
+
+    setSharePayload({
+      title: 'Bagikan Rekap Mutasi Siswa ke WhatsApp',
+      subtitle: `${items.length} data mutasi (${filterLabel})`,
+      message,
+      downloadFilename: `rekap-mutasi-siswa-${getTodayIsoDate()}`,
+    });
+  };
+
   const showMasukSection = activeTab === 'ALL' || activeTab === 'MASUK';
   const showKeluarSection = activeTab === 'ALL' || activeTab === 'KELUAR';
   const kopUrl = resolveAssetUrl(settings.files.kop?.url);
@@ -656,6 +694,14 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
             >
               <FileSpreadsheet className="w-4 h-4" />
               {exportingExcel ? 'Mengunduh...' : 'Unduh Excel'}
+            </button>
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 cursor-pointer whitespace-nowrap"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Bagikan WA
             </button>
           </div>
         )}
@@ -1684,6 +1730,12 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
           </p>
         )}
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

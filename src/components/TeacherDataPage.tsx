@@ -10,6 +10,7 @@ import {
   FileDown,
   FileSpreadsheet,
   Link2,
+  MessageCircle,
   Pencil,
   Plus,
   Printer,
@@ -39,6 +40,15 @@ import {
   fetchKgbOverview,
   updateKgbReminderConfig,
 } from '../lib/kgbApi';
+import {
+  buildTeacherCareerShareText,
+  getTeacherCareerSummary,
+  isTendikRole,
+} from '../lib/teacherCareer';
+import {
+  downloadWorkbookXlsx,
+  formatWhatsAppReport,
+} from '../lib/exportAndShare';
 import { TeacherDetailModal } from './TeacherDetailModal';
 import { TeacherFormModal } from './TeacherFormModal';
 import { TeacherImportModal } from './TeacherImportModal';
@@ -46,6 +56,7 @@ import { TeacherKgbProfileModal } from './TeacherKgbProfileModal';
 import { ModalShell } from './ModalShell';
 import { KgbPrintReports, type KgbPrintRequest } from './KgbPrintReports';
 import { GuruIcon, TendikIcon } from './MenuIcons';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface TeacherDataPageProps {
   userRole: UserRole;
@@ -54,12 +65,6 @@ interface TeacherDataPageProps {
   onBack: () => void;
   onCreateLetterForTeacher?: (teacher: TeacherRecord) => void;
   onCreateSppdForTeacher?: (teacher: TeacherRecord) => void;
-}
-
-function isTendikRecord(jenisPtk: string): boolean {
-  const clean = (jenisPtk || '').trim().toLowerCase();
-  if (!clean) return false;
-  return !clean.includes('guru');
 }
 
 function formatDateId(value?: string | null): string {
@@ -119,6 +124,8 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
   const [selectedSkYear, setSelectedSkYear] = useState('');
   const [selectedTmtMonth, setSelectedTmtMonth] = useState('');
   const [onlyApproachingKgb, setOnlyApproachingKgb] = useState(false);
+  const [onlyNearRetirement, setOnlyNearRetirement] = useState(false);
+  const [waSharePayload, setWaSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const [reminderExpanded, setReminderExpanded] = useState(true);
   const [configModalOpen, setConfigModalOpen] = useState(false);
@@ -181,7 +188,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
       });
       const rawTeachers = Array.isArray(res.teachers) ? res.teachers : [];
       const scopedTeachers = isTendikMode
-        ? rawTeachers.filter((t) => isTendikRecord(t.jenisPtk))
+        ? rawTeachers.filter((t) => isTendikRole(t.jenisPtk, t.jabatan))
         : rawTeachers;
       setTeachers(scopedTeachers);
       setTotalAll(
@@ -215,33 +222,74 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
     loadKgbOverview();
   }, [loadKgbOverview]);
 
+  const careerStats = useMemo(() => {
+    let withSkCount = 0;
+    let totalMasaKerjaMonths = 0;
+    let approachingPensiunCount = 0;
+    let pastPensiunCount = 0;
+    for (const t of teachers) {
+      const career = getTeacherCareerSummary(t);
+      if (career.masaKerja) {
+        withSkCount++;
+        totalMasaKerjaMonths += career.masaKerja.totalBulan;
+      }
+      if (career.pensiun) {
+        if (career.pensiun.status === 'SUDAH_PENSIUN') {
+          pastPensiunCount++;
+        } else if (
+          career.pensiun.status === 'MENDEKATI_1_TAHUN' ||
+          career.pensiun.status === 'PERSIAPAN_2_TAHUN'
+        ) {
+          approachingPensiunCount++;
+        }
+      }
+    }
+    const avgMonths =
+      withSkCount > 0 ? Math.round(totalMasaKerjaMonths / withSkCount) : 0;
+    return {
+      withSkCount,
+      avgYears: Math.floor(avgMonths / 12),
+      avgRemMonths: avgMonths % 12,
+      approachingPensiunCount,
+      pastPensiunCount,
+      alertPensiunCount: approachingPensiunCount + pastPensiunCount,
+    };
+  }, [teachers]);
+
   const filteredTeachers = useMemo(() => {
-    if (!showKgbFeatures) return teachers;
     const summaries = kgbOverview?.teacherSummaries || {};
     return teachers.filter((t) => {
-      const sum = summaries[t.id];
-      const effectiveGol =
-        sum?.latestKgb?.golonganSesudah || t.pangkatGolongan || '';
-      if (selectedGolongan && effectiveGol !== selectedGolongan) {
-        return false;
-      }
-      if (selectedSkYear) {
-        const yr = Number(selectedSkYear);
-        if (!sum?.skYears?.includes(yr)) {
+      if (showKgbFeatures) {
+        const sum = summaries[t.id];
+        const effectiveGol =
+          sum?.latestKgb?.golonganSesudah || t.pangkatGolongan || '';
+        if (selectedGolongan && effectiveGol !== selectedGolongan) {
           return false;
         }
-      }
-      if (selectedTmtMonth) {
-        const latestTmt = sum?.latestKgb?.tmtKgb || '';
-        if (!latestTmt.startsWith(selectedTmtMonth)) {
-          return false;
+        if (selectedSkYear) {
+          const yr = Number(selectedSkYear);
+          if (!sum?.skYears?.includes(yr)) {
+            return false;
+          }
+        }
+        if (selectedTmtMonth) {
+          const latestTmt = sum?.latestKgb?.tmtKgb || '';
+          if (!latestTmt.startsWith(selectedTmtMonth)) {
+            return false;
+          }
+        }
+        if (onlyApproachingKgb) {
+          if (
+            sum?.reminderStatus !== 'MENDEKATI' &&
+            sum?.reminderStatus !== 'JATUH_TEMPO'
+          ) {
+            return false;
+          }
         }
       }
-      if (onlyApproachingKgb) {
-        if (
-          sum?.reminderStatus !== 'MENDEKATI' &&
-          sum?.reminderStatus !== 'JATUH_TEMPO'
-        ) {
+      if (onlyNearRetirement) {
+        const career = getTeacherCareerSummary(t);
+        if (!career.pensiun || career.pensiun.sisaTotalBulan > 24) {
           return false;
         }
       }
@@ -255,6 +303,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
     selectedSkYear,
     selectedTmtMonth,
     onlyApproachingKgb,
+    onlyNearRetirement,
   ]);
 
   const hasActiveFilter = Boolean(
@@ -264,7 +313,8 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
       selectedGolongan ||
       selectedSkYear ||
       selectedTmtMonth ||
-      onlyApproachingKgb
+      onlyApproachingKgb ||
+      onlyNearRetirement
   );
 
   const handleResetFilters = () => {
@@ -275,6 +325,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
     setSelectedSkYear('');
     setSelectedTmtMonth('');
     setOnlyApproachingKgb(false);
+    setOnlyNearRetirement(false);
   };
 
   const handleOpenDetail = async (id: string) => {
@@ -409,6 +460,82 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
     }
   };
 
+  const handleDownloadCareerRecapXlsx = () => {
+    const schoolName = settings.identity?.schoolName?.trim() || 'Sekolah';
+    downloadWorkbookXlsx({
+      filename: `${isTendikMode ? 'rekap-tendik' : 'rekap-guru'}-masa-kerja-pensiun.xlsx`,
+      sheets: [
+        {
+          name: isTendikMode ? 'Masa Kerja Tendik' : 'Masa Kerja Guru',
+          title: `REKAP MASA KERJA & ESTIMASI PENSIUN (${isTendikMode ? 'TENDIK' : 'GURU'})`,
+          subtitle: `${schoolName} · Total ${filteredTeachers.length} orang`,
+          headers: [
+            'No',
+            'Nama Lengkap',
+            'NIP',
+            'NUPTK',
+            'Jabatan / PTK',
+            'Status Kepegawaian',
+            'Tanggal Lahir',
+            'SK Awal Pertama',
+            'Masa Kerja Otomatis',
+            'Batas Usia Pensiun',
+            'Bulan & Tahun Pensiun',
+            'Sisa Waktu & Status Pensiun',
+          ],
+          rows: filteredTeachers.map((t, idx) => {
+            const c = getTeacherCareerSummary(t);
+            return [
+              t.no || idx + 1,
+              t.nama,
+              t.nip || '-',
+              t.nuptk || '-',
+              t.jabatan || t.jenisPtk || '-',
+              t.statusKepegawaian || '-',
+              formatDateId(t.tanggalLahir),
+              c.skAwal ? `${c.skAwal.periodLabel} (${c.skAwal.sourceLabel})` : '-',
+              c.masaKerja ? c.masaKerja.longLabel : '-',
+              c.pensiun ? `${c.pensiun.bup} Tahun` : '-',
+              c.pensiun ? c.pensiun.pensiunLabel : '-',
+              c.pensiun ? `${c.pensiun.statusLabel} (${c.pensiun.sisaLabel})` : '-',
+            ];
+          }),
+        },
+      ],
+    });
+  };
+
+  const handleShareListWhatsApp = () => {
+    const schoolName = settings.identity?.schoolName?.trim() || 'Sekolah';
+    const previewItems = filteredTeachers.slice(0, 15).map((t, idx) => {
+      const c = getTeacherCareerSummary(t);
+      const mk = c.masaKerja ? c.masaKerja.label : '-';
+      const pen = c.pensiun ? c.pensiun.pensiunLabel : '-';
+      return `${idx + 1}. ${t.nama} (${t.jabatan || t.jenisPtk || '-'})\n   MK: ${mk} · Pensiun: ${pen}`;
+    });
+    const extraNote =
+      filteredTeachers.length > 15
+        ? `...dan ${filteredTeachers.length - 15} data lainnya (unduh Excel untuk daftar lengkap).`
+        : '';
+    setWaSharePayload({
+      title: `Rekap ${roleTitle}, Masa Kerja & Pensiun`,
+      subtitle: `${filteredTeachers.length} data ditampilkan`,
+      downloadFilename: `${isTendikMode ? 'rekap-tendik' : 'rekap-guru'}-whatsapp`,
+      message: formatWhatsAppReport({
+        title: `REKAP ${roleTitle.toUpperCase()}, MASA KERJA & PENSIUN`,
+        schoolName,
+        subtitle: `Jumlah Data: ${filteredTeachers.length} orang`,
+        lines: [
+          `Rata-rata Masa Kerja: ${careerStats.avgYears} thn ${careerStats.avgRemMonths} bln`,
+          `Mendekati / Masuk Pensiun (<= 2 Thn): ${careerStats.alertPensiunCount} orang`,
+          '',
+          ...previewItems,
+          extraNote,
+        ],
+      }),
+    });
+  };
+
   const handleExportKgbExcel = async () => {
     setErrorMsg(null);
     setExportingKgbExcel(true);
@@ -514,47 +641,67 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
           </div>
         </div>
 
-        {isOperator && (
-          <div className="relative z-10 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-              Import Excel
-            </button>
-            <button
-              type="button"
-              disabled={downloadingTemplate}
-              onClick={handleDownloadTemplate}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-60 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <FileDown className="w-4 h-4 text-emerald-700" />
-              {downloadingTemplate ? 'Mengunduh...' : 'Template Excel'}
-            </button>
-            <button
-              type="button"
-              disabled={exportingExcel || totalAll === 0}
-              onClick={handleExportExcel}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-4 h-4 text-[#1D63D8]" />
-              {exportingExcel ? 'Mengekspor...' : 'Export Excel'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setEditingTeacher(null);
-                setFormOpen(true);
-              }}
-              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah
-            </button>
-          </div>
-        )}
+        <div className="relative z-10 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={filteredTeachers.length === 0}
+            onClick={handleDownloadCareerRecapXlsx}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-4 h-4 text-[#1D63D8]" />
+            Download Rekap
+          </button>
+          <button
+            type="button"
+            disabled={filteredTeachers.length === 0}
+            onClick={handleShareListWhatsApp}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+          >
+            <MessageCircle className="w-4 h-4" />
+            Bagikan WA
+          </button>
+          {isOperator && (
+            <>
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                Import Excel
+              </button>
+              <button
+                type="button"
+                disabled={downloadingTemplate}
+                onClick={handleDownloadTemplate}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-60 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <FileDown className="w-4 h-4 text-emerald-700" />
+                {downloadingTemplate ? 'Mengunduh...' : 'Template Excel'}
+              </button>
+              <button
+                type="button"
+                disabled={exportingExcel || totalAll === 0}
+                onClick={handleExportExcel}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4 text-[#1D63D8]" />
+                {exportingExcel ? 'Mengekspor...' : 'Export Dapodik'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTeacher(null);
+                  setFormOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                Tambah
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Notifikasi */}
@@ -597,6 +744,81 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
           </button>
         </div>
       )}
+
+      {/* Ringkasan Masa Kerja & Estimasi Pensiun Otomatis (Guru & Tendik) */}
+      <section aria-label="Ringkasan Masa Kerja dan Pensiun" className="space-y-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl bg-white border border-slate-200/90 p-3.5 sm:p-4">
+            <span className="text-[11px] font-semibold text-slate-500 block">
+              Total {isTendikMode ? 'Tendik' : 'Guru & PTK'}
+            </span>
+            <span className="mt-1 block text-xl sm:text-2xl font-extrabold text-[#17325C] tabular-nums">
+              {totalAll}
+            </span>
+          </div>
+
+          <div className="rounded-2xl bg-white border border-slate-200/90 p-3.5 sm:p-4">
+            <span className="text-[11px] font-semibold text-slate-500 block">
+              Rata-rata Masa Kerja
+            </span>
+            <span className="mt-1 block text-lg sm:text-xl font-extrabold text-emerald-700 tabular-nums">
+              {careerStats.withSkCount > 0
+                ? `${careerStats.avgYears} thn ${careerStats.avgRemMonths} bln`
+                : '—'}
+            </span>
+            <span className="text-[10px] text-slate-500">
+              {careerStats.withSkCount} dari {teachers.length} memiliki SK awal
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setOnlyNearRetirement((prev) => !prev)}
+            className={`text-left rounded-2xl border p-3.5 sm:p-4 transition-colors cursor-pointer ${
+              onlyNearRetirement
+                ? 'bg-amber-50 border-amber-300'
+                : 'bg-white border-slate-200/90 hover:bg-slate-50'
+            }`}
+          >
+            <span className="text-[11px] font-semibold text-slate-500 flex items-center justify-between gap-1">
+              <span>Mendekati / Masuk Pensiun</span>
+              <span className="text-[10px] font-bold text-[#1D63D8]">
+                {onlyNearRetirement ? 'Aktif' : 'Filter'}
+              </span>
+            </span>
+            <span className="mt-1 block text-xl sm:text-2xl font-extrabold text-amber-700 tabular-nums">
+              {careerStats.alertPensiunCount}
+            </span>
+            <span className="text-[10px] text-slate-500">
+              BUP otomatis: {isTendikMode ? '58 thn' : 'Guru 60 / Tendik 58 thn'}
+            </span>
+          </button>
+
+          <div className="rounded-2xl bg-white border border-slate-200/90 p-3.5 sm:p-4 flex flex-col justify-between gap-2">
+            <span className="text-[11px] font-semibold text-slate-500 block">
+              Cetak Daftar &amp; Pensiun
+            </span>
+            <button
+              type="button"
+              disabled={filteredTeachers.length === 0}
+              onClick={() =>
+                setPrintRequest({
+                  kind: 'daftar-guru',
+                  teachers: filteredTeachers,
+                  teacherSummaries: kgbOverview?.teacherSummaries || {},
+                  customTitle: isTendikMode
+                    ? 'DAFTAR DATA TENDIK, MASA KERJA & PENSIUN'
+                    : 'DAFTAR DATA GURU, MASA KERJA & PENSIUN',
+                })
+              }
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-[#1D63D8] cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Cetak Masa Kerja
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Dashboard KPI & Laporan KGB (Mode Data Guru - Operator) */}
       {showKgbFeatures && (
@@ -942,9 +1164,10 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                     <th className="px-4 py-3">No</th>
-                    <th className="px-4 py-3">Nama Guru &amp; Jabatan</th>
+                    <th className="px-4 py-3">Nama &amp; Jabatan</th>
                     <th className="px-4 py-3">NIP &amp; NUPTK</th>
                     <th className="px-4 py-3">Kepegawaian</th>
+                    <th className="px-4 py-3">Masa Kerja &amp; Pensiun</th>
                     {showKgbFeatures && <th className="px-4 py-3">Riwayat KGB Terakhir</th>}
                     <th className="px-4 py-3">Akun</th>
                     <th className="px-4 py-3 text-right">Aksi</th>
@@ -956,6 +1179,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                       ? kgbOverview?.teacherSummaries[t.id]
                       : undefined;
                     const latestKgb = sum?.latestKgb || null;
+                    const career = getTeacherCareerSummary(t);
                     return (
                       <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
                         <td className="px-4 py-3 font-mono text-xs text-slate-500 tabular-nums">
@@ -981,6 +1205,33 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                           </div>
                           <div className="text-slate-500 mt-0.5">
                             Gol: {latestKgb?.golonganSesudah || t.pangkatGolongan || '-'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          <div className="font-bold text-emerald-700 tabular-nums">
+                            {career.masaKerja ? career.masaKerja.label : 'SK awal kosong'}
+                          </div>
+                          {career.skAwal && (
+                            <div className="text-[11px] text-slate-500">
+                              SK: {career.skAwal.periodLabel}
+                            </div>
+                          )}
+                          <div className="text-[11px] mt-0.5">
+                            {career.pensiun ? (
+                              <span
+                                className={`font-semibold ${
+                                  career.pensiun.status === 'SUDAH_PENSIUN'
+                                    ? 'text-rose-700'
+                                    : career.pensiun.status === 'MENDEKATI_1_TAHUN'
+                                      ? 'text-amber-700'
+                                      : 'text-slate-700'
+                                }`}
+                              >
+                                Pensiun: {career.pensiun.pensiunLabel} ({career.pensiun.bup} th)
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">Tgl lahir kosong</span>
+                            )}
                           </div>
                         </td>
                         {showKgbFeatures && (
@@ -1046,6 +1297,23 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                             >
                               <Eye className="w-3.5 h-3.5" />
                               Detail
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWaSharePayload({
+                                  title: `Info Kepegawaian ${t.nama}`,
+                                  subtitle: `${career.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'} · ${t.jabatan || t.jenisPtk || ''}`,
+                                  defaultPhone: t.hp || '',
+                                  downloadFilename: `kepegawaian-${t.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+                                  message: buildTeacherCareerShareText(t, t.unitKerja || settings.identity?.schoolName),
+                                })
+                              }
+                              title="Bagikan Masa Kerja & Pensiun ke WhatsApp"
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2 py-1.5 text-xs font-semibold text-emerald-700 cursor-pointer"
+                              aria-label={`Bagikan ${t.nama} ke WhatsApp`}
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
                             </button>
                             {isOperator && (
                               <>
@@ -1178,6 +1446,25 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                         </div>
                       </>
                     )}
+                    {(() => {
+                      const c = getTeacherCareerSummary(t);
+                      return (
+                        <>
+                          <div>
+                            <span className="text-slate-500 block">Masa Kerja Otomatis</span>
+                            <span className="font-bold text-emerald-700 tabular-nums">
+                              {c.masaKerja ? c.masaKerja.label : 'SK awal kosong'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Estimasi Pensiun</span>
+                            <span className="font-semibold text-amber-800">
+                              {c.pensiun ? `${c.pensiun.pensiunLabel} (${c.pensiun.bup} th)` : 'Tgl lahir kosong'}
+                            </span>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -1527,6 +1814,12 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
           </p>
         )}
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(waSharePayload)}
+        onClose={() => setWaSharePayload(null)}
+        payload={waSharePayload}
+      />
     </div>
   );
 };

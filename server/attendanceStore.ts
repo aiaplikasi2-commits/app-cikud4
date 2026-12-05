@@ -530,10 +530,54 @@ export function createAttendanceStore(storageDir: string) {
     return { homerooms: homeroomsCount, sheetsRestored, sheetsUpdated };
   }
 
+  function getStudentAttendanceSummary(studentId: string): {
+    totals: { H: number; S: number; I: number; A: number; totalRecorded: number };
+    records: Array<{
+      date: string;
+      rombel: string;
+      status: AttendanceStatus;
+      note: string;
+    }>;
+  } {
+    const cleanId = cleanStr(studentId);
+    const totals = { H: 0, S: 0, I: 0, A: 0, totalRecorded: 0 };
+    if (!cleanId) {
+      return { totals, records: [] };
+    }
+
+    const store = readAll();
+    const records: Array<{
+      date: string;
+      rombel: string;
+      status: AttendanceStatus;
+      note: string;
+    }> = [];
+
+    for (const sheet of store.sheets) {
+      const entry = sheet.entries?.[cleanId];
+      if (!entry || !entry.status) continue;
+      if (entry.status === 'H') totals.H++;
+      else if (entry.status === 'S') totals.S++;
+      else if (entry.status === 'I') totals.I++;
+      else if (entry.status === 'A') totals.A++;
+      totals.totalRecorded++;
+      records.push({
+        date: sheet.date,
+        rombel: sheet.rombel,
+        status: entry.status,
+        note: entry.note || '',
+      });
+    }
+
+    records.sort((a, b) => b.date.localeCompare(a.date));
+    return { totals, records: records.slice(0, 120) };
+  }
+
   return {
     getAllRaw,
     getSheet,
     getMonthlySheets,
+    getStudentAttendanceSummary,
     saveSheet,
     patchSheetEntries,
     saveHomeroom,

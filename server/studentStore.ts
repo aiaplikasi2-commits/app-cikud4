@@ -12,6 +12,7 @@ import type {
   StudentRecord,
 } from '../src/types/student.ts';
 import type { UserRole } from '../src/types/auth.ts';
+import type { IdentifierConflictResult } from '../src/types/nipdValidation.ts';
 import type { ParsedDapodikRowInternal } from './dapodikParser.ts';
 
 export class StudentStoreError extends Error {
@@ -539,6 +540,56 @@ export function createStudentStore(storageDir: string) {
     input: Partial<StudentInputPayload>
   ): StudentRecord {
     return updateStudentWithAudit(id, input).student;
+  }
+
+  function updateStudentSelfProfile(
+    id: string,
+    input: Partial<StudentInputPayload>
+  ): {
+    student: StudentRecord;
+    changedFields: string[];
+  } {
+    const all = readAll();
+    const index = all.findIndex((s) => s.id === id);
+    if (index === -1) {
+      throw new StudentStoreError(404, 'Data siswa tidak ditemukan.');
+    }
+
+    const existing = all[index];
+    const sanitized = sanitizeStudentPayload(input);
+    const payload: StudentInputPayload = {
+      ...sanitized,
+      no: existing.no,
+      nipd: existing.nipd,
+      nisn: existing.nisn,
+      rombelSaatIni: existing.rombelSaatIni,
+    };
+
+    if (!payload.nama) {
+      throw new StudentStoreError(400, 'Nama lengkap siswa wajib diisi.');
+    }
+
+    const changedFields = diffStudentFields(existing, payload);
+    const nowIso = new Date().toISOString();
+
+    const updated: StudentRecord = {
+      ...existing,
+      ...payload,
+      id: existing.id,
+      statusData: computeStatusData(payload),
+      statusMutasi: sanitizeStatusMutasi(existing.statusMutasi),
+      mutationInfo: existing.mutationInfo,
+      classHistory: existing.classHistory,
+      createdAt: existing.createdAt,
+      updatedAt: nowIso,
+    };
+
+    all[index] = updated;
+    writeAllAtomic(all);
+    return {
+      student: updated,
+      changedFields,
+    };
   }
 
   function deleteStudent(id: string): void {
@@ -1167,6 +1218,136 @@ export function createStudentStore(storageDir: string) {
     };
   }
 
+  function checkIdentifierConflicts(params: {
+    nisn?: string;
+    nipd?: string;
+    nama?: string;
+    tanggalLahir?: string;
+    ibuNama?: string;
+    excludeStudentId?: string;
+  }): IdentifierConflictResult {
+    const all = readAll();
+    const excludeId = cleanStr(params.excludeStudentId);
+    const nisnTarget = cleanStr(params.nisn).toLowerCase();
+    const nipdTarget = cleanStr(params.nipd).toLowerCase();
+    const nameDobKey = normalizeNameAndBirthKey(
+      params.nama || '',
+      params.tanggalLahir || ''
+    );
+    const ibuTarget = cleanStr(params.ibuNama).toLowerCase().replace(/\s+/g, ' ');
+
+    const toConflictItem = (s: StudentRecord) => ({
+      id: s.id,
+      nama: s.nama,
+      nipd: s.nipd,
+      nisn: s.nisn,
+      tanggalLahir: s.tanggalLahir,
+      rombelSaatIni: s.rombelSaatIni,
+      statusMutasi: sanitizeStatusMutasi(s.statusMutasi),
+    });
+
+    const nisnMatches = nisnTarget
+      ? all
+          .filter((s) => s.id !== excludeId && cleanStr(s.nisn).toLowerCase() === nisnTarget)
+          .map(toConflictItem)
+      : [];
+
+    const nipdMatches = nipdTarget
+      ? all
+          .filter((s) => s.id !== excludeId && cleanStr(s.nipd).toLowerCase() === nipdTarget)
+          .map(toConflictItem)
+      : [];
+
+    const identityMatches = nameDobKey
+      ? all
+          .filter((s) => {
+            if (s.id === excludeId) return false;
+            if (normalizeNameAndBirthKey(s.nama, s.tanggalLahir) !== nameDobKey) {
+              return false;
+            }
+            const existingIbu = cleanStr(s.ibu?.nama).toLowerCase().replace(/\s+/g, ' ');
+            if (ibuTarget && existingIbu && ibuTarget !== existingIbu) {
+              return false;
+            }
+            return true;
+          })
+          .map(toConflictItem)
+      : [];
+
+    return {
+      hasConflict:
+        nisnMatches.length > 0 ||
+        nipdMatches.length > 0 ||
+        identityMatches.length > 0,
+      nisnMatches,
+      nipdMatches,
+      identityMatches,
+    };
+  }
+
+  function updateStudentIdentifiersApproved(
+    id: string,
+    updates: { nipd?: string; nisn?: string }
+  ): { student: StudentRecord; previousNipd: string; previousNisn: string } {
+    const all = readAll();
+    const idx = all.findIndex((s) => s.id === id);
+    if (idx === -1) {
+      throw new StudentStoreError(404, 'Data siswa tidak ditemukan.');
+    }
+
+    const existing = all[idx];
+    const nextNipd = updates.nipd !== undefined ? cleanStr(updates.nipd) : existing.nipd;
+    const nextNisn = updates.nisn !== undefined ? cleanStr(updates.nisn) : existing.nisn;
+
+    if (!nextNisn && !nextNipd) {
+      throw new StudentStoreError(400, 'Minimal NISN atau NIPD harus tetap terisi.');
+    }
+    if (
+      nextNisn &&
+      all.some((s) => s.id !== id && cleanStr(s.nisn) === nextNisn)
+    ) {
+      throw new StudentStoreError(409, `NISN ${nextNisn} sudah terdaftar pada siswa lain.`);
+    }
+    if (
+      nextNipd &&
+      all.some((s) => s.id !== id && cleanStr(s.nipd) === nextNipd)
+    ) {
+      throw new StudentStoreError(409, `NIPD ${nextNipd} sudah digunakan oleh siswa lain.`);
+    }
+
+    const mergedPayload = sanitizeStudentPayload({
+      ...existing,
+      nipd: nextNipd,
+      nisn: nextNisn,
+    });
+    const updated: StudentRecord = {
+      ...existing,
+      ...mergedPayload,
+      id: existing.id,
+      statusData: computeStatusData(mergedPayload),
+      statusMutasi: sanitizeStatusMutasi(existing.statusMutasi),
+      mutationInfo: existing.mutationInfo,
+      classHistory: existing.classHistory,
+      createdAt: existing.createdAt,
+      updatedAt: new Date().toISOString(),
+    };
+
+    all[idx] = updated;
+    writeAllAtomic(all);
+    return {
+      student: updated,
+      previousNipd: existing.nipd,
+      previousNisn: existing.nisn,
+    };
+  }
+
+  function deleteAllStudents(): string[] {
+    const all = readAll();
+    const deletedIds = all.map((s) => s.id);
+    writeAllAtomic([]);
+    return deletedIds;
+  }
+
   return {
     getAllRaw,
     getActiveRaw,
@@ -1176,7 +1357,11 @@ export function createStudentStore(storageDir: string) {
     createStudent,
     updateStudent,
     updateStudentWithAudit,
+    updateStudentSelfProfile,
     deleteStudent,
+    deleteAllStudents,
+    checkIdentifierConflicts,
+    updateStudentIdentifiersApproved,
     markStudentExited,
     restoreStudentActive,
     admitOrLinkStudent,

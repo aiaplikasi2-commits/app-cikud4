@@ -102,12 +102,21 @@ import {
   type WorkLinkRecord,
   type WorkLinkStoreSnapshot,
 } from '../types/workLink';
+import type {
+  NipdAuditAction,
+  NipdAuditEntry,
+  NipdHistorySnapshot,
+  NipdLedgerEntry,
+} from '../types/nipdValidation';
 import {
+  ALLOWED_CLOUD_ADMIN_EMAIL,
   auth,
   db,
   handleFirestoreError,
+  isAllowedCloudAdminUser,
   OperationType,
   signInWithGoogleForCloudSync,
+  signOutFromCloudSync,
 } from './firebase';
 import { buildAuthHeaders, resolveApiUrl } from './authApi';
 
@@ -135,10 +144,12 @@ const STUDENT_MUTATIONS_COL_PATH = `schools/${SCHOOL_ID}/studentMutations`;
 const ANNOUNCEMENTS_COL_PATH = `schools/${SCHOOL_ID}/announcements`;
 const ANNOUNCEMENT_FILES_COL_PATH = `schools/${SCHOOL_ID}/announcementFiles`;
 const WORK_LINKS_COL_PATH = `schools/${SCHOOL_ID}/workLinks`;
+const NIPD_HISTORY_COL_PATH = `schools/${SCHOOL_ID}/nipdHistory`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
 const NIPD_CONFIG_DOC_ID = 'nipd_config';
+const NIPD_META_DOC_ID = 'meta_validation';
 const KGB_FILE_CHUNK_LENGTH = 700_000;
 
 export interface CloudAssetPayload {
@@ -172,6 +183,7 @@ export interface ServerSyncSnapshot {
   announcements?: AnnouncementStoreSnapshot;
   announcementFiles?: AnnouncementFileSyncPayload[];
   workLinks?: WorkLinkStoreSnapshot;
+  nipdHistory?: NipdHistorySnapshot;
 }
 
 export interface CloudSyncSummary {
@@ -193,6 +205,7 @@ export interface CloudSyncSummary {
     studentMutations?: number;
     announcements?: number;
     workLinks?: number;
+    nipdHistory?: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -213,6 +226,7 @@ export interface CloudSyncSummary {
     studentMutations?: number;
     announcements?: number;
     workLinks?: number;
+    nipdHistory?: number;
     assets: number;
   };
 }
@@ -234,7 +248,7 @@ function cleanParent(p: Partial<ParentGuardianInfo> | undefined): ParentGuardian
 
 function getAuthenticatedCloudUid(): string | null {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified) return null;
+  if (!isAllowedCloudAdminUser(user)) return null;
   return user.uid;
 }
 
@@ -292,10 +306,16 @@ function buildAccountPayload(
     nip: cut(account.nip, 40),
     username: cut(account.username, 60) || 'user',
     email: cut(account.email, 150),
-    role: account.role === 'OPERATOR' ? 'OPERATOR' : 'GURU',
+    role:
+      account.role === 'OPERATOR'
+        ? 'OPERATOR'
+        : account.role === 'SISWA'
+          ? 'SISWA'
+          : 'GURU',
     status: account.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     mustChangePassword: Boolean(account.mustChangePassword),
     teacherRecordId: cut(account.teacherRecordId, 128),
+    studentRecordId: cut(account.studentRecordId, 128),
     assignedClass: cut(account.assignedClass, 80),
     passwordSalt: cut(account.passwordSalt, 128),
     passwordHash: cut(account.passwordHash, 256),
@@ -475,6 +495,9 @@ function buildTeacherPayload(
       tmtBekerja: cut(t.tmtBekerja, 40),
       pendidikanTerakhir: cut(t.pendidikanTerakhir, 120),
       catatan: cut(t.catatan, 600),
+      skAwalBulan: cut(t.skAwalBulan, 10),
+      skAwalTahun: cut(t.skAwalTahun, 10),
+      batasUsiaPensiun: cut(t.batasUsiaPensiun, 10),
     },
     clientCreatedAt: cut(t.createdAt, 64),
     clientUpdatedAt: cut(t.updatedAt, 64),
@@ -973,6 +996,9 @@ function fromCloudTeacherDoc(data: DocumentData): TeacherRecord {
     tmtBekerja: String(details.tmtBekerja ?? ''),
     pendidikanTerakhir: String(details.pendidikanTerakhir ?? ''),
     catatan: String(details.catatan ?? ''),
+    skAwalBulan: String(details.skAwalBulan ?? ''),
+    skAwalTahun: String(details.skAwalTahun ?? ''),
+    batasUsiaPensiun: String(details.batasUsiaPensiun ?? ''),
     createdAt: String(data.clientCreatedAt ?? ''),
     updatedAt: String(data.clientUpdatedAt ?? ''),
   };
@@ -1166,12 +1192,21 @@ function fromCloudAccountDoc(data: DocumentData): StoredUserRecord {
     nip: String(data.nip ?? ''),
     username: String(data.username ?? ''),
     email: String(data.email ?? ''),
-    role: data.role === 'OPERATOR' ? 'OPERATOR' : 'GURU',
+    role:
+      data.role === 'OPERATOR'
+        ? 'OPERATOR'
+        : data.role === 'SISWA'
+          ? 'SISWA'
+          : 'GURU',
     status: data.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     mustChangePassword: Boolean(data.mustChangePassword),
     teacherRecordId:
       typeof data.teacherRecordId === 'string' && data.teacherRecordId.trim()
         ? data.teacherRecordId.trim()
+        : null,
+    studentRecordId:
+      typeof data.studentRecordId === 'string' && data.studentRecordId.trim()
+        ? data.studentRecordId.trim()
         : null,
     assignedClass: String(data.assignedClass ?? '').trim(),
     passwordSalt: String(data.passwordSalt ?? ''),
@@ -2688,6 +2723,179 @@ function fromCloudWorkLinkDoc(data: DocumentData): WorkLinkRecord | null {
   };
 }
 
+function sanitizeNipdLedgerEntryType(val: unknown): NipdLedgerEntry['entryType'] {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'SISWA_BARU' ||
+    s === 'SISWA_PINDAHAN' ||
+    s === 'IMPORT' ||
+    s === 'REPAIR'
+  ) {
+    return s;
+  }
+  return 'EXISTING';
+}
+
+function sanitizeNipdAuditAction(val: unknown): NipdAuditAction {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'GENERATE_NEW' ||
+    s === 'GENERATE_TRANSFER' ||
+    s === 'REUSE_TRANSFER' ||
+    s === 'BATCH_GENERATE' ||
+    s === 'REPAIR_NISN'
+  ) {
+    return s;
+  }
+  return 'REPAIR_NIPD';
+}
+
+function buildNipdLedgerPayload(
+  l: NipdLedgerEntry,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(l.id, 128),
+    kind: 'LEDGER',
+    nipd: cut(l.nipd, 40),
+    yearCode: cut(l.yearCode, 8),
+    classCode: cut(l.classCode, 8),
+    sequenceNumber: Math.max(0, Math.min(999, Number(l.sequenceNumber) || 0)),
+    comboKey: cut(l.comboKey, 20),
+    studentId: cut(l.studentId, 128),
+    studentName: cut(l.studentName, 200),
+    nisn: cut(l.nisn, 40),
+    entryType: sanitizeNipdLedgerEntryType(l.entryType),
+    originSchool: cut(l.originSchool, 200),
+    academicYear: cut(l.academicYear, 40),
+    targetClass: cut(l.targetClass, 80),
+    previousNipd: '',
+    auditAction: '',
+    reason: '',
+    actorName: cut(l.issuedBy, 150) || 'Operator',
+    active: l.active !== false,
+    lastValidatedAt: '',
+    clientCreatedAt: cut(l.issuedAt, 64),
+    clientUpdatedAt: cut(l.issuedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function buildNipdAuditPayload(
+  a: NipdAuditEntry,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(a.id, 128),
+    kind: 'AUDIT',
+    nipd: cut(a.newNipd, 40),
+    yearCode: '',
+    classCode: '',
+    sequenceNumber: 0,
+    comboKey: '',
+    studentId: cut(a.studentId, 128),
+    studentName: cut(a.studentName, 200),
+    nisn: cut(a.nisn, 40),
+    entryType: '',
+    originSchool: '',
+    academicYear: '',
+    targetClass: '',
+    previousNipd: cut(a.previousNipd, 40),
+    auditAction: sanitizeNipdAuditAction(a.action),
+    reason: cut(a.reason, 400),
+    actorName: cut(a.approvedBy, 150) || 'Operator',
+    active: true,
+    lastValidatedAt: '',
+    clientCreatedAt: cut(a.createdAt, 64),
+    clientUpdatedAt: cut(a.createdAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function buildNipdMetaPayload(
+  lastValidatedAt: string,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: NIPD_META_DOC_ID,
+    kind: 'META',
+    nipd: '',
+    yearCode: '',
+    classCode: '',
+    sequenceNumber: 0,
+    comboKey: '',
+    studentId: '',
+    studentName: '',
+    nisn: '',
+    entryType: '',
+    originSchool: '',
+    academicYear: '',
+    targetClass: '',
+    previousNipd: '',
+    auditAction: '',
+    reason: '',
+    actorName: 'Sistem',
+    active: true,
+    lastValidatedAt: cut(lastValidatedAt, 64),
+    clientCreatedAt: cut(lastValidatedAt, 64),
+    clientUpdatedAt: cut(lastValidatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudNipdLedgerDoc(data: DocumentData): NipdLedgerEntry | null {
+  const id = String(data.id ?? '').trim();
+  const nipd = String(data.nipd ?? '').trim();
+  if (!id || !nipd) return null;
+  return {
+    id,
+    nipd,
+    yearCode: String(data.yearCode ?? ''),
+    classCode: String(data.classCode ?? ''),
+    sequenceNumber: Math.max(0, Math.min(999, Number(data.sequenceNumber) || 0)),
+    comboKey: String(data.comboKey ?? ''),
+    studentId:
+      typeof data.studentId === 'string' && data.studentId.trim()
+        ? data.studentId.trim()
+        : null,
+    studentName: String(data.studentName ?? ''),
+    nisn: String(data.nisn ?? ''),
+    entryType: sanitizeNipdLedgerEntryType(data.entryType),
+    originSchool: String(data.originSchool ?? ''),
+    academicYear: String(data.academicYear ?? ''),
+    targetClass: String(data.targetClass ?? ''),
+    issuedBy: String(data.actorName ?? 'Operator'),
+    issuedAt: String(data.clientCreatedAt ?? ''),
+    active: data.active !== false,
+  };
+}
+
+function fromCloudNipdAuditDoc(data: DocumentData): NipdAuditEntry | null {
+  const id = String(data.id ?? '').trim();
+  if (!id) return null;
+  return {
+    id,
+    studentId: String(data.studentId ?? ''),
+    studentName: String(data.studentName ?? ''),
+    nisn: String(data.nisn ?? ''),
+    previousNipd: String(data.previousNipd ?? ''),
+    newNipd: String(data.nipd ?? ''),
+    action: sanitizeNipdAuditAction(data.auditAction),
+    reason: String(data.reason ?? ''),
+    approvedBy: String(data.actorName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+  };
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -2767,6 +2975,7 @@ export async function syncSnapshotToCloud(
   studentMutations: number;
   announcements: number;
   workLinks: number;
+  nipdHistory: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -2788,6 +2997,7 @@ export async function syncSnapshotToCloud(
       studentMutations: 0,
       announcements: 0,
       workLinks: 0,
+      nipdHistory: 0,
       assets: 0,
     };
   }
@@ -2817,6 +3027,7 @@ export async function syncSnapshotToCloud(
     existingAnnouncements,
     existingAnnouncementFiles,
     existingWorkLinks,
+    existingNipdHistory,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -2840,6 +3051,7 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(ANNOUNCEMENTS_COL_PATH, ['schools', SCHOOL_ID, 'announcements']),
     fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
     fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
+    fetchExistingMap(NIPD_HISTORY_COL_PATH, ['schools', SCHOOL_ID, 'nipdHistory']),
   ]);
 
   const ops: Array<{
@@ -2866,7 +3078,8 @@ export async function syncSnapshotToCloud(
       | 'studentMutation'
       | 'announcement'
       | 'announcementFile'
-      | 'workLink';
+      | 'workLink'
+      | 'nipdHistory';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -2896,7 +3109,9 @@ export async function syncSnapshotToCloud(
       prev &&
       prev.clientUpdatedAt === acc.updatedAt &&
       prev.status === acc.status &&
+      prev.role === acc.role &&
       prev.passwordHash === acc.passwordHash &&
+      String(prev.studentRecordId ?? '') === String(acc.studentRecordId ?? '') &&
       String(prev.assignedClass ?? '') === String(acc.assignedClass ?? '')
     ) {
       continue;
@@ -3367,6 +3582,61 @@ export async function syncSnapshotToCloud(
     });
   }
 
+  // NIPD Ledger, Audit, & Meta Validation
+  for (const ledgerEntry of snapshot.nipdHistory?.ledger || []) {
+    if (!ledgerEntry?.id || !ledgerEntry?.nipd) continue;
+    const prev = existingNipdHistory.get(ledgerEntry.id);
+    if (
+      prev &&
+      prev.clientUpdatedAt === ledgerEntry.issuedAt &&
+      prev.active === ledgerEntry.active &&
+      String(prev.studentId ?? '') === String(ledgerEntry.studentId ?? '') &&
+      String(prev.nisn ?? '') === String(ledgerEntry.nisn ?? '')
+    ) {
+      continue;
+    }
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${NIPD_HISTORY_COL_PATH}/${ledgerEntry.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'nipdHistory', ledgerEntry.id),
+      data: buildNipdLedgerPayload(ledgerEntry, effectiveOwner, prev?.createdAt),
+      kind: 'nipdHistory',
+    });
+  }
+
+  for (const auditEntry of snapshot.nipdHistory?.audits || []) {
+    if (!auditEntry?.id) continue;
+    const prev = existingNipdHistory.get(auditEntry.id);
+    if (prev && prev.clientUpdatedAt === auditEntry.createdAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${NIPD_HISTORY_COL_PATH}/${auditEntry.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'nipdHistory', auditEntry.id),
+      data: buildNipdAuditPayload(auditEntry, effectiveOwner, prev?.createdAt),
+      kind: 'nipdHistory',
+    });
+  }
+
+  if (snapshot.nipdHistory?.lastValidatedAt) {
+    const prevMeta = existingNipdHistory.get(NIPD_META_DOC_ID);
+    if (
+      !prevMeta ||
+      prevMeta.lastValidatedAt !== snapshot.nipdHistory.lastValidatedAt
+    ) {
+      const effectiveOwner = prevMeta?.ownerUid ? String(prevMeta.ownerUid) : uid;
+      ops.push({
+        path: `${NIPD_HISTORY_COL_PATH}/${NIPD_META_DOC_ID}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'nipdHistory', NIPD_META_DOC_ID),
+        data: buildNipdMetaPayload(
+          snapshot.nipdHistory.lastValidatedAt,
+          effectiveOwner,
+          prevMeta?.createdAt
+        ),
+        kind: 'nipdHistory',
+      });
+    }
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -3442,6 +3712,7 @@ export async function syncSnapshotToCloud(
     studentMutations: 0,
     announcements: 0,
     workLinks: 0,
+    nipdHistory: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -3467,6 +3738,7 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'studentMutation') counts.studentMutations++;
       if (op.kind === 'announcement') counts.announcements++;
       if (op.kind === 'workLink') counts.workLinks++;
+      if (op.kind === 'nipdHistory') counts.nipdHistory++;
     }
     try {
       await batch.commit();
@@ -3518,6 +3790,7 @@ export async function fetchCloudSnapshot(): Promise<{
   announcements: AnnouncementStoreSnapshot;
   announcementFiles: AnnouncementFileSyncPayload[];
   workLinks: WorkLinkStoreSnapshot;
+  nipdHistory: NipdHistorySnapshot;
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -3563,6 +3836,11 @@ export async function fetchCloudSnapshot(): Promise<{
     items: [],
     deletedIds: [],
   };
+  const emptyNipdHistory: NipdHistorySnapshot = {
+    ledger: [],
+    audits: [],
+    lastValidatedAt: null,
+  };
 
   const uid = getAuthenticatedCloudUid();
   if (!uid) {
@@ -3588,6 +3866,7 @@ export async function fetchCloudSnapshot(): Promise<{
       announcements: emptyAnnouncements,
       announcementFiles: [],
       workLinks: emptyWorkLinks,
+      nipdHistory: emptyNipdHistory,
     };
   }
 
@@ -3622,6 +3901,7 @@ export async function fetchCloudSnapshot(): Promise<{
       announcements: emptyAnnouncements,
       announcementFiles: [],
       workLinks: emptyWorkLinks,
+      nipdHistory: emptyNipdHistory,
     };
   }
 
@@ -3648,6 +3928,7 @@ export async function fetchCloudSnapshot(): Promise<{
     announcementsMap,
     announcementFilesMap,
     workLinksMap,
+    nipdHistoryMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3671,6 +3952,7 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(ANNOUNCEMENTS_COL_PATH, ['schools', SCHOOL_ID, 'announcements']),
     fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
     fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
+    fetchExistingMap(NIPD_HISTORY_COL_PATH, ['schools', SCHOOL_ID, 'nipdHistory']),
   ]);
 
   const sd = schoolSnap.data();
@@ -3868,6 +4150,23 @@ export async function fetchCloudSnapshot(): Promise<{
     if (parsed) workLinkItems.push(parsed);
   });
 
+  const nipdLedger: NipdLedgerEntry[] = [];
+  const nipdAudits: NipdAuditEntry[] = [];
+  let nipdLastValidatedAt: string | null = null;
+  nipdHistoryMap.forEach((val, docId) => {
+    const kind = String(val.kind ?? '').toUpperCase();
+    if (kind === 'META' || docId === NIPD_META_DOC_ID) {
+      const ts = String(val.lastValidatedAt ?? '').trim();
+      if (ts) nipdLastValidatedAt = ts;
+    } else if (kind === 'LEDGER') {
+      const parsed = fromCloudNipdLedgerDoc(val);
+      if (parsed) nipdLedger.push(parsed);
+    } else if (kind === 'AUDIT') {
+      const parsed = fromCloudNipdAuditDoc(val);
+      if (parsed) nipdAudits.push(parsed);
+    }
+  });
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -3923,7 +4222,9 @@ export async function fetchCloudSnapshot(): Promise<{
     hasNipdConfig ||
     mutationItems.length > 0 ||
     announcementItems.length > 0 ||
-    workLinkItems.length > 0;
+    workLinkItems.length > 0 ||
+    nipdLedger.length > 0 ||
+    nipdAudits.length > 0;
 
   return {
     hasData,
@@ -3959,6 +4260,11 @@ export async function fetchCloudSnapshot(): Promise<{
     workLinks: {
       items: workLinkItems,
       deletedIds: [],
+    },
+    nipdHistory: {
+      ledger: nipdLedger,
+      audits: nipdAudits,
+      lastValidatedAt: nipdLastValidatedAt,
     },
   };
 }
@@ -4006,6 +4312,7 @@ async function executeFullCloudSync(
       studentMutations: 0,
       announcements: 0,
       workLinks: 0,
+      nipdHistory: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -4026,6 +4333,7 @@ async function executeFullCloudSync(
       studentMutations: 0,
       announcements: 0,
       workLinks: 0,
+      nipdHistory: 0,
       assets: 0,
     },
   };
@@ -4060,6 +4368,7 @@ async function executeFullCloudSync(
         announcements: cloud.announcements,
         announcementFiles: cloud.announcementFiles,
         workLinks: cloud.workLinks,
+        nipdHistory: cloud.nipdHistory,
       }),
     });
 
@@ -4120,6 +4429,10 @@ async function executeFullCloudSync(
         restored?: number;
         updated?: number;
       };
+      nipdHistory?: {
+        restored?: number;
+        updated?: number;
+      };
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -4170,6 +4483,9 @@ async function executeFullCloudSync(
     summary.restoredFromCloud.workLinks =
       (restoreData.workLinks?.restored || 0) +
       (restoreData.workLinks?.updated || 0);
+    summary.restoredFromCloud.nipdHistory =
+      (restoreData.nipdHistory?.restored || 0) +
+      (restoreData.nipdHistory?.updated || 0);
   }
 
   if (isOperatorSession) {
@@ -4207,11 +4523,16 @@ export async function restoreCloudSnapshotFromLogin(): Promise<{
   googleEmail: string;
 }> {
   let user = auth.currentUser;
-  if (!user || !user.emailVerified) {
+  if (!isAllowedCloudAdminUser(user)) {
+    if (user) {
+      await signOutFromCloudSync().catch(() => {});
+    }
     user = await signInWithGoogleForCloudSync();
   }
-  if (!user || !user.emailVerified) {
-    throw new Error('Akun Google belum terverifikasi untuk memulihkan database.');
+  if (!isAllowedCloudAdminUser(user)) {
+    throw new Error(
+      `Akun Google resmi yang diizinkan untuk memulihkan database adalah ${ALLOWED_CLOUD_ADMIN_EMAIL}.`
+    );
   }
   const idToken = await user.getIdToken();
   const summary = await runFullCloudSync(
@@ -4588,5 +4909,44 @@ export async function deleteWorkLinkFromCloud(linkId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function deleteStudentsFromCloud(studentIds: string[]): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || studentIds.length === 0) return;
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < studentIds.length; i += CHUNK_SIZE) {
+    const chunk = studentIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const id of chunk) {
+      if (!id) continue;
+      batch.delete(doc(db, 'schools', SCHOOL_ID, 'students', id));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, STUDENTS_COL_PATH);
+    }
+  }
+}
+
+export async function deleteAccountsFromCloud(accountIds: string[]): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || accountIds.length === 0) return;
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < accountIds.length; i += CHUNK_SIZE) {
+    const chunk = accountIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const id of chunk) {
+      if (!id) continue;
+      batch.delete(doc(db, 'schools', SCHOOL_ID, 'accounts', id));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, ACCOUNTS_COL_PATH);
+    }
+  }
+}
+
 
 

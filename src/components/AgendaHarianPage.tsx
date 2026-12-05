@@ -10,10 +10,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   Eye,
   Filter,
   Info,
   MapPin,
+  MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
@@ -43,8 +45,16 @@ import {
   updateAgenda,
   updateAgendaConfig,
 } from '../lib/agendaApi';
+import {
+  downloadWorkbookXlsx,
+  formatWhatsAppReport,
+} from '../lib/exportAndShare';
 import { AgendaHarianIcon } from './MenuIcons';
 import { ModalShell } from './ModalShell';
+import {
+  WhatsAppShareModal,
+  type WhatsAppSharePayload,
+} from './WhatsAppShareModal';
 import {
   AGENDA_STATUS_META,
   formatAgendaDateLong,
@@ -132,6 +142,8 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] =
+    useState<WhatsAppSharePayload | null>(null);
 
   // View & Filters
   const [viewMode, setViewMode] = useState<AgendaViewMode>('HARI_INI');
@@ -521,6 +533,110 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
     });
   };
 
+  const handleDownloadAgendaExcel = () => {
+    const rows = filteredAgendas.map((item, idx) => ({
+      No: idx + 1,
+      Tanggal: item.date,
+      Waktu: formatAgendaTimeRange(item.startTime, item.endTime),
+      'Judul Agenda': item.title,
+      Kategori: item.category,
+      Status: AGENDA_STATUS_META[item.status]?.label || item.status,
+      Visibilitas: item.visibility === 'PERSONAL' ? 'Pribadi' : 'Sekolah',
+      'Penanggung Jawab': item.picName || '-',
+      Lokasi: item.location || '-',
+      Peserta: [
+        ...(item.participantNames || []),
+        ...(item.extraParticipants ? [item.extraParticipants] : []),
+      ].join(', ') || '-',
+      Deskripsi: item.description || '-',
+      Catatan: item.notes || '-',
+    }));
+
+    downloadWorkbookXlsx(`agenda-harian-${todayIso}.xlsx`, [
+      {
+        name: 'Agenda Harian',
+        rows:
+          rows.length > 0
+            ? rows
+            : [
+                {
+                  No: '',
+                  Tanggal: todayIso,
+                  Waktu: '-',
+                  'Judul Agenda': 'Tidak ada agenda pada filter ini',
+                  Kategori: '-',
+                  Status: '-',
+                  Visibilitas: '-',
+                  'Penanggung Jawab': '-',
+                  Lokasi: '-',
+                  Peserta: '-',
+                  Deskripsi: '-',
+                  Catatan: '-',
+                },
+              ],
+      },
+    ]);
+    setSuccessMsg('File Excel Agenda Harian berhasil diunduh.');
+  };
+
+  const handleShareAgendaListWa = () => {
+    const lines: string[] = [
+      `Jumlah Agenda Ditampilkan: ${filteredAgendas.length}`,
+      `Ringkasan Hari Ini: ${summary?.todayCount ?? 0} | Berlangsung: ${summary?.ongoingCount ?? 0} | Besok: ${summary?.tomorrowCount ?? 0}`,
+      '',
+    ];
+    if (filteredAgendas.length === 0) {
+      lines.push('Belum ada agenda pada tampilan filter saat ini.');
+    } else {
+      filteredAgendas.slice(0, 15).forEach((item, idx) => {
+        lines.push(
+          `${idx + 1}. *${item.title}*`,
+          `   ${formatAgendaDateShort(item.date)} (${formatAgendaTimeRange(item.startTime, item.endTime)}) · ${item.category}`,
+          `   PJ: ${item.picName || '-'} | Lokasi: ${item.location || '-'} | Status: ${AGENDA_STATUS_META[item.status]?.label || item.status}`
+        );
+      });
+      if (filteredAgendas.length > 15) {
+        lines.push(`...dan ${filteredAgendas.length - 15} agenda lainnya.`);
+      }
+    }
+
+    setSharePayload({
+      title: 'Bagikan Daftar Agenda Harian',
+      subtitle: `${filteredAgendas.length} agenda siap dibagikan`,
+      message: formatWhatsAppReport({
+        schoolName: schoolName || 'Sekolah',
+        title: 'JADWAL & AGENDA KEGIATAN SEKOLAH',
+        lines,
+      }),
+    });
+  };
+
+  const handleShareSingleAgendaWa = (agenda: AgendaRecord) => {
+    const participants = [
+      ...(agenda.participantNames || []),
+      ...(agenda.extraParticipants ? [agenda.extraParticipants] : []),
+    ].join(', ');
+    setSharePayload({
+      title: 'Bagikan Detail Agenda',
+      subtitle: agenda.title,
+      message: formatWhatsAppReport({
+        schoolName: schoolName || 'Sekolah',
+        title: `AGENDA: ${agenda.title}`,
+        lines: [
+          `Hari/Tanggal: ${formatAgendaDateLong(agenda.date)}`,
+          `Waktu: ${formatAgendaTimeRange(agenda.startTime, agenda.endTime)}`,
+          `Kategori: ${agenda.category}`,
+          `Status: ${AGENDA_STATUS_META[agenda.status]?.label || agenda.status}`,
+          `Penanggung Jawab: ${agenda.picName || '-'}`,
+          `Lokasi: ${agenda.location || '-'}`,
+          `Peserta: ${participants || '-'}`,
+          ...(agenda.description ? ['', `Deskripsi: ${agenda.description}`] : []),
+          ...(agenda.notes ? [`Catatan: ${agenda.notes}`] : []),
+        ],
+      }),
+    });
+  };
+
   // Agendas grouped by date for calendar dots
   const agendasByDate = useMemo(() => {
     const map = new Map<string, AgendaRecord[]>();
@@ -715,6 +831,26 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               <RefreshCw
                 className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
               />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadAgendaExcel}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[42px] disabled:opacity-50"
+            >
+              <Download className="w-4 h-4 text-emerald-700" />
+              <span>Unduh (.xlsx)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShareAgendaListWa}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[42px] disabled:opacity-50"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>Bagikan WA</span>
             </button>
 
             {isOperator && (
@@ -1956,6 +2092,14 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
         footer={
           detailAgenda && (
             <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => handleShareSingleAgendaWa(detailAgenda)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-2 text-xs font-bold cursor-pointer min-h-[40px]"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>Bagikan WA</span>
+              </button>
               {canModifyRecord(detailAgenda) && (
                 <>
                   <button
@@ -2312,6 +2456,11 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
           </div>
         </div>
       </ModalShell>
+
+      <WhatsAppShareModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+      />
     </div>
   );
 };

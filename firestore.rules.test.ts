@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 23, 'Harus ada 23 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 24, 'Harus ada 24 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -42,6 +42,7 @@ for (const requiredMatch of [
   'match /announcements/{announcementId}',
   'match /announcementFiles/{chunkId}',
   'match /workLinks/{linkId}',
+  'match /nipdHistory/{entryId}',
 ]) {
   assert.ok(
     rulesText.includes(requiredMatch),
@@ -92,6 +93,8 @@ const dirtyPayloads = [
   { name: 'Invalid Announcement Attachment MIME', announcementMimeType: 'text/javascript' },
   { name: 'Invalid WorkLink URL Scheme', workLinkUrl: 'javascript:alert(1)' },
   { name: 'Invalid WorkLink Category Enum', workLinkCategory: 'HACKED' },
+  { name: 'Invalid NipdHistory Kind Enum', nipdHistoryKind: 'FAKE_KIND' },
+  { name: 'Invalid NipdHistory EntryType Enum', nipdHistoryEntryType: 'BOGUS' },
 ];
 
 for (const payload of dirtyPayloads) {
@@ -111,7 +114,7 @@ for (const payload of dirtyPayloads) {
   }
   if ('role' in payload && payload.role) {
     assert.strictEqual(
-      ['OPERATOR', 'GURU'].includes(payload.role),
+      ['OPERATOR', 'GURU', 'SISWA'].includes(payload.role),
       false,
       `${payload.name} harus ditolak`
     );
@@ -219,6 +222,29 @@ for (const payload of dirtyPayloads) {
       `${payload.name} harus ditolak`
     );
   }
+  if ('nipdHistoryKind' in payload && payload.nipdHistoryKind) {
+    assert.strictEqual(
+      ['LEDGER', 'AUDIT', 'META'].includes(payload.nipdHistoryKind),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('nipdHistoryEntryType' in payload && payload.nipdHistoryEntryType) {
+    assert.strictEqual(
+      ['', 'SISWA_BARU', 'SISWA_PINDAHAN', 'IMPORT', 'REPAIR', 'EXISTING'].includes(
+        payload.nipdHistoryEntryType
+      ),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+}
+
+for (const requiredTeacherDetailKey of ['skAwalBulan', 'skAwalTahun', 'batasUsiaPensiun']) {
+  assert.ok(
+    rulesText.includes(`'${requiredTeacherDetailKey}'`),
+    `Field detail guru/tendik ${requiredTeacherDetailKey} wajib diizinkan di firestore.rules`
+  );
 }
 
 console.log('Security rules & Dirty Dozen invariant checks passed.');

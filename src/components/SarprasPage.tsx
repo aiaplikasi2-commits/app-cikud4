@@ -6,9 +6,11 @@ import {
   BookOpen,
   BookPlus,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
   FileWarning,
   Loader2,
+  MessageCircle,
   Package,
   Pencil,
   Plus,
@@ -54,7 +56,15 @@ import { listTeachers } from '../lib/teacherApi';
 import { createDinasReport } from '../lib/dashboardInfoApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { resolveAssetUrl } from '../lib/authApi';
+import {
+  downloadWorkbookXlsx,
+  formatWhatsAppReport,
+} from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import {
+  WhatsAppShareModal,
+  type WhatsAppSharePayload,
+} from './WhatsAppShareModal';
 
 interface SarprasPageProps {
   onBack: () => void;
@@ -255,6 +265,8 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
     notes: '',
   });
   const [savingLoan, setSavingLoan] = useState(false);
+  const [sharePayload, setSharePayload] =
+    useState<WhatsAppSharePayload | null>(null);
 
   const loadInventoryData = useCallback(async () => {
     setLoadingInv(true);
@@ -875,6 +887,80 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                   <Printer className="w-4 h-4" />
                   <span>Cetak DIR</span>
                 </button>
+                {!isOperator && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadWorkbookXlsx(`inventaris-sarpras-${todayIso}.xlsx`, [
+                        {
+                          name: 'Inventaris Sarpras',
+                          rows: inventoryItems.map((item, idx) => ({
+                            No: idx + 1,
+                            'Kode Barang': item.itemCode,
+                            'Nama Barang': item.name,
+                            Kategori: item.category,
+                            Lokasi: item.roomLocation || '-',
+                            Jumlah: item.quantity,
+                            Satuan: item.unit,
+                            Kondisi: item.condition,
+                            'Tahun Perolehan': item.acquisitionYear,
+                            'Sumber Dana': item.fundSource,
+                            'Nilai Satuan': item.unitValue,
+                            Catatan: item.notes || '-',
+                          })),
+                        },
+                      ]);
+                      setSuccessMsg('Daftar inventaris (.xlsx) berhasil diunduh.');
+                    }}
+                    disabled={inventoryItems.length === 0}
+                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Unduh (.xlsx)</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const totalQty = inventoryItems.reduce(
+                      (acc, i) => acc + (Number(i.quantity) || 0),
+                      0
+                    );
+                    const rusak = inventoryItems.filter(
+                      (i) => i.condition !== 'BAIK'
+                    );
+                    const lines: string[] = [
+                      `Total Jenis Barang: ${inventoryItems.length} (${totalQty} unit)`,
+                      `Kondisi Baik: ${inventoryItems.length - rusak.length} jenis | Perlu Perbaikan/Rusak: ${rusak.length} jenis`,
+                      '',
+                      '*Daftar Barang (Filter Aktif):*',
+                    ];
+                    inventoryItems.slice(0, 15).forEach((item, idx) => {
+                      lines.push(
+                        `${idx + 1}. ${item.name} (${item.quantity} ${item.unit}) — ${item.condition} · ${item.roomLocation || 'Umum'}`
+                      );
+                    });
+                    if (inventoryItems.length > 15) {
+                      lines.push(
+                        `...dan ${inventoryItems.length - 15} barang lainnya.`
+                      );
+                    }
+                    setSharePayload({
+                      title: 'Bagikan Inventaris Sarpras',
+                      subtitle: `${inventoryItems.length} barang tercatat`,
+                      message: formatWhatsAppReport({
+                        schoolName: settings.schoolName || 'Sekolah',
+                        title: 'LAPORAN INVENTARIS SARPRAS SEKOLAH',
+                        lines,
+                      }),
+                    });
+                  }}
+                  disabled={inventoryItems.length === 0}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Bagikan WA</span>
+                </button>
                 {isOperator && (
                   <>
                     <button
@@ -1030,6 +1116,84 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                     className="min-h-[40px] rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-sm"
                   />
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadWorkbookXlsx(`perpustakaan-sekolah-${todayIso}.xlsx`, [
+                      {
+                        name: 'Katalog Buku',
+                        rows: books.map((b, idx) => ({
+                          No: idx + 1,
+                          'Kode Buku': b.bookCode,
+                          Judul: b.title,
+                          Pengarang: b.author || '-',
+                          Penerbit: b.publisher || '-',
+                          Kategori: b.category,
+                          'Total Stok': b.totalStock,
+                          Dipinjam: b.borrowedCount,
+                          Tersedia: b.availableStock,
+                          'Lokasi Rak': b.shelfLocation || '-',
+                        })),
+                      },
+                      {
+                        name: 'Sirkulasi Peminjaman',
+                        rows: loans.map((l, idx) => ({
+                          No: idx + 1,
+                          Peminjam: l.borrowerName,
+                          Tipe: l.borrowerType,
+                          'Kelas/Jabatan': l.borrowerClassOrRole || '-',
+                          'Judul Buku': l.bookTitle,
+                          Jumlah: l.quantity,
+                          'Tgl Pinjam': l.loanDate,
+                          'Jatuh Tempo': l.dueDate || '-',
+                          Status: l.status,
+                          Catatan: l.notes || '-',
+                        })),
+                      },
+                    ]);
+                    setSuccessMsg('Data katalog & peminjaman perpustakaan (.xlsx) berhasil diunduh.');
+                  }}
+                  disabled={books.length === 0 && loans.length === 0}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Unduh (.xlsx)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const activeLoans = loans.filter((l) => l.status === 'DIPINJAM');
+                    const lines: string[] = [
+                      `Total Judul Buku: ${books.length}`,
+                      `Peminjaman Aktif (Filter): ${activeLoans.length}`,
+                      '',
+                      '*Peminjaman Aktif:*',
+                    ];
+                    if (activeLoans.length === 0) {
+                      lines.push('Tidak ada buku yang sedang dipinjam pada filter ini.');
+                    } else {
+                      activeLoans.slice(0, 15).forEach((l, idx) => {
+                        lines.push(
+                          `${idx + 1}. ${l.borrowerName} (${l.borrowerClassOrRole || l.borrowerType}) — *${l.bookTitle}* (${l.quantity} eks, Tempo: ${l.dueDate || '-'})`
+                        );
+                      });
+                    }
+                    setSharePayload({
+                      title: 'Bagikan Data Perpustakaan',
+                      subtitle: `${books.length} judul · ${loans.length} transaksi`,
+                      message: formatWhatsAppReport({
+                        schoolName: settings.schoolName || 'Sekolah',
+                        title: 'LAPORAN KATALOG & SIRKULASI PERPUSTAKAAN',
+                        lines,
+                      }),
+                    });
+                  }}
+                  disabled={books.length === 0 && loans.length === 0}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Bagikan WA</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => openLoanModal()}
@@ -1855,6 +2019,11 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
           ?
         </p>
       </ModalShell>
+
+      <WhatsAppShareModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+      />
     </div>
   );
 };

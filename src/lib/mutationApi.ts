@@ -29,6 +29,11 @@ export interface NipdConfigResponse {
 export interface NipdPreviewResponse {
   nipd: string;
   sequence: number;
+  yearCode?: string;
+  classCode?: string;
+  comboKey?: string;
+  limitReached?: boolean;
+  warning?: string | null;
 }
 
 export async function fetchMutations(
@@ -159,7 +164,14 @@ export async function saveNipdConfig(
 export async function previewNextNipd(
   params?: Partial<
     Pick<NipdConfig, 'prefix' | 'separator' | 'yearFormat' | 'digits' | 'nextSequence'>
-  >
+  > & {
+    rombel?: string;
+    targetClass?: string;
+    academicYear?: string;
+    yearCode?: string;
+    classCode?: string;
+    entryDate?: string;
+  }
 ): Promise<NipdPreviewResponse> {
   const qs = new URLSearchParams();
   if (params?.prefix !== undefined) qs.set('prefix', params.prefix);
@@ -169,6 +181,12 @@ export async function previewNextNipd(
   if (params?.nextSequence !== undefined) {
     qs.set('nextSequence', String(params.nextSequence));
   }
+  if (params?.rombel?.trim()) qs.set('rombel', params.rombel.trim());
+  if (params?.targetClass?.trim()) qs.set('targetClass', params.targetClass.trim());
+  if (params?.academicYear?.trim()) qs.set('academicYear', params.academicYear.trim());
+  if (params?.yearCode?.trim()) qs.set('yearCode', params.yearCode.trim());
+  if (params?.classCode?.trim()) qs.set('classCode', params.classCode.trim());
+  if (params?.entryDate?.trim()) qs.set('entryDate', params.entryDate.trim());
   const query = qs.toString();
   const response = await apiFetch(`/api/nipd/preview${query ? `?${query}` : ''}`, {
     cache: 'no-store',

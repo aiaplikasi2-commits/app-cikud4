@@ -536,6 +536,41 @@ export function createMutationStore(storageDir: string) {
     return { configUpdated, restored, updated };
   }
 
+  function syncStudentIdentifiers(
+    studentId: string,
+    updates: { nipd?: string; nisn?: string; studentName?: string }
+  ): number {
+    const cleanId = cleanStr(studentId, 128);
+    if (!cleanId) return 0;
+    const data = readAll();
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+    for (let i = 0; i < data.items.length; i++) {
+      if (data.items[i].studentId !== cleanId) continue;
+      data.items[i] = {
+        ...data.items[i],
+        nipd:
+          updates.nipd !== undefined
+            ? cleanStr(updates.nipd, 40)
+            : data.items[i].nipd,
+        nisn:
+          updates.nisn !== undefined
+            ? cleanStr(updates.nisn, 40)
+            : data.items[i].nisn,
+        studentName:
+          updates.studentName !== undefined
+            ? cleanStr(updates.studentName, 200) || data.items[i].studentName
+            : data.items[i].studentName,
+        updatedAt: nowIso,
+      };
+      updatedCount++;
+    }
+    if (updatedCount > 0) {
+      writeAllAtomic(data);
+    }
+    return updatedCount;
+  }
+
   return {
     getConfig,
     updateConfig,
@@ -547,6 +582,7 @@ export function createMutationStore(storageDir: string) {
     updateMutationRecord,
     deleteMutation,
     deleteByLetterId,
+    syncStudentIdentifiers,
     getSnapshot,
     mergeSnapshot,
   };

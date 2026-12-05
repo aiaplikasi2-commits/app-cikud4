@@ -16,6 +16,7 @@ import {
   MutasiSiswaIcon,
   PengumumanIcon,
   LinkTerkaitIcon,
+  NipdValidasiIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -198,6 +199,17 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
     descClass: 'text-sky-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <LaporanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'nipd-validasi',
+    title: 'NIPD & Validasi',
+    description: 'Generator & Cek Ganda',
+    cardClass:
+      'bg-gradient-to-br from-[#60A5FA] via-[#2563EB] to-[#1E3A8A] border-[#93C5FD]/80 shadow-[0_10px_24px_-6px_rgba(30,58,138,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(30,58,138,0.6)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.45)]',
+    descClass: 'text-blue-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <NipdValidasiIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
     id: 'manajemen-akun-guru',

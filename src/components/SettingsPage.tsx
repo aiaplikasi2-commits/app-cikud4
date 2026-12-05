@@ -6,6 +6,7 @@ import {
   Download,
   FileUp,
   LogOut,
+  MessageCircle,
   RefreshCw,
   Save,
   UserCheck,
@@ -36,7 +37,9 @@ import {
   type RestoreBackupResponse,
 } from '../lib/authApi';
 import {
+  ALLOWED_CLOUD_ADMIN_EMAIL,
   auth,
+  isAllowedCloudAdminUser,
   onAuthStateChanged,
   signInWithGoogleForCloudSync,
   signOutFromCloudSync,
@@ -50,6 +53,8 @@ import { FileUploadCard, PendingFileState } from './FileUploadCard';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PengaturanIcon } from './MenuIcons';
 import { TeacherAccountManagement } from './TeacherAccountManagement';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 
 interface SettingsPageProps {
   settings: SchoolSettings;
@@ -115,14 +120,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const [cloudSyncing, setCloudSyncing] = useState(false);
   const [exportingBackup, setExportingBackup] = useState(false);
   const [restoringBackup, setRestoringBackup] = useState(false);
-  const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(
-    () => auth.currentUser
+  const [googleUser, setGoogleUser] = useState<FirebaseUser | null>(() =>
+    isAllowedCloudAdminUser(auth.currentUser) ? auth.currentUser : null
   );
   const restoreFileInputRef = useRef<HTMLInputElement | null>(null);
   const [cloudFeedback, setCloudFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -137,7 +143,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
-      setGoogleUser(user);
+      setGoogleUser(isAllowedCloudAdminUser(user) ? user : null);
     });
     return () => unsub();
   }, []);
@@ -333,11 +339,13 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     setCloudFeedback(null);
     try {
       let activeGoogle = auth.currentUser;
-      if (!activeGoogle || !activeGoogle.emailVerified) {
+      if (!isAllowedCloudAdminUser(activeGoogle)) {
         activeGoogle = await signInWithGoogleForCloudSync();
       }
-      if (!activeGoogle || !activeGoogle.emailVerified) {
-        throw new Error('Akun Google belum terverifikasi.');
+      if (!isAllowedCloudAdminUser(activeGoogle)) {
+        throw new Error(
+          `Sinkronisasi cloud hanya diizinkan menggunakan akun Google ${ALLOWED_CLOUD_ADMIN_EMAIL}.`
+        );
       }
 
       const summary = await runFullCloudSync(buildAuthHeaders(), true);
@@ -528,7 +536,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       const freshSettings = await loadSchoolSettings();
       onSettingsChange(freshSettings);
 
-      if (auth.currentUser?.emailVerified) {
+      if (isAllowedCloudAdminUser(auth.currentUser)) {
         await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
       }
 
@@ -556,11 +564,75 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const isBusy =
     isSaving || isDeleting || cloudSyncing || exportingBackup || restoringBackup;
 
+  const handleDownloadSchoolProfileXlsx = () => {
+    downloadWorkbookXlsx({
+      filename: 'identitas-pengaturan-sekolah',
+      sheets: [
+        {
+          name: 'Identitas Sekolah',
+          title: 'IDENTITAS & PENGATURAN SEKOLAH',
+          subtitle: identityForm.schoolName || 'Sekolah',
+          headers: ['Bagian', 'Parameter', 'Nilai'],
+          rows: [
+            ['Identitas', 'Nama Sekolah', identityForm.schoolName || '-'],
+            ['Identitas', 'Kota / Kabupaten', identityForm.city || '-'],
+            ['Identitas', 'Instansi Pendidikan', identityForm.department || '-'],
+            ['Identitas', 'Alamat Sekolah', identityForm.address || '-'],
+            ['Identitas', 'Tahun Pelajaran', identityForm.academicYear || '-'],
+            ['Kepala Sekolah', 'Nama Lengkap', principalForm.name || '-'],
+            ['Kepala Sekolah', 'Jabatan', principalForm.position || '-'],
+            ['Kepala Sekolah', 'NIP', principalForm.nip || '-'],
+            ['Operator Sekolah', 'Nama Lengkap', operatorForm.name || '-'],
+            ['Operator Sekolah', 'Jabatan', operatorForm.position || '-'],
+            ['Operator Sekolah', 'NIP', operatorForm.nip || '-'],
+            ['Dokumen Resmi', 'Logo Pemda', settings.files.logoPemda?.url ? 'Terpasang' : 'Belum ada'],
+            ['Dokumen Resmi', 'Logo Sekolah', settings.files.logo?.url ? 'Terpasang' : 'Belum ada'],
+            ['Dokumen Resmi', 'Kop Surat', settings.files.kop?.url ? 'Terpasang' : 'Belum ada'],
+            ['Dokumen Resmi', 'Tanda Tangan', settings.files.ttd?.url ? 'Terpasang' : 'Belum ada'],
+            ['Dokumen Resmi', 'Stempel', settings.files.stempel?.url ? 'Terpasang' : 'Belum ada'],
+          ],
+        },
+      ],
+    });
+    setFeedback({
+      type: 'success',
+      message: 'File Excel identitas & pengaturan sekolah berhasil diunduh.',
+    });
+  };
+
+  const handleOpenShareSchoolProfile = () => {
+    setSharePayload({
+      title: 'Identitas & Profil Sekolah',
+      subtitle: identityForm.schoolName || 'Sekolah',
+      downloadFilename: 'identitas-sekolah',
+      message: formatWhatsAppReport({
+        title: 'IDENTITAS & PROFIL SEKOLAH',
+        schoolName: identityForm.schoolName || 'Sekolah',
+        lines: [
+          `Instansi: ${identityForm.department || '-'}`,
+          `Kota/Kabupaten: ${identityForm.city || '-'}`,
+          `Alamat: ${identityForm.address || '-'}`,
+          `Tahun Pelajaran: ${identityForm.academicYear || '-'}`,
+          '',
+          '*Kepala Sekolah:*',
+          `Nama: ${principalForm.name || '-'}`,
+          `Jabatan: ${principalForm.position || '-'}`,
+          `NIP: ${principalForm.nip || '-'}`,
+          '',
+          '*Operator Sekolah:*',
+          `Nama: ${operatorForm.name || '-'}`,
+          `Jabatan: ${operatorForm.position || '-'}`,
+          `NIP: ${operatorForm.nip || '-'}`,
+        ],
+      }),
+    });
+  };
+
   return (
     <div className="space-y-3.5 sm:space-y-4">
       {/* 1. Header Hero Pengaturan */}
       <header className="pt-3 sm:pt-4">
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#8CF4FC] via-[#41D8EA] to-[#1EBED4] border border-[#5BE7F5]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(30,190,212,0.38)] flex items-center justify-between gap-3">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#8CF4FC] via-[#41D8EA] to-[#1EBED4] border border-[#5BE7F5]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(30,190,212,0.38)] flex flex-wrap items-center justify-between gap-3">
           <div className="relative z-10 flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -576,7 +648,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               </h1>
             </div>
           </div>
-          <PengaturanIcon className="relative z-10 w-11 h-11 sm:w-14 sm:h-14 shrink-0 drop-shadow-xs" />
+          <div className="relative z-10 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadSchoolProfileXlsx}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-white/90 hover:bg-white px-3 py-1.5 text-xs font-bold text-[#072636] shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Unduh (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={handleOpenShareSchoolProfile}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Bagikan WA
+            </button>
+            <PengaturanIcon className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 drop-shadow-xs hidden sm:block" />
+          </div>
         </div>
       </header>
 
@@ -637,11 +727,11 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
                 Backup &amp; Sinkronisasi Cloud
               </h2>
               <p className="text-xs text-slate-600 mt-0.5">
-                {googleUser?.emailVerified
+                {isAllowedCloudAdminUser(googleUser)
                   ? `Terhubung: ${googleUser.email}`
                   : cloudSync?.connected
                     ? 'Sinkronisasi cloud aktif.'
-                    : 'Hubungkan Google Cloud atau gunakan file backup (.json).'}
+                    : `Hubungkan akun Google resmi (${ALLOWED_CLOUD_ADMIN_EMAIL}) atau gunakan file backup (.json).`}
               </p>
             </div>
           </div>
@@ -658,12 +748,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               />
               {cloudSyncing
                 ? 'Menyinkronkan...'
-                : googleUser?.emailVerified
+                : isAllowedCloudAdminUser(googleUser)
                   ? 'Sinkronkan Cloud'
                   : 'Hubungkan Google'}
             </button>
 
-            {googleUser?.emailVerified && (
+            {isAllowedCloudAdminUser(googleUser) && (
               <button
                 type="button"
                 disabled={isBusy}
@@ -1116,6 +1206,12 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         isDeleting={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
       />
     </div>
   );

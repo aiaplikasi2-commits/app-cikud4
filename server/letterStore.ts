@@ -370,6 +370,56 @@ export function createLetterStore(storageDir: string) {
     return { restored, updated };
   }
 
+  function syncStudentIdentifiers(
+    studentId: string,
+    updates: { nipd?: string; nisn?: string; studentName?: string }
+  ): number {
+    const cleanId = cleanStr(studentId);
+    if (!cleanId) return 0;
+    const all = readAll();
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    for (let i = 0; i < all.length; i++) {
+      const letter = all[i];
+      const matches =
+        letter.studentId === cleanId ||
+        letter.data?.studentId === cleanId ||
+        letter.data?.syncedStudentId === cleanId;
+      if (!matches) continue;
+
+      const nextNipd =
+        updates.nipd !== undefined ? cleanStr(updates.nipd) : letter.data.nipd;
+      const nextNisn =
+        updates.nisn !== undefined ? cleanStr(updates.nisn) : letter.data.nisn;
+      const nextName =
+        updates.studentName !== undefined
+          ? cleanStr(updates.studentName) || letter.data.studentName
+          : letter.data.studentName;
+      const combined = [nextNipd, nextNisn].filter(Boolean).join(' / ');
+
+      all[i] = {
+        ...letter,
+        recipientName:
+          letter.type === 'SURAT_LAIN_LAIN' ? letter.recipientName : nextName,
+        data: {
+          ...letter.data,
+          studentName: nextName,
+          nipd: nextNipd,
+          nisn: nextNisn,
+          nipdNisn: combined || letter.data.nipdNisn,
+        },
+        updatedAt: nowIso,
+      };
+      updatedCount++;
+    }
+
+    if (updatedCount > 0) {
+      writeAllAtomic(all);
+    }
+    return updatedCount;
+  }
+
   return {
     getAllRaw,
     restoreRawLetters,
@@ -378,5 +428,6 @@ export function createLetterStore(storageDir: string) {
     createLetter,
     updateLetter,
     deleteLetter,
+    syncStudentIdentifiers,
   };
 }

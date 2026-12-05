@@ -1,8 +1,25 @@
-import React, { useState } from 'react';
-import { FileClock, FileText, Link2, MapPin, Pencil, ShieldCheck, User } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  CalendarClock,
+  Download,
+  FileClock,
+  FileText,
+  Link2,
+  MapPin,
+  MessageCircle,
+  Pencil,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import type { UserRole } from '../types/auth';
 import type { TeacherRecord } from '../types/teacher';
+import {
+  buildTeacherCareerShareText,
+  getTeacherCareerSummary,
+} from '../lib/teacherCareer';
+import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal } from './WhatsAppShareModal';
 
 interface TeacherDetailModalProps {
   teacher: TeacherRecord;
@@ -106,7 +123,43 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
   onCreateSppd,
 }) => {
   const [activeTab, setActiveTab] = useState<TeacherTabId>('ringkasan');
+  const [waOpen, setWaOpen] = useState(false);
   const isOperator = userRole === 'OPERATOR';
+  const career = useMemo(() => getTeacherCareerSummary(teacher), [teacher]);
+
+  const handleDownloadDetailXlsx = () => {
+    const safeName = teacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'ptk';
+    downloadWorkbookXlsx({
+      filename: `biodata-${safeName}.xlsx`,
+      sheets: [
+        {
+          name: 'Biodata & Masa Kerja',
+          title: `BIODATA KEPEGAWAIAN - ${teacher.nama}`,
+          subtitle: `Kategori: ${career.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'}`,
+          headers: ['Kolom', 'Nilai'],
+          rows: [
+            ['Nama Lengkap', teacher.nama],
+            ['NIP', teacher.nip || '-'],
+            ['NUPTK', teacher.nuptk || '-'],
+            ['Jenis Kelamin', genderLabel(teacher.jk)],
+            ['Tempat, Tanggal Lahir', birthInfo || '-'],
+            ['Jabatan / PTK', teacher.jabatan || teacher.jenisPtk || '-'],
+            ['Status Kepegawaian', teacher.statusKepegawaian || '-'],
+            ['Pangkat / Golongan', teacher.pangkatGolongan || '-'],
+            ['Unit Kerja', teacher.unitKerja || '-'],
+            ['SK Awal Pertama', career.skAwal ? `${career.skAwal.periodLabel} (${career.skAwal.sourceLabel})` : '-'],
+            ['Masa Kerja Otomatis', career.masaKerja ? career.masaKerja.longLabel : '-'],
+            ['Batas Usia Pensiun (BUP)', career.pensiun ? `${career.pensiun.bup} Tahun` : '-'],
+            ['Bulan & Tahun Pensiun', career.pensiun ? `${career.pensiun.pensiunLabel} (${career.pensiun.sisaLabel})` : '-'],
+            ['Pendidikan Terakhir', teacher.pendidikanTerakhir || '-'],
+            ['No. HP / Telepon', teacher.hp || teacher.telepon || '-'],
+            ['Email', teacher.email || '-'],
+            ['Alamat Lengkap', fullAddress || '-'],
+          ],
+        },
+      ],
+    });
+  };
 
   const birthInfo = [
     teacher.tempatLahir,
@@ -195,6 +248,22 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
+        <button
+          type="button"
+          onClick={handleDownloadDetailXlsx}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+        >
+          <Download className="w-3.5 h-3.5 text-[#1D63D8]" />
+          Download (.xlsx)
+        </button>
+        <button
+          type="button"
+          onClick={() => setWaOpen(true)}
+          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+        >
+          <MessageCircle className="w-3.5 h-3.5" />
+          Bagikan WA
+        </button>
         {isOperator && onEdit && (
           <button
             type="button"
@@ -270,6 +339,49 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
 
       {activeTab === 'ringkasan' && (
         <>
+          <div className="rounded-xl border border-blue-200 bg-gradient-to-r from-blue-50 to-emerald-50/60 p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="flex items-start gap-2.5">
+              <CalendarClock className="w-4 h-4 text-[#1D63D8] mt-0.5 shrink-0" />
+              <div>
+                <span className="text-[11px] font-semibold text-slate-500 block">
+                  SK Pertama Keluar
+                </span>
+                <span className="text-xs sm:text-sm font-extrabold text-[#17325C]">
+                  {career.skAwal ? career.skAwal.periodLabel : 'Belum diisi'}
+                </span>
+                {career.skAwal && (
+                  <span className="text-[10px] text-slate-500 block">
+                    {career.skAwal.sourceLabel}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div>
+              <span className="text-[11px] font-semibold text-slate-500 block">
+                Masa Kerja Otomatis
+              </span>
+              <span className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums">
+                {career.masaKerja ? career.masaKerja.longLabel : '—'}
+              </span>
+              <span className="text-[10px] text-slate-500 block">
+                Kategori: {career.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'}
+              </span>
+            </div>
+            <div>
+              <span className="text-[11px] font-semibold text-slate-500 block">
+                Estimasi Pensiun (BUP {career.pensiun?.bup ?? (career.roleCategory === 'TENDIK' ? 58 : 60)} thn)
+              </span>
+              <span className="text-xs sm:text-sm font-extrabold text-amber-800">
+                {career.pensiun ? career.pensiun.pensiunLabel : 'Tanggal lahir kosong'}
+              </span>
+              {career.pensiun && (
+                <span className="text-[10px] font-semibold text-slate-600 block">
+                  {career.pensiun.sisaLabel} · {career.pensiun.statusLabel}
+                </span>
+              )}
+            </div>
+          </div>
+
           <DetailGroup title="Ringkasan Identitas & Kepegawaian">
             <FieldCell label="Nama Lengkap" value={teacher.nama} />
             <FieldCell label="Jabatan / PTK" value={teacher.jabatan || teacher.jenisPtk} />
@@ -335,10 +447,26 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
       )}
 
       {activeTab === 'kepegawaian' && (
-        <DetailGroup title="C. Data Kepegawaian">
+        <DetailGroup title="C. Data Kepegawaian, Masa Kerja & Pensiun">
           <FieldCell label="Status Kepegawaian" value={teacher.statusKepegawaian} />
           <FieldCell label="Pangkat / Golongan" value={teacher.pangkatGolongan} />
           <FieldCell label="Jabatan" value={teacher.jabatan || teacher.jenisPtk} />
+          <FieldCell
+            label="SK Awal Pertama (Bln/Thn)"
+            value={career.skAwal ? `${career.skAwal.periodLabel} (${career.skAwal.sourceLabel})` : ''}
+          />
+          <FieldCell
+            label="Masa Kerja Otomatis"
+            value={career.masaKerja ? career.masaKerja.longLabel : ''}
+          />
+          <FieldCell
+            label="Perkiraan Bulan & Tahun Pensiun"
+            value={
+              career.pensiun
+                ? `${career.pensiun.pensiunLabel} (BUP ${career.pensiun.bup} thn · ${career.pensiun.sisaLabel})`
+                : ''
+            }
+          />
           <FieldCell label="Unit Kerja / Sekolah" value={teacher.unitKerja} />
           <FieldCell label="TMT Bekerja" value={formatDateId(teacher.tmtBekerja || '')} mono />
           <FieldCell label="Tugas Tambahan" value={teacher.tugasTambahan} />
@@ -388,6 +516,17 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
           </DetailGroup>
         </>
       )}
+      <WhatsAppShareModal
+        isOpen={waOpen}
+        onClose={() => setWaOpen(false)}
+        payload={{
+          title: `Data Kepegawaian ${teacher.nama}`,
+          subtitle: `${career.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'} · ${teacher.jabatan || teacher.jenisPtk || ''}`,
+          defaultPhone: teacher.hp || teacher.telepon || '',
+          message: buildTeacherCareerShareText(teacher, teacher.unitKerja),
+          downloadFilename: `info-kepegawaian-${teacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        }}
+      />
     </ModalShell>
   );
 };

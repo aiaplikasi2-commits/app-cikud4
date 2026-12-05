@@ -10,6 +10,7 @@ import {
   FileWarning,
   HeartPulse,
   Loader2,
+  MessageCircle,
   Plus,
   Save,
   Search,
@@ -44,7 +45,15 @@ import {
   uploadSchoolDocument,
 } from '../lib/schoolOpsApi';
 import { listStudents } from '../lib/studentApi';
+import {
+  downloadWorkbookXlsx,
+  formatWhatsAppReport,
+} from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import {
+  WhatsAppShareModal,
+  type WhatsAppSharePayload,
+} from './WhatsAppShareModal';
 
 interface SchoolOpsPageProps {
   onBack: () => void;
@@ -214,6 +223,8 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [deleteDocTarget, setDeleteDocTarget] =
     useState<SchoolDocumentRecord | null>(null);
+  const [sharePayload, setSharePayload] =
+    useState<WhatsAppSharePayload | null>(null);
 
   const loadStaffSheet = useCallback(async () => {
     setLoadingStaff(true);
@@ -671,6 +682,81 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                   <ClipboardCheck className="w-4 h-4 text-emerald-600" />
                   <span>Tandai Semua Hadir</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadWorkbookXlsx(`piket-ptk-${selectedDate}.xlsx`, [
+                      {
+                        name: 'Presensi PTK',
+                        rows: staffRows.map((r, idx) => ({
+                          No: idx + 1,
+                          Tanggal: selectedDate,
+                          'Nama PTK': r.teacherName,
+                          NIP: r.teacherNip || '-',
+                          Jabatan: r.roleLabel || '-',
+                          Status: r.status || 'Belum Diisi',
+                          'Jam Datang': r.checkInTime || '-',
+                          'Petugas Piket': r.isDutyOfficer ? 'Ya' : 'Tidak',
+                          Catatan: r.note || '-',
+                        })),
+                      },
+                    ]);
+                    setSuccessMsg('Presensi Piket PTK harian (.xlsx) berhasil diunduh.');
+                  }}
+                  disabled={staffRows.length === 0}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Unduh Harian (.xlsx)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const officers = staffRows
+                      .filter((r) => r.isDutyOfficer)
+                      .map((r) => r.teacherName);
+                    const countBy = (code: StaffAttendanceStatus) =>
+                      staffRows.filter((r) => r.status === code).length;
+                    const absent = staffRows.filter(
+                      (r) => r.status && r.status !== 'HADIR'
+                    );
+                    const lines: string[] = [
+                      `Tanggal: ${selectedDate}`,
+                      `Petugas Piket: ${officers.length > 0 ? officers.join(', ') : '-'}`,
+                      '',
+                      `*Rekap Kehadiran PTK (${staffRows.length} Orang):*`,
+                      `• Hadir: ${countBy('HADIR')}`,
+                      `• Dinas Luar: ${countBy('DINAS_LUAR')}`,
+                      `• Izin: ${countBy('IZIN')}`,
+                      `• Sakit: ${countBy('SAKIT')}`,
+                      `• Cuti: ${countBy('CUTI')}`,
+                      `• Tanpa Keterangan: ${countBy('ALPA')}`,
+                      ...(dutyNotes ? ['', `Catatan Piket: ${dutyNotes}`] : []),
+                    ];
+                    if (absent.length > 0) {
+                      lines.push('', '*PTK Tidak Hadir / Dinas Luar:*');
+                      absent.slice(0, 15).forEach((r, idx) => {
+                        lines.push(
+                          `${idx + 1}. ${r.teacherName} — ${r.status}${r.note ? ` (${r.note})` : ''}`
+                        );
+                      });
+                    }
+                    setSharePayload({
+                      title: 'Bagikan Laporan Piket & PTK',
+                      subtitle: `Tanggal ${selectedDate}`,
+                      message: formatWhatsAppReport({
+                        schoolName: 'Sekolah',
+                        title: 'LAPORAN PIKET HARIAN & PRESENSI PTK',
+                        lines,
+                      }),
+                    });
+                  }}
+                  disabled={staffRows.length === 0}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Bagikan WA</span>
+                </button>
                 {isOperator && (
                   <button
                     type="button"
@@ -836,21 +922,79 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Buku Tamu Digital */}
           <section className="rounded-2xl bg-white border border-slate-200 p-4 shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Users className="w-5 h-5 text-[#1D63D8]" />
                 <h2 className="text-base font-extrabold text-[#17325C]">
                   Buku Tamu Digital Sekolah
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsGuestModalOpen(true)}
-                className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Catat Tamu</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadWorkbookXlsx(`buku-tamu-${todayIso}.xlsx`, [
+                      {
+                        name: 'Buku Tamu',
+                        rows: guests.map((g, idx) => ({
+                          No: idx + 1,
+                          Tanggal: g.visitDate,
+                          Jam: g.visitTime,
+                          'Nama Tamu': g.guestName,
+                          Instansi: g.institution || 'Pribadi',
+                          Kategori: g.visitorType,
+                          Keperluan: g.purpose,
+                          Bertemu: g.metWith || '-',
+                          Catatan: g.notes || '-',
+                        })),
+                      },
+                    ]);
+                    setSuccessMsg('Buku Tamu (.xlsx) berhasil diunduh.');
+                  }}
+                  disabled={guests.length === 0}
+                  className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lines: string[] = [
+                      `Total Kunjungan Tercatat: ${guests.length}`,
+                      '',
+                    ];
+                    guests.slice(0, 12).forEach((g, idx) => {
+                      lines.push(
+                        `${idx + 1}. *${g.guestName}* (${g.institution || 'Pribadi'})`,
+                        `   ${g.visitDate} ${g.visitTime} · Bertemu: ${g.metWith || '-'} · ${g.purpose}`
+                      );
+                    });
+                    setSharePayload({
+                      title: 'Bagikan Rekap Buku Tamu',
+                      subtitle: `${guests.length} kunjungan`,
+                      message: formatWhatsAppReport({
+                        schoolName: 'Sekolah',
+                        title: 'REKAP BUKU TAMU DIGITAL SEKOLAH',
+                        lines,
+                      }),
+                    });
+                  }}
+                  disabled={guests.length === 0}
+                  className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-2.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WA</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsGuestModalOpen(true)}
+                  className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Catat Tamu</span>
+                </button>
+              </div>
             </div>
 
             <div className="relative">
@@ -914,21 +1058,78 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
 
           {/* Catatan Kejadian / UKS / Konseling */}
           <section className="rounded-2xl bg-white border border-slate-200 p-4 shadow-xs space-y-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <HeartPulse className="w-5 h-5 text-rose-600" />
                 <h2 className="text-base font-extrabold text-[#17325C]">
                   Catatan Kejadian &amp; UKS Siswa
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsIncidentModalOpen(true)}
-                className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-rose-600 hover:bg-rose-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Catatan</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadWorkbookXlsx(`catatan-uks-kejadian-${todayIso}.xlsx`, [
+                      {
+                        name: 'Catatan UKS & Kejadian',
+                        rows: incidents.map((i, idx) => ({
+                          No: idx + 1,
+                          Tanggal: i.incidentDate,
+                          Siswa: i.studentName,
+                          Kelas: i.className || '-',
+                          Kategori: i.category,
+                          Judul: i.title,
+                          Keterangan: i.description,
+                          Penanganan: i.handling || '-',
+                        })),
+                      },
+                    ]);
+                    setSuccessMsg('Catatan UKS & Kejadian (.xlsx) berhasil diunduh.');
+                  }}
+                  disabled={incidents.length === 0}
+                  className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-2.5 py-1.5 text-xs font-bold text-emerald-900 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Unduh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lines: string[] = [
+                      `Total Catatan: ${incidents.length}`,
+                      '',
+                    ];
+                    incidents.slice(0, 12).forEach((i, idx) => {
+                      lines.push(
+                        `${idx + 1}. *${i.studentName}* (${i.className || '-'}) — ${i.title}`,
+                        `   ${i.incidentDate} · ${i.category}${i.handling ? ` | Penanganan: ${i.handling}` : ''}`
+                      );
+                    });
+                    setSharePayload({
+                      title: 'Bagikan Catatan UKS & Kejadian',
+                      subtitle: `${incidents.length} catatan`,
+                      message: formatWhatsAppReport({
+                        schoolName: 'Sekolah',
+                        title: 'LAPORAN CATATAN UKS & KEJADIAN SISWA',
+                        lines,
+                      }),
+                    });
+                  }}
+                  disabled={incidents.length === 0}
+                  className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-2.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WA</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsIncidentModalOpen(true)}
+                  className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-rose-600 hover:bg-rose-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Catatan</span>
+                </button>
+              </div>
             </div>
 
             <select
@@ -1030,16 +1231,73 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
               </select>
             </div>
 
-            {isOperator && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsDocModalOpen(true)}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                onClick={() => {
+                  downloadWorkbookXlsx(`katalog-brankas-arsip-${todayIso}.xlsx`, [
+                    {
+                      name: 'Brankas Arsip',
+                      rows: documents.map((d, idx) => ({
+                        No: idx + 1,
+                        Judul: d.title,
+                        Kategori: d.category,
+                        'Nomor Dokumen': d.documentNumber || '-',
+                        Tanggal: d.documentDate || '-',
+                        'Tahun Ajaran': d.academicYear || '-',
+                        'Nama File': d.fileName,
+                        Ukuran: formatFileSize(d.fileSize),
+                        Catatan: d.notes || '-',
+                      })),
+                    },
+                  ]);
+                  setSuccessMsg('Daftar arsip brankas (.xlsx) berhasil diunduh.');
+                }}
+                disabled={documents.length === 0}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
               >
-                <Upload className="w-4 h-4" />
-                <span>Unggah Dokumen (PDF/Foto)</span>
+                <Download className="w-4 h-4" />
+                <span>Unduh Daftar (.xlsx)</span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  const lines: string[] = [
+                    `Total Dokumen di Brankas: ${documents.length}`,
+                    '',
+                  ];
+                  documents.slice(0, 15).forEach((d, idx) => {
+                    lines.push(
+                      `${idx + 1}. *${d.title}* (${d.category}) — No: ${d.documentNumber || '-'} (${d.academicYear || d.documentDate || '-'})`
+                    );
+                  });
+                  setSharePayload({
+                    title: 'Bagikan Daftar Brankas Arsip',
+                    subtitle: `${documents.length} dokumen`,
+                    message: formatWhatsAppReport({
+                      schoolName: 'Sekolah',
+                      title: 'KATALOG BRANKAS ARSIP DOKUMEN SEKOLAH',
+                      lines,
+                    }),
+                  });
+                }}
+                disabled={documents.length === 0}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Bagikan WA</span>
+              </button>
+              {isOperator && (
+                <button
+                  type="button"
+                  onClick={() => setIsDocModalOpen(true)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <Upload className="w-4 h-4" />
+                  <span>Unggah Dokumen (PDF/Foto)</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {loadingDocs ? (
@@ -1587,6 +1845,11 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
           Hapus dokumen <strong>{deleteDocTarget?.title}</strong> dari brankas?
         </p>
       </ModalShell>
+
+      <WhatsAppShareModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+      />
     </div>
   );
 };

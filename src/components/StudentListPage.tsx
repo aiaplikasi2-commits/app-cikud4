@@ -1,31 +1,47 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowLeft,
   ArrowRightLeft,
   CheckCircle2,
+  Download,
   Eye,
   FileSpreadsheet,
+  KeyRound,
+  MessageCircle,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
+  UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
-import type { UserRole } from '../types/auth';
+import type { StudentAccount, UserRole } from '../types/auth';
 import type { StudentListItem, StudentRecord } from '../types/student';
 import {
+  deleteAllStudents,
   deleteStudent,
+  deleteStudentAccount,
+  generateStudentAccounts,
   getStudentDetail,
+  listStudentAccounts,
   listStudents,
   promoteRombel,
+  resetStudentAccountPassword,
+  setStudentAccountStatus,
 } from '../lib/studentApi';
 import { DapodikImportModal } from './DapodikImportModal';
 import { StudentDetailModal } from './StudentDetailModal';
 import { StudentFormModal } from './StudentFormModal';
 import { SiswaIcon } from './MenuIcons';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 
 interface StudentListPageProps {
   userRole: UserRole;
@@ -34,6 +50,7 @@ interface StudentListPageProps {
   onBack: () => void;
   onCreateLetterForStudent?: (student: StudentRecord) => void;
   onNavigateMutations?: () => void;
+  onNavigateNipdValidation?: () => void;
 }
 
 function formatBirthDate(value: string): string {
@@ -85,6 +102,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   onBack,
   onCreateLetterForStudent,
   onNavigateMutations,
+  onNavigateNipdValidation,
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const cleanAssignedClass = assignedClass.trim();
@@ -107,10 +125,24 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<StudentListItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
+  const [deleteAllOpen, setDeleteAllOpen] = useState(false);
+  const [deleteAllConfirmText, setDeleteAllConfirmText] = useState('');
+  const [deletingAll, setDeletingAll] = useState(false);
+
+  const [accountsModalOpen, setAccountsModalOpen] = useState(false);
+  const [studentAccounts, setStudentAccounts] = useState<StudentAccount[]>([]);
+  const [defaultStudentPass, setDefaultStudentPass] = useState('021985Mur');
+  const [accountsLoading, setAccountsLoading] = useState(false);
+  const [accountsSearch, setAccountsSearch] = useState('');
+  const [generatingAccounts, setGeneratingAccounts] = useState(false);
+  const [accountActionId, setAccountActionId] = useState<string | null>(null);
+  const [accountNotice, setAccountNotice] = useState<string | null>(null);
+
   const [promoteOpen, setPromoteOpen] = useState(false);
   const [promoteSource, setPromoteSource] = useState('');
   const [promoteTarget, setPromoteTarget] = useState('');
   const [promoting, setPromoting] = useState(false);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const fetchList = useCallback(async () => {
     setLoading(true);
@@ -232,6 +264,240 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
     }
   };
 
+  const duplicateSummary = useMemo(() => {
+    const nisnMap = new Map<string, StudentListItem[]>();
+    const nipdMap = new Map<string, StudentListItem[]>();
+    for (const s of students) {
+      const nisn = (s.nisn || '').trim();
+      const nipd = (s.nipd || '').trim().toUpperCase();
+      if (nisn) {
+        const list = nisnMap.get(nisn) || [];
+        list.push(s);
+        nisnMap.set(nisn, list);
+      }
+      if (nipd) {
+        const list = nipdMap.get(nipd) || [];
+        list.push(s);
+        nipdMap.set(nipd, list);
+      }
+    }
+    const duplicateNisnCodes = Array.from(nisnMap.entries())
+      .filter(([, list]) => list.length > 1)
+      .map(([code, list]) => `${code} (${list.map((x) => x.nama).join(', ')})`);
+    const duplicateNipdCodes = Array.from(nipdMap.entries())
+      .filter(([, list]) => list.length > 1)
+      .map(([code, list]) => `${code} (${list.map((x) => x.nama).join(', ')})`);
+    return {
+      hasDuplicates: duplicateNisnCodes.length > 0 || duplicateNipdCodes.length > 0,
+      duplicateNisnCodes,
+      duplicateNipdCodes,
+    };
+  }, [students]);
+
+  const loadAccountsModal = useCallback(async () => {
+    setAccountsLoading(true);
+    try {
+      const res = await listStudentAccounts();
+      setStudentAccounts(res.accounts);
+      setDefaultStudentPass(res.defaultPassword || '021985Mur');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal memuat daftar akun siswa.'
+      );
+    } finally {
+      setAccountsLoading(false);
+    }
+  }, []);
+
+  const handleOpenAccountsModal = () => {
+    setAccountNotice(null);
+    setAccountsSearch('');
+    setAccountsModalOpen(true);
+    void loadAccountsModal();
+  };
+
+  const handleGenerateAllStudentAccounts = async () => {
+    setGeneratingAccounts(true);
+    setAccountNotice(null);
+    setErrorMsg(null);
+    try {
+      const res = await generateStudentAccounts({
+        defaultPassword: defaultStudentPass || '021985Mur',
+      });
+      await loadAccountsModal();
+      setAccountNotice(
+        `Selesai: ${res.createdCount} akun siswa baru dibuat (Username = NISN, Password = ${defaultStudentPass || '021985Mur'}). ${
+          res.skippedExistingCount > 0 ? `${res.skippedExistingCount} sudah punya akun.` : ''
+        }${res.skippedNoNisn.length > 0 ? ` ${res.skippedNoNisn.length} belum memiliki NISN.` : ''}`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal membuat akun login siswa.'
+      );
+    } finally {
+      setGeneratingAccounts(false);
+    }
+  };
+
+  const handleResetStudentAccPassword = async (acc: StudentAccount) => {
+    setAccountActionId(acc.id);
+    setAccountNotice(null);
+    try {
+      await resetStudentAccountPassword(acc.id, defaultStudentPass || '021985Mur');
+      setAccountNotice(
+        `Password akun ${acc.fullName} (NISN ${acc.nisn}) direset ke ${defaultStudentPass || '021985Mur'}.`
+      );
+      await loadAccountsModal();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mereset password akun siswa.'
+      );
+    } finally {
+      setAccountActionId(null);
+    }
+  };
+
+  const handleToggleStudentAccStatus = async (acc: StudentAccount) => {
+    setAccountActionId(acc.id);
+    setAccountNotice(null);
+    const nextStatus = acc.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    try {
+      await setStudentAccountStatus(acc.id, nextStatus);
+      await loadAccountsModal();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengubah status akun siswa.'
+      );
+    } finally {
+      setAccountActionId(null);
+    }
+  };
+
+  const handleDeleteStudentAcc = async (acc: StudentAccount) => {
+    setAccountActionId(acc.id);
+    setAccountNotice(null);
+    try {
+      await deleteStudentAccount(acc.id);
+      setAccountNotice(`Akun login ${acc.fullName} berhasil dihapus.`);
+      await loadAccountsModal();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menghapus akun siswa.'
+      );
+    } finally {
+      setAccountActionId(null);
+    }
+  };
+
+  const handleConfirmDeleteAll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (deleteAllConfirmText.trim().toUpperCase() !== 'HAPUS SEMUA') {
+      return;
+    }
+    setDeletingAll(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await deleteAllStudents();
+      setDeleteAllOpen(false);
+      setDeleteAllConfirmText('');
+      setSelectedRombel('');
+      setSuccessMsg(
+        `Seluruh data siswa (${res.deletedStudents} siswa & ${res.deletedAccounts} akun login siswa) berhasil dihapus dari database lokal & cloud.`
+      );
+      await fetchList();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menghapus seluruh data siswa.'
+      );
+    } finally {
+      setDeletingAll(false);
+    }
+  };
+
+  const filteredAccounts = useMemo(() => {
+    const q = accountsSearch.trim().toLowerCase();
+    if (!q) return studentAccounts;
+    return studentAccounts.filter(
+      (a) =>
+        a.fullName.toLowerCase().includes(q) ||
+        a.nisn.toLowerCase().includes(q) ||
+        a.nipd.toLowerCase().includes(q) ||
+        (a.assignedClass || '').toLowerCase().includes(q)
+    );
+  }, [studentAccounts, accountsSearch]);
+
+  const handleDownloadStudentsExcel = () => {
+    const scopeLabel = selectedRombel || cleanAssignedClass || 'Semua Kelas';
+    downloadWorkbookXlsx({
+      filename: `data-siswa-${scopeLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+      sheets: [
+        {
+          name: 'Data Siswa',
+          title: 'REKAP DATA PESERTA DIDIK',
+          subtitle: `Filter: ${scopeLabel} | Jumlah: ${students.length} siswa`,
+          headers: [
+            'No',
+            'Nama Siswa',
+            'NISN',
+            'NIPD',
+            'JK',
+            'Tempat Lahir',
+            'Tanggal Lahir',
+            'Kelas / Rombel',
+            'Status Data',
+          ],
+          rows: students.map((s, idx) => [
+            idx + 1,
+            s.nama,
+            s.nisn || '-',
+            s.nipd || '-',
+            s.jk || '-',
+            s.tempatLahir || '-',
+            formatBirthDate(s.tanggalLahir),
+            s.rombelSaatIni || '-',
+            s.statusData === 'LENGKAP' ? 'Lengkap' : 'Perlu Periksa',
+          ]),
+        },
+      ],
+    });
+    setSuccessMsg(`File Excel berisi ${students.length} data siswa berhasil diunduh.`);
+  };
+
+  const handleShareStudentsWa = () => {
+    const scopeLabel = selectedRombel || cleanAssignedClass || 'Semua Kelas';
+    const maleCount = students.filter((s) => (s.jk || '').toUpperCase() === 'L').length;
+    const femaleCount = students.filter((s) => (s.jk || '').toUpperCase() === 'P').length;
+    const completeCount = students.filter((s) => s.statusData === 'LENGKAP').length;
+    const lines: string[] = [
+      `Lingkup Kelas: ${scopeLabel}`,
+      `Jumlah Siswa: ${students.length} (L: ${maleCount}, P: ${femaleCount})`,
+      `Kelengkapan Data: ${completeCount} Lengkap, ${students.length - completeCount} Perlu Periksa`,
+    ];
+    if (students.length > 0) {
+      lines.push('');
+      lines.push('*Daftar Siswa:*');
+      students.slice(0, 15).forEach((s, idx) => {
+        lines.push(
+          `${idx + 1}. ${s.nama} — NIPD: ${s.nipd || '-'} / NISN: ${s.nisn || '-'} (${s.rombelSaatIni || '-'})`
+        );
+      });
+      if (students.length > 15) {
+        lines.push(`... dan ${students.length - 15} siswa lainnya.`);
+      }
+    }
+    setSharePayload({
+      title: `Rekap Data Siswa (${scopeLabel})`,
+      subtitle: `${students.length} peserta didik`,
+      downloadFilename: 'rekap-data-siswa',
+      message: formatWhatsAppReport({
+        title: 'REKAP DATA PESERTA DIDIK',
+        subtitle: `Filter: ${scopeLabel}`,
+        lines,
+      }),
+    });
+  };
+
   return (
     <div className="pt-4 sm:pt-6 space-y-4">
       {/* Header Data Siswa */}
@@ -260,6 +526,23 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         </div>
 
         <div className="relative z-10 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={students.length === 0}
+            onClick={handleDownloadStudentsExcel}
+            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-4 h-4" />
+            Unduh (.xlsx)
+          </button>
+          <button
+            type="button"
+            onClick={handleShareStudentsWa}
+            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 border border-white/25 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+          >
+            <MessageCircle className="w-4 h-4" />
+            Bagikan WA
+          </button>
           {onNavigateMutations && (
             <button
               type="button"
@@ -272,6 +555,24 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           )}
           {isOperator && (
             <>
+              {onNavigateNipdValidation && (
+                <button
+                  type="button"
+                  onClick={onNavigateNipdValidation}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Validasi NIPD
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleOpenAccountsModal}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <KeyRound className="w-4 h-4" />
+                Akun Siswa
+              </button>
               {rombels.length > 0 && (
                 <button
                   type="button"
@@ -280,6 +581,19 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                 >
                   <ArrowRightLeft className="w-4 h-4" />
                   Naik / Pindah Rombel
+                </button>
+              )}
+              {totalAll > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteAllConfirmText('');
+                    setDeleteAllOpen(true);
+                  }}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 border border-white/25 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Hapus Semua
                 </button>
               )}
               <button
@@ -344,6 +658,42 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           >
             <X className="w-4 h-4" />
           </button>
+        </div>
+      )}
+
+      {/* Peringatan Duplikasi NISN / NIPD */}
+      {duplicateSummary.hasDuplicates && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-amber-50 border border-amber-300 px-4 py-3 text-xs sm:text-sm text-amber-950 space-y-1.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-extrabold text-rose-700">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>Peringatan Terdeteksi Data Ganda (NISN / NIPD)</span>
+            </div>
+            {isOperator && onNavigateNipdValidation && (
+              <button
+                type="button"
+                onClick={onNavigateNipdValidation}
+                className="rounded-xl border border-amber-400 bg-white hover:bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-950 cursor-pointer whitespace-nowrap"
+              >
+                Buka Validasi NIPD
+              </button>
+            )}
+          </div>
+          {duplicateSummary.duplicateNisnCodes.length > 0 && (
+            <p className="text-xs">
+              • NISN Ganda: {duplicateSummary.duplicateNisnCodes.slice(0, 3).join('; ')}
+              {duplicateSummary.duplicateNisnCodes.length > 3 ? '...' : ''}
+            </p>
+          )}
+          {duplicateSummary.duplicateNipdCodes.length > 0 && (
+            <p className="text-xs">
+              • NIPD Ganda: {duplicateSummary.duplicateNipdCodes.slice(0, 3).join('; ')}
+              {duplicateSummary.duplicateNipdCodes.length > 3 ? '...' : ''}
+            </p>
+          )}
         </div>
       )}
 
@@ -799,6 +1149,229 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           </div>
         </form>
       </ModalShell>
+
+      {/* Modal Hapus Seluruh Data Siswa */}
+      <ModalShell
+        isOpen={Boolean(deleteAllOpen && isOperator)}
+        onClose={() => setDeleteAllOpen(false)}
+        disableClose={deletingAll}
+        title="Hapus Seluruh Data Siswa"
+        subtitle="Tindakan ini akan menghapus semua data siswa beserta akun login siswa terkait."
+        titleId="modal-delete-all-students-title"
+        maxWidthClass="max-w-md"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center">
+            <Trash2 className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={deletingAll}
+              onClick={() => setDeleteAllOpen(false)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="delete-all-students-form"
+              disabled={
+                deletingAll ||
+                deleteAllConfirmText.trim().toUpperCase() !== 'HAPUS SEMUA'
+              }
+              className="min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-4 py-2 text-xs sm:text-sm font-bold text-white cursor-pointer"
+            >
+              {deletingAll ? 'Menghapus Semua...' : 'Hapus Semua Siswa'}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="delete-all-students-form"
+          onSubmit={handleConfirmDeleteAll}
+          className="space-y-3"
+        >
+          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 leading-relaxed">
+            Sebanyak <strong>{totalAll}</strong> data siswa dan akun portal siswa yang
+            terkait akan dihapus permanen dari penyimpanan lokal dan cloud sekolah. Riwayat
+            nomor NIPD yang pernah diterbitkan tetap dijaga agar tidak terpakai ulang.
+          </div>
+          <div>
+            <label
+              htmlFor="delete-all-confirm-input"
+              className="block text-xs font-bold text-slate-700 mb-1"
+            >
+              Ketik <span className="font-mono text-rose-700">HAPUS SEMUA</span> untuk konfirmasi:
+            </label>
+            <input
+              id="delete-all-confirm-input"
+              type="text"
+              value={deleteAllConfirmText}
+              onChange={(e) => setDeleteAllConfirmText(e.target.value)}
+              placeholder="HAPUS SEMUA"
+              className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm focus:border-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-600/20"
+            />
+          </div>
+        </form>
+      </ModalShell>
+
+      {/* Modal Kelola & Generate Akun Login Siswa */}
+      <ModalShell
+        isOpen={Boolean(accountsModalOpen && isOperator)}
+        onClose={() => setAccountsModalOpen(false)}
+        title="Kelola Akun Login Siswa"
+        subtitle={`Siswa login menggunakan NISN dan password default: ${defaultStudentPass}`}
+        titleId="modal-student-accounts-title"
+        maxWidthClass="max-w-3xl"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center">
+            <KeyRound className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-slate-500">
+              Total Akun Siswa: <strong>{studentAccounts.length}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setAccountsModalOpen(false)}
+              className="min-h-[40px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
+        }
+      >
+        <div className="space-y-3.5">
+          <div className="rounded-xl border border-blue-200 bg-blue-50/75 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-xs text-slate-700 space-y-0.5">
+              <p className="font-bold text-[#17325C]">
+                Buat Akun Otomatis Untuk Semua Siswa Ber-NISN
+              </p>
+              <p>
+                Username: <strong className="font-mono">NISN Siswa</strong> • Password
+                bawaan:{' '}
+                <strong className="font-mono text-[#1D63D8]">{defaultStudentPass}</strong>
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={generatingAccounts}
+              onClick={handleGenerateAllStudentAccounts}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              {generatingAccounts ? 'Membuat Akun...' : 'Generate Akun Siswa'}
+            </button>
+          </div>
+
+          {accountNotice && (
+            <div
+              role="status"
+              className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+            >
+              {accountNotice}
+            </div>
+          )}
+
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={accountsSearch}
+              onChange={(e) => setAccountsSearch(e.target.value)}
+              placeholder="Cari nama siswa, NISN, NIPD, atau kelas..."
+              className="w-full rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white pl-10 pr-3.5 py-2 text-xs sm:text-sm"
+            />
+          </div>
+
+          {accountsLoading ? (
+            <div className="p-6 text-center text-xs text-slate-500">
+              Memuat daftar akun login siswa...
+            </div>
+          ) : filteredAccounts.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500">
+              {studentAccounts.length === 0
+                ? 'Belum ada akun login siswa. Klik "Generate Akun Siswa" untuk membuat akun otomatis.'
+                : 'Tidak ada akun siswa yang cocok dengan pencarian.'}
+            </div>
+          ) : (
+            <div className="max-h-[340px] overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+              {filteredAccounts.map((acc) => {
+                const busy = accountActionId === acc.id;
+                const active = acc.status === 'ACTIVE';
+                return (
+                  <div
+                    key={acc.id}
+                    className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/70"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
+                          {acc.fullName}
+                        </p>
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                            active
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-slate-200 bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {active ? 'AKTIF' : 'NONAKTIF'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Login NISN: <strong className="font-mono">{acc.username}</strong> •
+                        NIPD: <span className="font-mono">{acc.nipd || '-'}</span> •{' '}
+                        {acc.assignedClass || '-'}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleResetStudentAccPassword(acc)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 text-[11px] font-bold text-blue-700 cursor-pointer disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        Reset ({defaultStudentPass})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleToggleStudentAccStatus(acc)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 cursor-pointer disabled:opacity-50"
+                      >
+                        <UserCheck className="w-3 h-3" />
+                        {active ? 'Nonaktifkan' : 'Aktifkan'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDeleteStudentAcc(acc)}
+                        aria-label={`Hapus akun ${acc.fullName}`}
+                        className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 p-1.5 text-rose-700 cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

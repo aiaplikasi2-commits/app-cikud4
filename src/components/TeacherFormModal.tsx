@@ -1,9 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, CalendarClock, Sparkles } from 'lucide-react';
 import type { ClassOptionItem } from '../types/auth';
 import type { TeacherInputPayload, TeacherRecord } from '../types/teacher';
 import { fetchClassOptions } from '../lib/authApi';
 import { createTeacher, updateTeacher } from '../lib/teacherApi';
+import {
+  BUP_OPTIONS,
+  MONTH_OPTIONS,
+  getTeacherCareerSummary,
+  resolveInitialSkPeriod,
+} from '../lib/teacherCareer';
 import { ModalShell } from './ModalShell';
 
 interface TeacherFormModalProps {
@@ -81,6 +87,9 @@ function buildInitialPayload(teacher?: TeacherRecord | null): TeacherInputPayloa
       jabatan: '',
       unitKerja: '',
       tmtBekerja: '',
+      skAwalBulan: '',
+      skAwalTahun: '',
+      batasUsiaPensiun: '',
       pendidikanTerakhir: '',
       catatan: '',
     };
@@ -100,6 +109,9 @@ function buildInitialPayload(teacher?: TeacherRecord | null): TeacherInputPayloa
     jabatan: rest.jabatan || '',
     unitKerja: rest.unitKerja || '',
     tmtBekerja: rest.tmtBekerja || '',
+    skAwalBulan: rest.skAwalBulan || '',
+    skAwalTahun: rest.skAwalTahun || '',
+    batasUsiaPensiun: rest.batasUsiaPensiun || '',
     pendidikanTerakhir: rest.pendidikanTerakhir || '',
     catatan: rest.catatan || '',
   };
@@ -152,11 +164,33 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
   const normalizeClassKey = (val: string) =>
     (val || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
+  const careerSummary = useMemo(() => getTeacherCareerSummary(form), [form]);
+
+  const detectedFromDatesOnly = useMemo(
+    () =>
+      resolveInitialSkPeriod({
+        tmtBekerja: form.tmtBekerja,
+        tmtPengangkatan: form.tmtPengangkatan,
+        tanggalCpns: form.tanggalCpns,
+        tmtPns: form.tmtPns,
+      }),
+    [form.tmtBekerja, form.tmtPengangkatan, form.tanggalCpns, form.tmtPns]
+  );
+
   const setField = <K extends keyof TeacherInputPayload>(
     key: K,
     val: TeacherInputPayload[K]
   ) => {
     setForm((prev) => ({ ...prev, [key]: val }));
+  };
+
+  const handleSyncSkAwalFromDates = () => {
+    if (!detectedFromDatesOnly) return;
+    setForm((prev) => ({
+      ...prev,
+      skAwalBulan: detectedFromDatesOnly.bulan,
+      skAwalTahun: detectedFromDatesOnly.tahun,
+    }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -445,68 +479,199 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
           )}
 
           {section === 'kepegawaian' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              <Field
-                label="Tugas Tambahan"
-                value={form.tugasTambahan}
-                onChange={(v) => setField('tugasTambahan', v)}
-              />
-              <Field
-                label="SK CPNS"
-                value={form.skCpns}
-                onChange={(v) => setField('skCpns', v)}
-              />
-              <Field
-                label="Tanggal CPNS"
-                type="date"
-                value={form.tanggalCpns}
-                onChange={(v) => setField('tanggalCpns', v)}
-              />
-              <Field
-                label="SK Pengangkatan"
-                value={form.skPengangkatan}
-                onChange={(v) => setField('skPengangkatan', v)}
-              />
-              <Field
-                label="TMT Pengangkatan"
-                type="date"
-                value={form.tmtPengangkatan}
-                onChange={(v) => setField('tmtPengangkatan', v)}
-              />
-              <Field
-                label="Lembaga Pengangkatan"
-                value={form.lembagaPengangkatan}
-                onChange={(v) => setField('lembagaPengangkatan', v)}
-              />
-              <Field
-                label="Pangkat / Golongan"
-                value={form.pangkatGolongan}
-                onChange={(v) => setField('pangkatGolongan', v)}
-                placeholder="III/a, III/b, IX, ..."
-              />
-              <Field
-                label="Unit Kerja / Sekolah"
-                value={form.unitKerja || ''}
-                onChange={(v) => setField('unitKerja', v)}
-                placeholder="SDN Ciketingudik 4"
-              />
-              <Field
-                label="TMT Bekerja"
-                type="date"
-                value={form.tmtBekerja || ''}
-                onChange={(v) => setField('tmtBekerja', v)}
-              />
-              <Field
-                label="Sumber Gaji"
-                value={form.sumberGaji}
-                onChange={(v) => setField('sumberGaji', v)}
-              />
-              <Field
-                label="TMT PNS"
-                type="date"
-                value={form.tmtPns}
-                onChange={(v) => setField('tmtPns', v)}
-              />
+            <div className="space-y-4">
+              {/* Kotak SK Pertama, Masa Kerja Otomatis & Estimasi Pensiun */}
+              <div className="rounded-2xl border border-blue-200 bg-gradient-to-br from-blue-50/90 to-indigo-50/60 p-3.5 sm:p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CalendarClock className="w-4 h-4 text-[#1D63D8]" />
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-extrabold text-[#17325C]">
+                        SK Pertama, Masa Kerja &amp; Estimasi Pensiun Otomatis
+                      </h3>
+                      <p className="text-[11px] text-slate-600">
+                        Masa kerja dihitung otomatis dari bulan &amp; tahun SK pertama keluar (atau otomatis dari TMT SK). Pensiun dihitung dari tanggal lahir &amp; BUP ({careerSummary.roleCategory === 'TENDIK' ? 'Tendik 58 thn' : 'Guru 60 thn'}).
+                      </p>
+                    </div>
+                  </div>
+                  {detectedFromDatesOnly && (
+                    <button
+                      type="button"
+                      onClick={handleSyncSkAwalFromDates}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-white hover:bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-[#1D63D8] cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Isi dari {detectedFromDatesOnly.sourceLabel} ({detectedFromDatesOnly.periodLabel})
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Bulan SK Pertama Keluar
+                    </label>
+                    <select
+                      value={form.skAwalBulan || ''}
+                      onChange={(e) => setField('skAwalBulan', e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    >
+                      <option value="">Otomatis dari TMT SK</option>
+                      {MONTH_OPTIONS.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.value} - {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tahun SK Pertama Keluar
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={form.skAwalTahun || ''}
+                      onChange={(e) =>
+                        setField('skAwalTahun', e.target.value.replace(/\D/g, '').slice(0, 4))
+                      }
+                      placeholder={
+                        detectedFromDatesOnly
+                          ? `Otomatis: ${detectedFromDatesOnly.tahun}`
+                          : 'Contoh: 2015'
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm tabular-nums text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Batas Usia Pensiun (BUP)
+                    </label>
+                    <select
+                      value={form.batasUsiaPensiun || ''}
+                      onChange={(e) => setField('batasUsiaPensiun', e.target.value)}
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    >
+                      {BUP_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                  <div className="rounded-xl bg-white border border-blue-200/80 px-3 py-2">
+                    <span className="block text-[11px] font-semibold text-slate-500">
+                      Acuan SK Pertama
+                    </span>
+                    <span className="mt-0.5 block text-xs sm:text-sm font-extrabold text-[#17325C]">
+                      {careerSummary.skAwal ? careerSummary.skAwal.periodLabel : 'Belum diisi'}
+                    </span>
+                    {careerSummary.skAwal && (
+                      <span className="text-[10px] text-slate-500">
+                        Sumber: {careerSummary.skAwal.sourceLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl bg-white border border-emerald-200/80 px-3 py-2">
+                    <span className="block text-[11px] font-semibold text-slate-500">
+                      Masa Kerja Otomatis
+                    </span>
+                    <span className="mt-0.5 block text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums">
+                      {careerSummary.masaKerja ? careerSummary.masaKerja.longLabel : '—'}
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      Kategori: {careerSummary.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'}
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl bg-white border border-amber-200/80 px-3 py-2">
+                    <span className="block text-[11px] font-semibold text-slate-500">
+                      Bulan &amp; Tahun Pensiun
+                    </span>
+                    <span className="mt-0.5 block text-xs sm:text-sm font-extrabold text-amber-800">
+                      {careerSummary.pensiun
+                        ? careerSummary.pensiun.pensiunLabel
+                        : 'Isi Tanggal Lahir di Tab A'}
+                    </span>
+                    {careerSummary.pensiun && (
+                      <span className="text-[10px] text-slate-600">
+                        BUP {careerSummary.pensiun.bup} thn · {careerSummary.pensiun.sisaLabel}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                <Field
+                  label="Tugas Tambahan"
+                  value={form.tugasTambahan}
+                  onChange={(v) => setField('tugasTambahan', v)}
+                />
+                <Field
+                  label="SK CPNS"
+                  value={form.skCpns}
+                  onChange={(v) => setField('skCpns', v)}
+                />
+                <Field
+                  label="Tanggal CPNS"
+                  type="date"
+                  value={form.tanggalCpns}
+                  onChange={(v) => setField('tanggalCpns', v)}
+                />
+                <Field
+                  label="SK Pengangkatan"
+                  value={form.skPengangkatan}
+                  onChange={(v) => setField('skPengangkatan', v)}
+                />
+                <Field
+                  label="TMT Pengangkatan"
+                  type="date"
+                  value={form.tmtPengangkatan}
+                  onChange={(v) => setField('tmtPengangkatan', v)}
+                />
+                <Field
+                  label="Lembaga Pengangkatan"
+                  value={form.lembagaPengangkatan}
+                  onChange={(v) => setField('lembagaPengangkatan', v)}
+                />
+                <Field
+                  label="Pangkat / Golongan"
+                  value={form.pangkatGolongan}
+                  onChange={(v) => setField('pangkatGolongan', v)}
+                  placeholder="III/a, III/b, IX, ..."
+                />
+                <Field
+                  label="Unit Kerja / Sekolah"
+                  value={form.unitKerja || ''}
+                  onChange={(v) => setField('unitKerja', v)}
+                  placeholder="SDN Ciketingudik 4"
+                />
+                <Field
+                  label="TMT Bekerja"
+                  type="date"
+                  value={form.tmtBekerja || ''}
+                  onChange={(v) => setField('tmtBekerja', v)}
+                />
+                <Field
+                  label="Sumber Gaji"
+                  value={form.sumberGaji}
+                  onChange={(v) => setField('sumberGaji', v)}
+                />
+                <Field
+                  label="TMT PNS"
+                  type="date"
+                  value={form.tmtPns}
+                  onChange={(v) => setField('tmtPns', v)}
+                />
+              </div>
             </div>
           )}
 

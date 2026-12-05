@@ -92,6 +92,9 @@ function sanitizeTeacherPayload(
     jabatan: cleanStr(input.jabatan),
     unitKerja: cleanStr(input.unitKerja),
     tmtBekerja: cleanStr(input.tmtBekerja),
+    skAwalBulan: cleanStr(input.skAwalBulan),
+    skAwalTahun: cleanStr(input.skAwalTahun),
+    batasUsiaPensiun: cleanStr(input.batasUsiaPensiun),
     pendidikanTerakhir: cleanStr(input.pendidikanTerakhir),
     catatan: cleanStr(input.catatan),
   };
@@ -319,6 +322,12 @@ export function createTeacherStore(storageDir: string) {
           pangkatGolongan: cleanStr(t.pangkatGolongan),
           unitKerja: cleanStr(t.unitKerja),
           tmtBekerja: cleanStr(t.tmtBekerja),
+          tmtPengangkatan: cleanStr(t.tmtPengangkatan),
+          tanggalCpns: cleanStr(t.tanggalCpns),
+          tmtPns: cleanStr(t.tmtPns),
+          skAwalBulan: cleanStr(t.skAwalBulan),
+          skAwalTahun: cleanStr(t.skAwalTahun),
+          batasUsiaPensiun: cleanStr(t.batasUsiaPensiun),
           pendidikanTerakhir: cleanStr(t.pendidikanTerakhir),
           email: t.email,
           hp: t.hp,
@@ -530,6 +539,9 @@ export function createTeacherStore(storageDir: string) {
       jabatan: existing.jabatan ?? '',
       unitKerja: existing.unitKerja ?? '',
       tmtBekerja: existing.tmtBekerja ?? '',
+      skAwalBulan: existing.skAwalBulan ?? '',
+      skAwalTahun: existing.skAwalTahun ?? '',
+      batasUsiaPensiun: existing.batasUsiaPensiun ?? '',
       pendidikanTerakhir:
         input.pendidikanTerakhir !== undefined
           ? input.pendidikanTerakhir

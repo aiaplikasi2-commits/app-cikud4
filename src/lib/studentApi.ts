@@ -1,4 +1,9 @@
 import type {
+  AccountStatus,
+  BulkGenerateStudentAccountsResponse,
+  StudentAccount,
+} from '../types/auth';
+import type {
   DapodikImportCommitResult,
   DapodikPreviewResult,
   ImportConflictMode,
@@ -9,7 +14,9 @@ import type {
 } from '../types/student';
 import { apiFetch, buildAuthHeaders, readJsonSafe } from './authApi';
 import {
+  deleteAccountsFromCloud,
   deleteStudentFromCloud,
+  deleteStudentsFromCloud,
   syncServerSnapshotIfOperator,
 } from './firestoreSync';
 
@@ -179,5 +186,156 @@ export async function promoteRombel(payload: {
   }>(response, 'Gagal memproses kenaikan kelas / pemindahan rombel siswa.');
   await syncServerSnapshotIfOperator(buildAuthHeaders());
   return result;
+}
+
+export interface DeleteAllStudentsResponse {
+  ok: boolean;
+  deletedStudents: number;
+  deletedAccounts: number;
+  deletedStudentIds?: string[];
+  deletedAccountIds?: string[];
+}
+
+export async function deleteAllStudents(): Promise<DeleteAllStudentsResponse> {
+  const response = await apiFetch('/api/students', {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  const res = await readJsonSafe<DeleteAllStudentsResponse>(
+    response,
+    'Gagal menghapus seluruh data siswa.'
+  );
+  if (Array.isArray(res.deletedStudentIds) && res.deletedStudentIds.length > 0) {
+    await deleteStudentsFromCloud(res.deletedStudentIds);
+  }
+  if (Array.isArray(res.deletedAccountIds) && res.deletedAccountIds.length > 0) {
+    await deleteAccountsFromCloud(res.deletedAccountIds);
+  }
+  return res;
+}
+
+export async function listStudentAccounts(): Promise<{
+  accounts: StudentAccount[];
+  defaultPassword: string;
+}> {
+  const response = await apiFetch('/api/student-accounts', {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  return readJsonSafe<{ accounts: StudentAccount[]; defaultPassword: string }>(
+    response,
+    'Gagal memuat daftar akun login siswa.'
+  );
+}
+
+export async function generateStudentAccounts(payload?: {
+  defaultPassword?: string;
+  studentIds?: string[];
+}): Promise<BulkGenerateStudentAccountsResponse> {
+  const response = await apiFetch('/api/student-accounts/generate', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload || {}),
+  });
+  const res = await readJsonSafe<BulkGenerateStudentAccountsResponse>(
+    response,
+    'Gagal membuat akun login siswa.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return res;
+}
+
+export async function resetStudentAccountPassword(
+  accountId: string,
+  password?: string
+): Promise<StudentAccount> {
+  const response = await apiFetch(
+    `/api/student-accounts/${encodeURIComponent(accountId)}/reset-password`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ password: password || '021985Mur' }),
+    }
+  );
+  const res = await readJsonSafe<{ account: StudentAccount }>(
+    response,
+    'Gagal mereset password akun siswa.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return res.account;
+}
+
+export async function setStudentAccountStatus(
+  accountId: string,
+  status: AccountStatus
+): Promise<StudentAccount> {
+  const response = await apiFetch(
+    `/api/student-accounts/${encodeURIComponent(accountId)}/status`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status }),
+    }
+  );
+  const res = await readJsonSafe<{ account: StudentAccount }>(
+    response,
+    'Gagal mengubah status akun siswa.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return res.account;
+}
+
+export async function deleteStudentAccount(accountId: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/student-accounts/${encodeURIComponent(accountId)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  await readJsonSafe<{ ok: boolean }>(
+    response,
+    'Gagal menghapus akun siswa.'
+  );
+  await deleteAccountsFromCloud([accountId]);
+}
+
+export interface StudentPortalMeResponse {
+  student: StudentRecord;
+  schoolName: string;
+  academicYear: string;
+}
+
+export async function fetchStudentPortalMe(): Promise<StudentPortalMeResponse> {
+  const response = await apiFetch('/api/student-portal/me', {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  return readJsonSafe<StudentPortalMeResponse>(
+    response,
+    'Gagal memuat data portal siswa.'
+  );
+}
+
+export async function updateStudentPortalMe(
+  payload: StudentInputPayload
+): Promise<{ student: StudentRecord; changedFields: string[] }> {
+  const response = await apiFetch('/api/student-portal/me', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return readJsonSafe<{ student: StudentRecord; changedFields: string[] }>(
+    response,
+    'Gagal menyimpan pembaruan data siswa.'
+  );
 }
 

@@ -7,6 +7,7 @@ import type {
   TeacherRecord,
 } from '../src/types/teacher.ts';
 import type { SchoolIdentity } from '../src/types/settings.ts';
+import { getTeacherCareerSummary } from '../src/lib/teacherCareer.ts';
 
 export interface ParsedTeacherRowInternal {
   preview: TeacherPreviewRow;
@@ -98,6 +99,9 @@ export function createEmptyTeacherPayload(): TeacherInputPayload {
     jabatan: '',
     unitKerja: '',
     tmtBekerja: '',
+    skAwalBulan: '',
+    skAwalTahun: '',
+    batasUsiaPensiun: '',
     pendidikanTerakhir: '',
     catatan: '',
   };
@@ -167,6 +171,9 @@ export const TEACHER_EXCEL_COLUMNS: Array<{
   { field: 'jabatan', header: 'Jabatan' },
   { field: 'unitKerja', header: 'Unit Kerja' },
   { field: 'tmtBekerja', header: 'TMT Bekerja', isDate: true },
+  { field: 'skAwalBulan', header: 'Bulan SK Awal', isIdentifier: true },
+  { field: 'skAwalTahun', header: 'Tahun SK Awal', isIdentifier: true },
+  { field: 'batasUsiaPensiun', header: 'Batas Usia Pensiun', isIdentifier: true },
   { field: 'pendidikanTerakhir', header: 'Pendidikan Terakhir' },
   { field: 'catatan', header: 'Catatan Tambahan' },
 ];
@@ -259,6 +266,14 @@ const HEADER_ALIASES: Record<string, keyof TeacherInputPayload> = {
   sekolah: 'unitKerja',
   'tmt bekerja': 'tmtBekerja',
   'tmt mulai bekerja': 'tmtBekerja',
+  'bulan sk awal': 'skAwalBulan',
+  'sk awal bulan': 'skAwalBulan',
+  'bulan sk pertama': 'skAwalBulan',
+  'tahun sk awal': 'skAwalTahun',
+  'sk awal tahun': 'skAwalTahun',
+  'tahun sk pertama': 'skAwalTahun',
+  'batas usia pensiun': 'batasUsiaPensiun',
+  bup: 'batasUsiaPensiun',
   'pendidikan terakhir': 'pendidikanTerakhir',
   pendidikan: 'pendidikanTerakhir',
   'catatan tambahan': 'catatan',
@@ -892,7 +907,13 @@ export function buildTeacherExcelWorkbookBuffer(
   const academicYear = school?.academicYear?.trim() || '';
 
   const ws: XLSX.WorkSheet = {};
-  const colCount = TEACHER_EXCEL_COLUMNS.length;
+  const computedHeaders = [
+    'SK Pertama (Otomatis)',
+    'Masa Kerja (Otomatis)',
+    'Bulan & Tahun Pensiun',
+    'Status Pensiun',
+  ];
+  const colCount = TEACHER_EXCEL_COLUMNS.length + computedHeaders.length;
 
   // Rows 1-4: School header information matching Dapodik teacher format (header at row 5)
   setStringCell(ws, 0, 0, 'DAFTAR GURU');
@@ -910,9 +931,12 @@ export function buildTeacherExcelWorkbookBuffer(
     academicYear ? `Tahun Ajaran: ${academicYear}` : 'Format Sesuai Dapodik (Header Baris 5)'
   );
 
-  // Row 5 (index 4): Exact 52 column headers
+  // Row 5 (index 4): Column headers
   TEACHER_EXCEL_COLUMNS.forEach((col, idx) => {
     setStringCell(ws, 4, idx, col.header);
+  });
+  computedHeaders.forEach((hdr, extraIdx) => {
+    setStringCell(ws, 4, TEACHER_EXCEL_COLUMNS.length + extraIdx, hdr);
   });
 
   // Rows 6+: Teacher data (all stored cleanly as strings so IDs/bank numbers never convert to scientific notation)
@@ -923,6 +947,31 @@ export function buildTeacherExcelWorkbookBuffer(
         col.field === 'no' ? t.no || String(rowIdx + 1) : t[col.field] || '';
       setStringCell(ws, targetRow, colIdx, String(value));
     });
+    const career = getTeacherCareerSummary(t);
+    setStringCell(
+      ws,
+      targetRow,
+      TEACHER_EXCEL_COLUMNS.length,
+      career.skAwal ? career.skAwal.periodLabel : '-'
+    );
+    setStringCell(
+      ws,
+      targetRow,
+      TEACHER_EXCEL_COLUMNS.length + 1,
+      career.masaKerja ? career.masaKerja.label : '-'
+    );
+    setStringCell(
+      ws,
+      targetRow,
+      TEACHER_EXCEL_COLUMNS.length + 2,
+      career.pensiun ? career.pensiun.pensiunLabel : '-'
+    );
+    setStringCell(
+      ws,
+      targetRow,
+      TEACHER_EXCEL_COLUMNS.length + 3,
+      career.pensiun ? `${career.pensiun.statusLabel} (${career.pensiun.sisaLabel})` : '-'
+    );
   });
 
   const lastRow = Math.max(4, 4 + teachers.length);
@@ -930,9 +979,12 @@ export function buildTeacherExcelWorkbookBuffer(
     s: { r: 0, c: 0 },
     e: { r: lastRow, c: colCount - 1 },
   });
-  ws['!cols'] = TEACHER_EXCEL_COLUMNS.map((c) => ({
-    wch: Math.max(14, c.header.length + 4),
-  }));
+  ws['!cols'] = [
+    ...TEACHER_EXCEL_COLUMNS.map((c) => ({
+      wch: Math.max(14, c.header.length + 4),
+    })),
+    ...computedHeaders.map((h) => ({ wch: Math.max(20, h.length + 4) })),
+  ];
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Daftar guru');

@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, AlertTriangle, RefreshCw } from 'lucide-react';
 import type {
   ParentGuardianInfo,
   StudentInputPayload,
   StudentRecord,
 } from '../types/student';
 import type { UserRole } from '../types/auth';
+import type { IdentifierConflictResult } from '../types/nipdValidation';
 import { createStudent, updateStudent } from '../lib/studentApi';
 import { previewNextNipd } from '../lib/mutationApi';
+import { checkIdentifiers } from '../lib/nipdValidationApi';
 import { ModalShell } from './ModalShell';
 
 interface StudentFormModalProps {
@@ -168,12 +170,60 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [generatingNipd, setGeneratingNipd] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<IdentifierConflictResult | null>(null);
+
+  useEffect(() => {
+    const hasLookup =
+      Boolean(form.nisn.trim()) ||
+      Boolean(form.nipd.trim()) ||
+      (Boolean(form.nama.trim()) && Boolean(form.tanggalLahir.trim()));
+    if (!hasLookup) {
+      setConflicts(null);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      checkIdentifiers({
+        nisn: form.nisn.trim(),
+        nipd: form.nipd.trim(),
+        nama: form.nama.trim(),
+        tanggalLahir: form.tanggalLahir.trim(),
+        ibuNama: form.ibu?.nama?.trim() || '',
+        excludeStudentId: existingStudent?.id || '',
+      })
+        .then((res) => {
+          if (active) setConflicts(res);
+        })
+        .catch(() => {
+          if (active) setConflicts(null);
+        });
+    }, 240);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [
+    form.nisn,
+    form.nipd,
+    form.nama,
+    form.tanggalLahir,
+    form.ibu?.nama,
+    existingStudent?.id,
+  ]);
 
   const handleGenerateNipd = async () => {
     setGeneratingNipd(true);
     setErrorMsg(null);
     try {
-      const res = await previewNextNipd();
+      const res = await previewNextNipd({
+        rombel: form.rombelSaatIni,
+      });
+      if (res.limitReached) {
+        setErrorMsg(
+          res.warning || 'Nomor urut NIPD untuk kombinasi tahun dan kelas ini sudah mencapai 999.'
+        );
+        return;
+      }
       setField('nipd', res.nipd);
     } catch (err) {
       setErrorMsg(
@@ -303,6 +353,51 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
                 <span>{errorMsg}</span>
+              </div>
+            )}
+
+            {conflicts?.hasConflict && (
+              <div
+                role="alert"
+                className="rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2.5 text-xs text-amber-950 space-y-1.5"
+              >
+                <div className="flex items-center gap-2 font-extrabold text-rose-700">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>
+                    Peringatan Duplikasi:{' '}
+                    {[
+                      conflicts.nisnMatches.length > 0 ? 'NISN Ganda' : '',
+                      conflicts.nipdMatches.length > 0 ? 'NIPD Ganda' : '',
+                      conflicts.identityMatches.length > 0
+                        ? 'Nama & Tanggal Lahir Mirip'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </span>
+                </div>
+                {conflicts.nisnMatches.map((m) => (
+                  <p key={`nisn-${m.id}`}>
+                    • NISN <strong className="font-mono">{m.nisn}</strong> sudah dipakai{' '}
+                    <strong>{m.nama}</strong> (NIPD:{' '}
+                    <span className="font-mono">{m.nipd || '-'}</span>, Rombel:{' '}
+                    {m.rombelSaatIni || '-'}).
+                  </p>
+                ))}
+                {conflicts.nipdMatches.map((m) => (
+                  <p key={`nipd-${m.id}`}>
+                    • NIPD <strong className="font-mono">{m.nipd}</strong> sudah dipakai{' '}
+                    <strong>{m.nama}</strong> (NISN:{' '}
+                    <span className="font-mono">{m.nisn || '-'}</span>, Rombel:{' '}
+                    {m.rombelSaatIni || '-'}).
+                  </p>
+                ))}
+                {conflicts.identityMatches.map((m) => (
+                  <p key={`id-${m.id}`}>
+                    • Kemiripan identitas: <strong>{m.nama}</strong> ({m.tanggalLahir},
+                    NIPD: <span className="font-mono">{m.nipd || '-'}</span>).
+                  </p>
+                ))}
               </div>
             )}
 

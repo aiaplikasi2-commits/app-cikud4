@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Download,
   FileWarning,
   Loader2,
+  MessageCircle,
   Pencil,
   Plus,
   Save,
@@ -33,7 +35,9 @@ import {
   stopDinasVoiceReminder,
   unlockAudioOutput,
 } from '../lib/dinasVoiceReminder';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface ReportsPageProps {
   onBack: () => void;
@@ -234,6 +238,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
   const [deleting, setDeleting] = useState(false);
 
   const [isTestingVoice, setIsTestingVoice] = useState(false);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -508,6 +513,78 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
     }
   };
 
+  const handleDownloadExcel = () => {
+    downloadWorkbookXlsx({
+      filename: `laporan-dinas-${todayIso}.xlsx`,
+      sheets: [
+        {
+          name: 'Laporan Dinas',
+          title: 'DAFTAR LAPORAN & DEADLINE DINAS',
+          subtitle: `Total: ${summaryCounts.all} | Terlambat: ${summaryCounts.overdue} | Mendekati: ${summaryCounts.approaching} | Selesai/Dikirim: ${summaryCounts.completed}`,
+          headers: [
+            'No',
+            'Nama Laporan / Dokumen',
+            'Tujuan Pengiriman',
+            'Tanggal Dibuat',
+            'Tanggal Deadline',
+            'Tanggal Pengiriman',
+            'Status',
+            'Keterangan Deadline',
+            'Catatan',
+          ],
+          rows: filteredReports.map((meta, idx) => {
+            const r = meta.record;
+            const statusLabel =
+              STATUS_OPTIONS.find((opt) => opt.value === r.status)?.label || r.status;
+            return [
+              idx + 1,
+              r.documentName,
+              r.recipient || '-',
+              r.reportDate || '-',
+              r.deadlineDate || '-',
+              r.sentDate || '-',
+              statusLabel,
+              meta.warningText,
+              r.notes || '-',
+            ];
+          }),
+        },
+      ],
+    });
+    setSuccessMsg('Daftar laporan dinas berhasil diunduh (.xlsx).');
+  };
+
+  const handleShareWhatsApp = () => {
+    const itemLines = filteredReports.slice(0, 12).map((meta, idx) => {
+      const r = meta.record;
+      const statusLabel =
+        STATUS_OPTIONS.find((opt) => opt.value === r.status)?.label || r.status;
+      const dl = r.deadlineDate ? formatDateId(r.deadlineDate) : 'Tanpa deadline';
+      return `${idx + 1}. *${r.documentName}* (${statusLabel})\n   Tujuan: ${r.recipient || '-'} · Deadline: ${dl}\n   Info: ${meta.warningText}`;
+    });
+
+    const message = formatWhatsAppReport({
+      title: 'LAPORAN & DEADLINE PENGIRIMAN DINAS',
+      subtitle: `Total: ${summaryCounts.all} | Terlambat: ${summaryCounts.overdue} | Mendekati: ${summaryCounts.approaching} | Belum Selesai: ${summaryCounts.incomplete}`,
+      lines: [
+        ...(itemLines.length > 0
+          ? itemLines
+          : ['Belum ada data laporan pada filter saat ini.']),
+        filteredReports.length > 12
+          ? `... dan ${filteredReports.length - 12} laporan lainnya.`
+          : '',
+      ],
+      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
+    });
+
+    setSharePayload({
+      title: 'Bagikan Daftar Laporan Dinas ke WhatsApp',
+      subtitle: `${filteredReports.length} laporan terfilter`,
+      message,
+      downloadFilename: `laporan-dinas-${todayIso}`,
+    });
+  };
+
   return (
     <div className="py-5 sm:py-7 space-y-5">
       {/* Header */}
@@ -529,6 +606,24 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleDownloadExcel}
+            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer"
+          >
+            <Download className="w-4 h-4 text-[#17325C]" />
+            <span>Unduh (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-800 shadow-xs transition-colors cursor-pointer"
+          >
+            <MessageCircle className="w-4 h-4 text-emerald-700" />
+            <span>Bagikan WA</span>
+          </button>
+
           <button
             type="button"
             onClick={() => void handleTestVoiceReminder()}
@@ -1081,6 +1176,12 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
           ?
         </p>
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

@@ -11,6 +11,7 @@ import {
   Eye,
   FilePlus2,
   MapPin,
+  MessageCircle,
   Pencil,
   Plus,
   Printer,
@@ -54,6 +55,8 @@ import { getTeacherDetail, listTeachers } from '../lib/teacherApi';
 import { SppdDocumentPreview } from './SppdDocumentPreview';
 import { ModalShell } from './ModalShell';
 import { SppdIcon } from './MenuIcons';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 
 interface SppdPageProps {
   userRole: 'OPERATOR' | 'GURU';
@@ -146,6 +149,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
   const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const effectiveKop = useMemo(
     () => resolveKopContext(settings, serverKopContext),
@@ -743,6 +747,102 @@ export const SppdPage: React.FC<SppdPageProps> = ({
   }, []);
 
   const activePrintTarget = printOverrideRecord ?? formData;
+
+  const handleShareSppd = (target: SppdInputPayload) => {
+    const followersText =
+      target.followers.length > 0
+        ? target.followers
+            .map((f) => f.name)
+            .filter(Boolean)
+            .join(', ')
+        : 'Tidak ada';
+    setSharePayload({
+      title: `SPPD No. ${target.sppdNumber || '-'}`,
+      subtitle: `${target.employeeName || '-'} — ${target.destinationPlace || '-'}`,
+      downloadFilename: `sppd-${(target.sppdNumber || 'draft').replace(/[^a-zA-Z0-9_-]+/g, '-')}`,
+      message: formatWhatsAppReport({
+        title: 'SURAT PERINTAH PERJALANAN DINAS (SPPD)',
+        schoolName: effectiveKop.schoolName || settings.identity.schoolName,
+        lines: [
+          `Nomor SPPD: ${target.sppdNumber || '-'}`,
+          `Pegawai: ${target.employeeName || '-'}${target.employeeNip ? ` (NIP ${target.employeeNip})` : ''}`,
+          `Jabatan: ${target.positionInstitution || '-'}`,
+          `Maksud Perjalanan: ${target.purpose || '-'}`,
+          `Tempat Tujuan: ${target.destinationPlace || '-'}`,
+          `Berangkat: ${formatIndonesianDayAndDate(target.departureDate) || target.departureDate || '-'}`,
+          `Kembali: ${formatIndonesianDayAndDate(target.returnDate) || target.returnDate || '-'}`,
+          `Lama Tugas: ${target.durationText || `${target.durationDays} Hari`}`,
+          `Angkutan: ${target.transportMode || '-'}`,
+          `Pengikut: ${followersText}`,
+          `Pejabat Perintah: ${target.authorizingOfficer || '-'}`,
+        ],
+      }),
+    });
+  };
+
+  const handleDownloadArchiveExcel = () => {
+    downloadWorkbookXlsx({
+      filename: 'rekap-sppd-sekolah',
+      sheets: [
+        {
+          name: 'Rekap SPPD',
+          title: 'REKAPITULASI SURAT PERINTAH PERJALANAN DINAS (SPPD)',
+          subtitle: effectiveKop.schoolName || settings.identity.schoolName || 'Sekolah',
+          headers: [
+            'No',
+            'Nomor SPPD',
+            'Nama Pegawai',
+            'NIP',
+            'Pangkat / Golongan',
+            'Jabatan / Instansi',
+            'Tujuan',
+            'Maksud Perjalanan',
+            'Tanggal Berangkat',
+            'Tanggal Kembali',
+            'Lama',
+            'Alat Angkutan',
+            'Pengikut',
+          ],
+          rows: filteredArchive.map((item, idx) => [
+            idx + 1,
+            item.sppdNumber,
+            item.employeeName,
+            item.employeeNip || '-',
+            item.rankGrade || '-',
+            item.positionInstitution || '-',
+            item.destinationPlace,
+            item.purpose,
+            formatIndonesianDayAndDate(item.departureDate) || item.departureDate || '-',
+            formatIndonesianDayAndDate(item.returnDate) || item.returnDate || '-',
+            item.durationText || `${item.durationDays} Hari`,
+            item.transportMode || '-',
+            item.followers.map((f) => f.name).filter(Boolean).join(', ') || '-',
+          ]),
+        },
+      ],
+    });
+    setSuccessMsg(`Rekap ${filteredArchive.length} data SPPD berhasil diunduh ke Excel.`);
+  };
+
+  const handleShareArchiveSummary = () => {
+    const lines = filteredArchive.slice(0, 15).map((item, idx) => {
+      return `${idx + 1}. ${item.sppdNumber} | ${item.employeeName} -> ${item.destinationPlace} (${formatIndonesianDateOnly(item.departureDate) || item.departureDate})`;
+    });
+    if (filteredArchive.length > 15) {
+      lines.push(`... dan ${filteredArchive.length - 15} SPPD lainnya.`);
+    }
+    setSharePayload({
+      title: 'Rekap Data SPPD Sekolah',
+      subtitle: `${filteredArchive.length} SPPD`,
+      downloadFilename: 'rekap-sppd-sekolah',
+      message: formatWhatsAppReport({
+        title: 'REKAP DATA SPPD SEKOLAH',
+        schoolName: effectiveKop.schoolName || settings.identity.schoolName,
+        subtitle: `Total ditampilkan: ${filteredArchive.length} dari ${totalAll} SPPD`,
+        lines: lines.length > 0 ? lines : ['Belum ada data SPPD.'],
+      }),
+    });
+  };
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -1900,6 +2000,14 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                     ? 'Membuat PDF...'
                     : 'Unduh PDF (2 Halaman)'}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleShareSppd(formData)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                >
+                  <MessageCircle className="w-4 h-4 text-emerald-700" />
+                  Bagikan WA
+                </button>
               </div>
 
               <div className="flex items-center gap-2">
@@ -1991,15 +2099,34 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                     : 'Anda dapat melihat pratinjau, mencetak, atau mengunduh PDF dua halaman untuk SPPD Anda.'}
                 </p>
               </div>
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={archiveSearch}
-                  onChange={(e) => setArchiveSearch(e.target.value)}
-                  placeholder="Cari nomor SPPD, nama, tujuan..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="relative flex-1 sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={archiveSearch}
+                    onChange={(e) => setArchiveSearch(e.target.value)}
+                    placeholder="Cari nomor SPPD, nama, tujuan..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 py-2 text-xs sm:text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDownloadArchiveExcel}
+                  disabled={filteredArchive.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-blue-600" />
+                  Unduh Rekap (.xlsx)
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareArchiveSummary}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  Bagikan WA
+                </button>
               </div>
             </div>
 
@@ -2089,6 +2216,14 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                           ? 'PDF...'
                           : 'Unduh PDF'}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleShareSppd(item)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WA
+                      </button>
                       {isOperator && (
                         <>
                           <button
@@ -2156,6 +2291,14 @@ export const SppdPage: React.FC<SppdPageProps> = ({
               >
                 <Download className="w-3.5 h-3.5" />
                 {downloadingPdfId === 'modal' ? 'PDF...' : 'Unduh PDF'}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleShareSppd(previewModalRecord)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                WA
               </button>
             </div>
           )
@@ -2237,6 +2380,12 @@ export const SppdPage: React.FC<SppdPageProps> = ({
           </div>
         )}
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

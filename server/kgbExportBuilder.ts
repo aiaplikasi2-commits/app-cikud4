@@ -8,6 +8,7 @@ import type {
   KgbRecord,
   KgbTeacherSummary,
 } from '../src/types/kgb.ts';
+import { getTeacherCareerSummary } from '../src/lib/teacherCareer.ts';
 
 function formatDateId(iso: string | null | undefined): string {
   if (!iso) return '-';
@@ -73,6 +74,9 @@ export async function buildKgbExcelWorkbookBuffer(params: {
     'Jabatan',
     'Status Kepegawaian',
     'Unit Kerja',
+    'SK Awal Pertama',
+    'Masa Kerja (Otomatis)',
+    'Bulan & Tahun Pensiun',
     'TMT Bekerja',
     'Pendidikan Terakhir',
     'No. Telepon / HP',
@@ -105,6 +109,7 @@ export async function buildKgbExcelWorkbookBuffer(params: {
   sortedTeachers.forEach((t, idx) => {
     const sum = overview.teacherSummaries[t.id];
     const latest = sum?.latestKgb;
+    const career = getTeacherCareerSummary(t);
     const row = wsGuru.addRow([
       idx + 1,
       t.nama,
@@ -117,6 +122,9 @@ export async function buildKgbExcelWorkbookBuffer(params: {
       t.jabatan || t.jenisPtk || '-',
       t.statusKepegawaian || '-',
       t.unitKerja || schoolName,
+      career.skAwal ? career.skAwal.periodLabel : '-',
+      career.masaKerja ? career.masaKerja.label : '-',
+      career.pensiun ? `${career.pensiun.pensiunLabel} (BUP ${career.pensiun.bup} thn)` : '-',
       formatDateId(t.tmtBekerja || t.tmtPengangkatan),
       t.pendidikanTerakhir || '-',
       t.hp || t.telepon || '-',
@@ -129,7 +137,7 @@ export async function buildKgbExcelWorkbookBuffer(params: {
       reminderLabel(sum?.reminderStatus || 'BELUM_ADA_KGB'),
       t.catatan || '-',
     ]);
-    const salaryCell = row.getCell(19);
+    const salaryCell = row.getCell(22);
     if (latest) {
       salaryCell.numFmt = '"Rp "#,##0';
     } else {
@@ -328,6 +336,7 @@ export function buildTeacherKgbPdfBuffer(params: {
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
+  const career = getTeacherCareerSummary(teacher);
   const identityLines: Array<[string, string]> = [
     ['Nama Lengkap', teacher.nama || '-'],
     ['NIP / NUPTK', `${teacher.nip || '-'} / ${teacher.nuptk || '-'}`],
@@ -343,8 +352,14 @@ export function buildTeacherKgbPdfBuffer(params: {
     ['Status Kepegawaian', teacher.statusKepegawaian || '-'],
     ['Unit Kerja', teacher.unitKerja || schoolName],
     [
-      'TMT Bekerja',
-      formatDateId(teacher.tmtBekerja || teacher.tmtPengangkatan || teacher.tmtPns),
+      'SK Pertama & Masa Kerja',
+      `${career.skAwal ? career.skAwal.periodLabel : '-'} (${career.masaKerja ? career.masaKerja.label : '-'})`,
+    ],
+    [
+      'Perkiraan Pensiun',
+      career.pensiun
+        ? `${career.pensiun.pensiunLabel} (BUP ${career.pensiun.bup} thn · ${career.pensiun.sisaLabel})`
+        : '-',
     ],
     ['Pendidikan Terakhir', teacher.pendidikanTerakhir || '-'],
   ];

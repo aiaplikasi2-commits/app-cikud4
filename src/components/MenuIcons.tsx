@@ -679,4 +679,33 @@ export const LinkTerkaitIcon: React.FC<IconProps> = ({
   );
 };
 
+export const NipdValidasiIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-card`} x1="12" y1="15" x2="62" y2="58" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#DBEAFE" />
+        </linearGradient>
+        <linearGradient id={`${uid}-shield`} x1="44" y1="36" x2="68" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#34D399" />
+          <stop offset="1" stopColor="#059669" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#1E3A8A" fillOpacity="0.24" />
+      <rect x="13" y="16" width="48" height="42" rx="7" fill={`url(#${uid}-card)`} stroke="#1E40AF" strokeWidth="1.5" />
+      <rect x="19" y="22" width="36" height="9" rx="3" fill="#1D4ED8" />
+      <text x="37" y="28.5" textAnchor="middle" fill="#FFFFFF" fontSize="6.5" fontWeight="bold" fontFamily="monospace">
+        2627-01
+      </text>
+      <line x1="19" y1="38" x2="43" y2="38" stroke="#1E3A8A" strokeWidth="2.6" strokeLinecap="round" strokeOpacity="0.72" />
+      <line x1="19" y1="45" x2="38" y2="45" stroke="#2563EB" strokeWidth="2.4" strokeLinecap="round" strokeOpacity="0.52" />
+      <circle cx="56" cy="49" r="12" fill={`url(#${uid}-shield)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M51 49.2L54.5 52.8L61.5 45.5" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
 

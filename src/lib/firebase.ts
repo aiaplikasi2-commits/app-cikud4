@@ -15,8 +15,20 @@ export const firebaseApp = initializeApp(firebaseConfig);
 export const db = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(firebaseApp);
 
+export const ALLOWED_CLOUD_ADMIN_EMAIL = 'aiaplikasi2@gmail.com';
+
+export function isAllowedCloudAdminUser(
+  user: User | null | undefined
+): user is User {
+  if (!user || !user.emailVerified) return false;
+  return (user.email || '').trim().toLowerCase() === ALLOWED_CLOUD_ADMIN_EMAIL;
+}
+
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+googleProvider.setCustomParameters({
+  prompt: 'select_account',
+  login_hint: ALLOWED_CLOUD_ADMIN_EMAIL,
+});
 
 export enum OperationType {
   CREATE = 'create',
@@ -85,6 +97,11 @@ async function testConnection(): Promise<void> {
 
 if (typeof window !== 'undefined') {
   void testConnection();
+  onAuthStateChanged(auth, (user) => {
+    if (user && !isAllowedCloudAdminUser(user)) {
+      void signOut(auth).catch(() => {});
+    }
+  });
 }
 
 async function probeBrowserReachability(
@@ -157,7 +174,17 @@ function getFirebaseErrorCode(err: unknown): string {
 
 export async function signInWithGoogleForCloudSync(): Promise<User> {
   try {
+    if (auth.currentUser && !isAllowedCloudAdminUser(auth.currentUser)) {
+      await signOut(auth).catch(() => {});
+    }
     const result = await signInWithPopup(auth, googleProvider);
+    const pickedEmail = result.user.email || 'tidak diketahui';
+    if (!isAllowedCloudAdminUser(result.user)) {
+      await signOut(auth).catch(() => {});
+      throw new Error(
+        `Akun Google "${pickedEmail}" tidak memiliki akses ke database cloud sekolah ini. Silakan pilih akun Google resmi: ${ALLOWED_CLOUD_ADMIN_EMAIL}.`
+      );
+    }
     return result.user;
   } catch (err) {
     const code = getFirebaseErrorCode(err);

@@ -4,6 +4,7 @@ import type { SchoolSettings } from '../types/settings';
 import type { TeacherListItem, TeacherRecord } from '../types/teacher';
 import type { KgbRecord, KgbTeacherSummary } from '../types/kgb';
 import { resolveApiUrl } from '../lib/authApi';
+import { getTeacherCareerSummary } from '../lib/teacherCareer';
 
 export type KgbPrintReportKind =
   | 'profil-guru'
@@ -27,6 +28,7 @@ export type KgbPrintRequest =
       kind: 'daftar-guru';
       teachers: TeacherListItem[];
       teacherSummaries: Record<string, KgbTeacherSummary>;
+      customTitle?: string;
     }
   | {
       kind: 'rekap-gaji';
@@ -166,11 +168,11 @@ export const KgbPrintReports: React.FC<KgbPrintReportsProps> = ({
 }) => {
   const reportTitle =
     request.kind === 'profil-guru'
-      ? `Profil Guru - ${request.teacher.nama}`
+      ? `Profil Pegawai - ${request.teacher.nama}`
       : request.kind === 'riwayat-kgb'
         ? `Riwayat SK KGB - ${request.teacher.nama}`
         : request.kind === 'daftar-guru'
-          ? 'Daftar Seluruh Guru'
+          ? request.customTitle || 'Daftar Data Guru & Tendik'
           : 'Rekap Gaji Pokok Terakhir Guru';
 
   const totalGajiPokokRekap =
@@ -267,6 +269,22 @@ export const KgbPrintReports: React.FC<KgbPrintReportsProps> = ({
                     request.teacher.unitKerja ||
                       settings.identity?.schoolName ||
                       '—',
+                  ],
+                  [
+                    'SK Awal & Masa Kerja Otomatis',
+                    (() => {
+                      const c = getTeacherCareerSummary(request.teacher);
+                      return `${c.skAwal ? c.skAwal.periodLabel : '—'} · ${c.masaKerja ? c.masaKerja.longLabel : '—'}`;
+                    })(),
+                  ],
+                  [
+                    'Estimasi Pensiun',
+                    (() => {
+                      const c = getTeacherCareerSummary(request.teacher);
+                      return c.pensiun
+                        ? `${c.pensiun.pensiunLabel} (BUP ${c.pensiun.bup} thn · ${c.pensiun.sisaLabel})`
+                        : '—';
+                    })(),
                   ],
                   [
                     'TMT Bekerja',
@@ -489,10 +507,10 @@ export const KgbPrintReports: React.FC<KgbPrintReportsProps> = ({
           <div>
             <div className="text-center mb-4">
               <h1 className="text-base font-extrabold uppercase tracking-wide underline">
-                DAFTAR DATA GURU
+                {request.customTitle || 'DAFTAR DATA GURU & TENAGA KEPENDIDIKAN'}
               </h1>
               <p className="text-xs text-slate-600 mt-0.5 tabular-nums">
-                Jumlah Guru: {request.teachers.length} orang
+                Jumlah Tercatat: {request.teachers.length} orang
               </p>
             </div>
 
@@ -503,17 +521,15 @@ export const KgbPrintReports: React.FC<KgbPrintReportsProps> = ({
                   <th className="border border-slate-400 px-2 py-1.5">Nama Lengkap</th>
                   <th className="border border-slate-400 px-2 py-1.5">NIP / NUPTK</th>
                   <th className="border border-slate-400 px-2 py-1.5">Jabatan</th>
-                  <th className="border border-slate-400 px-2 py-1.5">Pangkat/Gol</th>
+                  <th className="border border-slate-400 px-2 py-1.5">SK Awal</th>
+                  <th className="border border-slate-400 px-2 py-1.5">Masa Kerja</th>
+                  <th className="border border-slate-400 px-2 py-1.5">Estimasi Pensiun</th>
                   <th className="border border-slate-400 px-2 py-1.5">Status</th>
-                  <th className="border border-slate-400 px-2 py-1.5">No. HP</th>
                 </tr>
               </thead>
               <tbody>
                 {request.teachers.map((t, idx) => {
-                  const gol =
-                    request.teacherSummaries[t.id]?.latestKgb?.golonganSesudah ||
-                    t.pangkatGolongan ||
-                    '—';
+                  const career = getTeacherCareerSummary(t);
                   return (
                     <tr key={t.id} className="break-inside-avoid">
                       <td className="border border-slate-400 px-2 py-1.5 tabular-nums">
@@ -528,12 +544,19 @@ export const KgbPrintReports: React.FC<KgbPrintReportsProps> = ({
                       <td className="border border-slate-400 px-2 py-1.5">
                         {t.jabatan || t.jenisPtk || '—'}
                       </td>
-                      <td className="border border-slate-400 px-2 py-1.5">{gol}</td>
+                      <td className="border border-slate-400 px-2 py-1.5">
+                        {career.skAwal ? career.skAwal.periodLabel : '—'}
+                      </td>
+                      <td className="border border-slate-400 px-2 py-1.5 tabular-nums font-semibold">
+                        {career.masaKerja ? career.masaKerja.label : '—'}
+                      </td>
+                      <td className="border border-slate-400 px-2 py-1.5">
+                        {career.pensiun
+                          ? `${career.pensiun.pensiunLabel} (${career.pensiun.bup} thn)`
+                          : '—'}
+                      </td>
                       <td className="border border-slate-400 px-2 py-1.5">
                         {t.statusKepegawaian || '—'}
-                      </td>
-                      <td className="border border-slate-400 px-2 py-1.5 tabular-nums">
-                        {t.hp || '—'}
                       </td>
                     </tr>
                   );

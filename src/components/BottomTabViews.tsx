@@ -1,15 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
   Bell,
   BookOpen,
+  CalendarClock,
   CheckCircle2,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   LogOut,
+  MessageCircle,
   PencilLine,
   Save,
   User,
@@ -26,12 +29,19 @@ import {
   updateMyAssignedClass,
   updateMyProfile,
 } from '../lib/authApi';
+import {
+  buildTeacherCareerShareText,
+  getTeacherCareerSummary,
+} from '../lib/teacherCareer';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 export type BottomTabId = 'profil';
 export type AppNavigationTarget =
   | 'pengaturan'
   | 'manajemen-akun-guru'
   | 'siswa'
+  | 'nipd-validasi'
   | 'mutasi-siswa'
   | 'pengumuman'
   | 'papan-pengumuman'
@@ -166,6 +176,74 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   const [pwSubmitting, setPwSubmitting] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+  const [waSharePayload, setWaSharePayload] = useState<WhatsAppSharePayload | null>(null);
+
+  const careerSummary = useMemo(
+    () => (linkedTeacher ? getTeacherCareerSummary(linkedTeacher) : null),
+    [linkedTeacher]
+  );
+
+  const handleDownloadOwnProfile = () => {
+    const rows: Array<[string, string]> = [
+      ['Nama Lengkap', fullName || user.fullName],
+      ['Username', user.username],
+      ['Peran', isOperator ? 'Operator / Admin' : 'Guru'],
+      ['NIP', nip || user.nip || '-'],
+      ['Email', email || user.email || '-'],
+      ['Sekolah', school.schoolName || '-'],
+    ];
+    if (linkedTeacher && careerSummary) {
+      rows.push(
+        ['Jabatan / PTK', linkedTeacher.jabatan || linkedTeacher.jenisPtk || '-'],
+        ['Status Kepegawaian', linkedTeacher.statusKepegawaian || '-'],
+        ['SK Awal Pertama', careerSummary.skAwal ? careerSummary.skAwal.periodLabel : '-'],
+        ['Masa Kerja Otomatis', careerSummary.masaKerja ? careerSummary.masaKerja.longLabel : '-'],
+        ['Batas Usia Pensiun', careerSummary.pensiun ? `${careerSummary.pensiun.bup} Tahun` : '-'],
+        ['Bulan & Tahun Pensiun', careerSummary.pensiun ? `${careerSummary.pensiun.pensiunLabel} (${careerSummary.pensiun.sisaLabel})` : '-']
+      );
+    }
+    downloadWorkbookXlsx({
+      filename: `profil-${(user.username || 'akun').toLowerCase()}.xlsx`,
+      sheets: [
+        {
+          name: 'Profil Saya',
+          title: `PROFIL AKUN & KEPEGAWAIAN - ${user.fullName}`,
+          subtitle: school.schoolName || 'Sekolah',
+          headers: ['Keterangan', 'Data'],
+          rows,
+        },
+      ],
+    });
+  };
+
+  const handleShareOwnProfileWa = () => {
+    if (linkedTeacher) {
+      setWaSharePayload({
+        title: `Profil & Masa Kerja ${linkedTeacher.nama}`,
+        subtitle: school.schoolName,
+        defaultPhone: linkedTeacher.hp || '',
+        downloadFilename: `profil-${linkedTeacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        message: buildTeacherCareerShareText(linkedTeacher, school.schoolName),
+      });
+      return;
+    }
+    setWaSharePayload({
+      title: `Info Akun ${user.fullName}`,
+      subtitle: school.schoolName,
+      downloadFilename: `profil-${user.username}`,
+      message: formatWhatsAppReport({
+        title: 'INFO PROFIL AKUN SEKOLAH',
+        schoolName: school.schoolName,
+        lines: [
+          `Nama: ${fullName || user.fullName}`,
+          `Username: ${user.username}`,
+          `Peran: ${isOperator ? 'Operator / Admin' : 'Guru'}`,
+          `NIP: ${nip || user.nip || '-'}`,
+          `Email: ${email || user.email || '-'}`,
+        ],
+      }),
+    });
+  };
 
   useEffect(() => {
     setSelectedAssignedClass(user.assignedClass || '');
@@ -388,7 +466,23 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 ml-auto">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
+            <button
+              type="button"
+              onClick={handleDownloadOwnProfile}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+            >
+              <Download className="w-3.5 h-3.5 text-[#1D63D8]" />
+              Download (.xlsx)
+            </button>
+            <button
+              type="button"
+              onClick={handleShareOwnProfileWa}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Bagikan WA
+            </button>
             {isOperator && onNavigate && (
               <button
                 type="button"
@@ -456,6 +550,48 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
           </div>
         </div>
       </section>
+
+      {linkedTeacher && careerSummary && (
+        <section className="rounded-2xl bg-gradient-to-br from-blue-50/90 to-emerald-50/70 border border-blue-200/80 p-4 sm:p-5 space-y-3">
+          <div className="flex items-center gap-2">
+            <CalendarClock className="w-4 h-4 text-[#1D63D8]" />
+            <h2 className="text-sm font-extrabold text-[#17325C]">
+              Informasi Masa Kerja &amp; Estimasi Pensiun Otomatis
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="rounded-xl bg-white border border-blue-200/70 p-3">
+              <span className="text-slate-500 block">SK Awal Pertama</span>
+              <span className="font-extrabold text-[#17325C] text-sm mt-0.5 block">
+                {careerSummary.skAwal ? careerSummary.skAwal.periodLabel : 'Belum diisi Operator'}
+              </span>
+              {careerSummary.skAwal && (
+                <span className="text-[11px] text-slate-500">{careerSummary.skAwal.sourceLabel}</span>
+              )}
+            </div>
+            <div className="rounded-xl bg-white border border-emerald-200/70 p-3">
+              <span className="text-slate-500 block">Masa Kerja Otomatis</span>
+              <span className="font-extrabold text-emerald-700 text-sm mt-0.5 block tabular-nums">
+                {careerSummary.masaKerja ? careerSummary.masaKerja.longLabel : '—'}
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Kategori: {careerSummary.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'}
+              </span>
+            </div>
+            <div className="rounded-xl bg-white border border-amber-200/70 p-3">
+              <span className="text-slate-500 block">
+                Bulan &amp; Tahun Pensiun (BUP {careerSummary.pensiun?.bup ?? (careerSummary.roleCategory === 'TENDIK' ? 58 : 60)} thn)
+              </span>
+              <span className="font-extrabold text-amber-800 text-sm mt-0.5 block">
+                {careerSummary.pensiun ? careerSummary.pensiun.pensiunLabel : 'Tanggal lahir belum diisi'}
+              </span>
+              {careerSummary.pensiun && (
+                <span className="text-[11px] text-slate-600">{careerSummary.pensiun.sisaLabel}</span>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Edit Data Profil Saya */}
       <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 space-y-3.5">
@@ -1126,6 +1262,12 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
           </div>
         </form>
       </section>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(waSharePayload)}
+        onClose={() => setWaSharePayload(null)}
+        payload={waSharePayload}
+      />
     </div>
   );
 };

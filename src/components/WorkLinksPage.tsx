@@ -5,9 +5,11 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   ExternalLink,
   Globe,
   Link2,
+  MessageCircle,
   Pencil,
   Plus,
   RefreshCw,
@@ -30,7 +32,9 @@ import {
   fetchWorkLinks,
   updateWorkLink,
 } from '../lib/workLinkApi';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface WorkLinksPageProps {
   userRole: UserRole;
@@ -83,6 +87,7 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   // Add / Edit modal
   const [formOpen, setFormOpen] = useState(false);
@@ -222,6 +227,69 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
     return count;
   }, [categoryFilter, searchQuery]);
 
+  const handleDownloadExcel = () => {
+    downloadWorkbookXlsx({
+      filename: 'link-terkait-sekolah.xlsx',
+      sheets: [
+        {
+          name: 'Link Terkait',
+          title: 'DAFTAR LINK PORTAL & PEKERJAAN SEKOLAH',
+          subtitle: `Jumlah Link Tersimpan: ${items.length}`,
+          headers: ['No', 'Nama Link', 'Kategori', 'Alamat URL', 'Domain', 'Catatan'],
+          rows: items.map((item, idx) => [
+            idx + 1,
+            item.title,
+            formatWorkLinkCategoryLabel(item.category),
+            item.url,
+            extractWorkLinkHost(item.url),
+            item.notes || '-',
+          ]),
+        },
+      ],
+    });
+    setSuccessMsg('Daftar link terkait berhasil diunduh (.xlsx).');
+  };
+
+  const handleShareAllWa = () => {
+    const lines = items.slice(0, 15).map((item, idx) => {
+      const note = item.notes ? `\n   Catatan: ${item.notes}` : '';
+      return `${idx + 1}. *${item.title}* [${formatWorkLinkCategoryLabel(item.category)}]\n   ${item.url}${note}`;
+    });
+    const message = formatWhatsAppReport({
+      title: 'DAFTAR LINK PORTAL PEKERJAAN SEKOLAH',
+      subtitle: `Total Link Terfilter: ${items.length}`,
+      lines: [
+        ...(lines.length > 0 ? lines : ['Belum ada link terkait yang tersimpan.']),
+        items.length > 15 ? `... dan ${items.length - 15} link lainnya.` : '',
+      ],
+      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
+    });
+    setSharePayload({
+      title: 'Bagikan Daftar Link Terkait ke WhatsApp',
+      subtitle: `${items.length} tautan portal kerja sekolah`,
+      message,
+      downloadFilename: 'daftar-link-terkait-sekolah',
+    });
+  };
+
+  const handleShareSingleWa = (item: WorkLinkRecord) => {
+    const message = formatWhatsAppReport({
+      title: item.title,
+      subtitle: `Kategori: ${formatWorkLinkCategoryLabel(item.category)}`,
+      lines: [
+        `Link Akses: ${item.url}`,
+        item.notes ? `Keterangan: ${item.notes}` : '',
+      ],
+      footer: 'Tautan Portal Kerja Sekolah',
+    });
+    setSharePayload({
+      title: 'Bagikan Link via WhatsApp',
+      subtitle: item.title,
+      message,
+      downloadFilename: `link-${item.id}`,
+    });
+  };
+
   return (
     <div className="py-4 sm:py-6 space-y-4">
       {/* Header Bar */}
@@ -247,10 +315,28 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 tabular-nums whitespace-nowrap">
             {totalCount} Link Tersimpan
           </div>
+
+          <button
+            type="button"
+            onClick={handleDownloadExcel}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-bold text-[#17325C] hover:bg-slate-50 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Unduh (.xlsx)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareAllWa}
+            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Bagikan WA</span>
+          </button>
 
           {isOperator && (
             <button
@@ -520,6 +606,16 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
                         </>
                       )}
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleShareSingleWa(item)}
+                      aria-label={`Bagikan link ${item.title} ke WhatsApp`}
+                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Bagikan WA</span>
+                    </button>
                   </div>
 
                   {isOperator && (
@@ -723,6 +819,12 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
           ?
         </p>
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

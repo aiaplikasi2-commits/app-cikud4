@@ -30,6 +30,8 @@ import { StudentMutationPage } from './components/StudentMutationPage';
 import { AnnouncementsPage } from './components/AnnouncementsPage';
 import { AnnouncementBoardTvPage } from './components/AnnouncementBoardTvPage';
 import { WorkLinksPage } from './components/WorkLinksPage';
+import { NipdValidationPage } from './components/NipdValidationPage';
+import { StudentDashboard } from './components/StudentDashboard';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -53,6 +55,7 @@ type OperatorView =
   | 'pengaturan'
   | 'manajemen-akun-guru'
   | 'siswa'
+  | 'nipd-validasi'
   | 'mutasi-siswa'
   | 'pengumuman'
   | 'papan-pengumuman'
@@ -90,6 +93,7 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/pengaturan') return 'pengaturan';
   if (clean === '/manajemen-akun-guru') return 'manajemen-akun-guru';
   if (clean === '/siswa') return 'siswa';
+  if (clean === '/nipd-validasi') return 'nipd-validasi';
   if (clean === '/mutasi-siswa') return 'mutasi-siswa';
   if (clean === '/pengumuman') return 'pengumuman';
   if (clean === '/papan-pengumuman') return 'papan-pengumuman';
@@ -136,6 +140,7 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'pengaturan') return '/pengaturan';
   if (view === 'manajemen-akun-guru') return '/manajemen-akun-guru';
   if (view === 'siswa') return '/siswa';
+  if (view === 'nipd-validasi') return '/nipd-validasi';
   if (view === 'mutasi-siswa') return '/mutasi-siswa';
   if (view === 'pengumuman') return '/pengumuman';
   if (view === 'papan-pengumuman') return '/papan-pengumuman';
@@ -159,6 +164,7 @@ function isProtectedOperatorPath(pathname: string): boolean {
   return (
     clean === '/pengaturan' ||
     clean === '/manajemen-akun-guru' ||
+    clean === '/nipd-validasi' ||
     clean === '/tendik' ||
     clean === '/surat' ||
     clean === '/laporan' ||
@@ -303,6 +309,13 @@ export default function App() {
         return;
       }
 
+      if (currentUser.role === 'SISWA') {
+        if (cleanPath !== '/portal-siswa') {
+          navigateUrl('/portal-siswa', true);
+        }
+        return;
+      }
+
       if (currentUser.role === 'GURU') {
         if (isProtectedOperatorPath(pathname) || !isAllowedGuruPath(pathname)) {
           setAccessDeniedNote(
@@ -312,7 +325,7 @@ export default function App() {
           navigateUrl('/', true);
           return;
         }
-        if (pathname === '/login') {
+        if (pathname === '/login' || cleanPath === '/portal-siswa') {
           setGuruView('beranda');
           navigateUrl('/', true);
           return;
@@ -322,7 +335,11 @@ export default function App() {
       }
 
       // OPERATOR
-      if (pathname === '/login' || cleanPath === '/dashboard-informasi') {
+      if (
+        pathname === '/login' ||
+        cleanPath === '/dashboard-informasi' ||
+        cleanPath === '/portal-siswa'
+      ) {
         setOperatorView('beranda');
         navigateUrl('/', true);
       } else {
@@ -399,7 +416,14 @@ export default function App() {
     setActiveTab('beranda');
     setOperatorView('beranda');
     setGuruView('beranda');
-    navigateUrl(user.role === 'DASHBOARD_INFO' ? '/dashboard-informasi' : '/', true);
+    navigateUrl(
+      user.role === 'DASHBOARD_INFO'
+        ? '/dashboard-informasi'
+        : user.role === 'SISWA'
+          ? '/portal-siswa'
+          : '/',
+      true
+    );
     void refreshAuth(true);
   };
 
@@ -475,6 +499,7 @@ export default function App() {
       menu.id === 'pengaturan' ||
       menu.id === 'manajemen-akun-guru' ||
       menu.id === 'siswa' ||
+      menu.id === 'nipd-validasi' ||
       menu.id === 'mutasi-siswa' ||
       menu.id === 'pengumuman' ||
       menu.id === 'papan-pengumuman' ||
@@ -595,6 +620,21 @@ export default function App() {
         onLogout={handleLogout}
         loggingOut={loggingOut}
       />
+    );
+  }
+
+  if (currentUser.role === 'SISWA') {
+    return (
+      <>
+        <StudentDashboard
+          user={currentUser}
+          school={publicSchool}
+          onPasswordChanged={(updatedUser) => setCurrentUser(updatedUser)}
+          onLogout={handleLogout}
+          loggingOut={loggingOut}
+        />
+        <PWAPromptBanner />
+      </>
     );
   }
 
@@ -800,6 +840,30 @@ export default function App() {
               setSelectedMenuId('mutasi-siswa');
               setOperatorView('mutasi-siswa');
               navigateUrl('/mutasi-siswa');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateNipdValidation={() => {
+              setSelectedMenuId('nipd-validasi');
+              setOperatorView('nipd-validasi');
+              navigateUrl('/nipd-validasi');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : operatorView === 'nipd-validasi' ? (
+          <NipdValidationPage
+            academicYear={settings.identity.academicYear}
+            schoolName={settings.identity.schoolName || publicSchool.schoolName}
+            onNavigateStudents={() => {
+              setSelectedMenuId('siswa');
+              setOperatorView('siswa');
+              navigateUrl('/siswa');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onBack={() => {

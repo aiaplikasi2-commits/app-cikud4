@@ -5,11 +5,13 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
   Link2,
   ListChecks,
+  MessageCircle,
   Pencil,
   Plus,
   Power,
@@ -37,8 +39,10 @@ import {
   updateTeacherStatus,
 } from '../lib/authApi';
 import { listTeachersForAccountCreation } from '../lib/teacherApi';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { ManajemenAkunIcon } from './MenuIcons';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface TeacherAccountManagementProps {
   onBack?: () => void;
@@ -163,6 +167,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
   const [showGeneratePassword, setShowGeneratePassword] = useState(true);
   const [generateSubmitting, setGenerateSubmitting] = useState(false);
   const [generateError, setGenerateError] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -225,6 +230,69 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     [accounts]
   );
   const inactiveCount = accounts.length - activeCount;
+
+  const handleDownloadExcel = () => {
+    downloadWorkbookXlsx({
+      filename: `daftar-akun-guru-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheets: [
+        {
+          name: 'Akun Guru',
+          title: 'DAFTAR AKUN PORTAL GURU',
+          subtitle: `Total: ${accounts.length} · Aktif: ${activeCount} · Nonaktif: ${inactiveCount} · Terfilter: ${filteredAccounts.length}`,
+          headers: [
+            'No',
+            'Nama Lengkap',
+            'NIP',
+            'Username',
+            'Email',
+            'Kelas Diampu',
+            'Status',
+            'Wajib Ganti Password',
+            'Tanggal Dibuat',
+          ],
+          rows: filteredAccounts.map((acc, idx) => [
+            idx + 1,
+            acc.fullName,
+            acc.nip || '-',
+            acc.username,
+            acc.email || '-',
+            acc.assignedClass || '-',
+            acc.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif',
+            Boolean(acc.mustChangePassword),
+            formatCreatedDate(acc.createdAt),
+          ]),
+        },
+      ],
+    });
+    setSuccessMsg('Daftar akun guru berhasil diunduh (.xlsx).');
+  };
+
+  const handleShareWhatsApp = () => {
+    const lines = filteredAccounts.slice(0, 15).map((acc, idx) => {
+      const statusLabel = acc.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif';
+      const kelas = acc.assignedClass ? ` · Kelas ${acc.assignedClass}` : '';
+      return `${idx + 1}. ${acc.fullName} (${statusLabel}${kelas})\n   Username: ${acc.username}`;
+    });
+    const message = formatWhatsAppReport({
+      title: 'DAFTAR AKUN LOGIN PORTAL GURU',
+      subtitle: `Total: ${accounts.length} · Aktif: ${activeCount} · Nonaktif: ${inactiveCount}`,
+      lines: [
+        'Berikut daftar username akun portal guru (tanpa kata sandi demi keamanan):',
+        '',
+        ...(lines.length > 0 ? lines : ['Belum ada akun guru terdaftar.']),
+        filteredAccounts.length > 15
+          ? `... dan ${filteredAccounts.length - 15} akun lainnya.`
+          : '',
+      ],
+      footer: 'Hubungi Operator Sekolah jika membutuhkan reset kata sandi pribadi.',
+    });
+    setSharePayload({
+      title: 'Bagikan Daftar Akun Guru ke WhatsApp',
+      subtitle: `${filteredAccounts.length} akun terfilter (tanpa password)`,
+      message,
+      downloadFilename: `daftar-akun-guru-${new Date().toISOString().slice(0, 10)}`,
+    });
+  };
 
   const selectedTeacherObj = useMemo(
     () => teacherOptions.find((t) => t.id === selectedTeacherId) || null,
@@ -981,6 +1049,22 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={handleDownloadExcel}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                Unduh (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={handleShareWhatsApp}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs sm:text-sm font-bold text-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Bagikan WA
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowList((prev) => !prev)}
                 className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
@@ -1036,6 +1120,22 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
             </div>
 
             <div className="relative z-10 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadExcel}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                Unduh (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={handleShareWhatsApp}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 border border-emerald-300/40 px-3 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Bagikan WA
+              </button>
               <button
                 type="button"
                 onClick={openGenerateModal}
@@ -1964,6 +2064,12 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
           </div>
         </div>
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

@@ -82,6 +82,16 @@ import {
   createWorkLinkStore,
   WorkLinkStoreError,
 } from './server/workLinkStore.ts';
+import {
+  createNipdValidationStore,
+  NipdValidationError,
+} from './server/nipdValidationStore.ts';
+import {
+  deriveEntryClassCode,
+  parseAcademicYearCode,
+  parseStandardNipd,
+  type NipdEntryMode,
+} from './src/types/nipdValidation.ts';
 import { buildDashboardInfoPayload } from './server/dashboardInfoService.ts';
 import {
   DinasVoiceTtsError,
@@ -396,6 +406,7 @@ async function startServer() {
   const mutationStore = createMutationStore(STORAGE_DIR);
   const announcementStore = createAnnouncementStore(STORAGE_DIR);
   const workLinkStore = createWorkLinkStore(STORAGE_DIR);
+  const nipdValidationStore = createNipdValidationStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -461,6 +472,7 @@ async function startServer() {
       announcements: announcementStore.getSnapshot(),
       announcementFiles: announcementStore.getFileSyncPayloads(),
       workLinks: workLinkStore.getSnapshot(),
+      nipdHistory: nipdValidationStore.getSnapshot(),
     };
   }
 
@@ -512,6 +524,7 @@ async function startServer() {
       announcements?: Record<string, any>;
       announcementFiles?: unknown[];
       workLinks?: Record<string, any>;
+      nipdHistory?: Record<string, any>;
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -711,6 +724,10 @@ async function startServer() {
       body.workLinks && typeof body.workLinks === 'object'
         ? workLinkStore.mergeSnapshot(body.workLinks as any)
         : { restored: 0, updated: 0 };
+    const nipdHistoryRes =
+      body.nipdHistory && typeof body.nipdHistory === 'object'
+        ? nipdValidationStore.mergeSnapshot(body.nipdHistory as any)
+        : { restored: 0, updated: 0 };
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -746,7 +763,9 @@ async function startServer() {
       (announcementsRes.restored || 0) +
       (announcementsRes.updated || 0) +
       (workLinksRes.restored || 0) +
-      (workLinksRes.updated || 0);
+      (workLinksRes.updated || 0) +
+      (nipdHistoryRes.restored || 0) +
+      (nipdHistoryRes.updated || 0);
 
     return {
       settingsUpdated,
@@ -766,6 +785,7 @@ async function startServer() {
       studentMutations: mutationsRes,
       announcements: announcementsRes,
       workLinks: workLinksRes,
+      nipdHistory: nipdHistoryRes,
       totalRestoredCount,
     };
   }
@@ -778,7 +798,6 @@ async function startServer() {
 
   const FIREBASE_ADMIN_EMAILS = new Set([
     'aiaplikasi2@gmail.com',
-    '45jamur@gmail.com',
   ]);
   let cachedFirebaseProjectId: string | null = null;
   function getFirebaseProjectId(): string {
@@ -1220,11 +1239,11 @@ async function startServer() {
     }
   );
 
-  // Change own password (used for mandatory first login change after temporary reset)
+  // Change own password (used for Operator, Guru, and Siswa accounts)
   app.post(
     '/api/auth/change-password',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles('OPERATOR', 'GURU', 'SISWA'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -1867,18 +1886,66 @@ async function startServer() {
     requireAuth,
     requireRole('OPERATOR'),
     express.json({ limit: '1mb' }),
-    (req, res) => {
+    async (req: AuthedRequest, res) => {
       try {
-        const body = { ...(req.body || {}) };
-        if (body.autoGenerateNipd && !String(body.nipd ?? '').trim()) {
-          const usedNipds = studentStore.getAllRaw().map((s) => s.nipd);
-          body.nipd = mutationStore.allocateNextNipd(usedNipds);
-        }
-        const student = studentStore.createStudent(body);
+        const result = await nipdValidationStore.withNipdLock(async () => {
+          const body = { ...(req.body || {}) };
+          const settings = readSettings();
+          const academicYear = settings.identity.academicYear || '';
+          const allStudents = studentStore.getAllRaw();
+          const mutations = mutationStore.getSnapshot().items;
+          const actorName =
+            req.authUser?.fullName || req.authUser?.username || 'Operator';
+
+          if (body.autoGenerateNipd && !String(body.nipd ?? '').trim()) {
+            const cleanNisn = String(body.nisn ?? '').trim();
+            const prior = cleanNisn
+              ? nipdValidationStore.findPriorNipdByNisn(
+                  cleanNisn,
+                  allStudents,
+                  mutations,
+                  nipdValidationStore.getSnapshot().ledger
+                )
+              : null;
+            if (prior?.nipd) {
+              body.nipd = prior.nipd;
+            } else {
+              const yearCode = parseAcademicYearCode(academicYear);
+              const classCode = deriveEntryClassCode(String(body.rombelSaatIni ?? ''));
+              const next = nipdValidationStore.computeNextSequenceForCombo(
+                yearCode,
+                classCode,
+                allStudents,
+                mutations,
+                nipdValidationStore.getSnapshot().ledger
+              );
+              body.nipd = next.nipd;
+            }
+          }
+
+          const student = studentStore.createStudent(body);
+          if (student.nipd.trim()) {
+            nipdValidationStore.registerIssuedNipd({
+              nipd: student.nipd,
+              studentId: student.id,
+              studentName: student.nama,
+              nisn: student.nisn,
+              entryType: 'SISWA_BARU',
+              originSchool: student.sekolahAsal,
+              academicYear,
+              targetClass: student.rombelSaatIni,
+              issuedBy: actorName,
+              auditAction: 'GENERATE_NEW',
+              auditReason: 'Pembuatan NIPD saat tambah siswa baru',
+            });
+          }
+          return student;
+        });
+
         firestoreBridge.schedulePush();
-        res.status(201).json({ student });
+        res.status(201).json({ student: result });
       } catch (err) {
-        if (err instanceof StudentStoreError) {
+        if (err instanceof StudentStoreError || err instanceof NipdValidationError) {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
@@ -1947,6 +2014,12 @@ async function startServer() {
         }
 
         const student = studentStore.updateStudent(req.params.id, req.body || {});
+        authStore.syncStudentAccountIdentity(student.id, {
+          fullName: student.nama,
+          nisn: student.nisn,
+          nipd: student.nipd,
+          assignedClass: student.rombelSaatIni,
+        });
         firestoreBridge.schedulePush();
         res.json({ student });
       } catch (err) {
@@ -1959,6 +2032,30 @@ async function startServer() {
     }
   );
 
+  // Delete ALL students (OPERATOR ONLY)
+  app.delete(
+    '/api/students',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (_req, res) => {
+      try {
+        const deletedStudentIds = studentStore.deleteAllStudents();
+        const deletedAccountIds = authStore.deleteAllStudentAccounts();
+        void firestoreBridge.deleteStudentsBulk(deletedStudentIds);
+        void firestoreBridge.deleteAccountsBulk(deletedAccountIds);
+        res.json({
+          ok: true,
+          deletedStudents: deletedStudentIds.length,
+          deletedAccounts: deletedAccountIds.length,
+          deletedStudentIds,
+          deletedAccountIds,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus seluruh data siswa.' });
+      }
+    }
+  );
+
   // Delete student (OPERATOR ONLY)
   app.delete(
     '/api/students/:id',
@@ -1966,7 +2063,18 @@ async function startServer() {
     requireRole('OPERATOR'),
     (req, res) => {
       try {
+        const studentAccounts = authStore
+          .listStudentAccounts()
+          .filter((a) => a.studentRecordId === req.params.id);
         studentStore.deleteStudent(req.params.id);
+        for (const acc of studentAccounts) {
+          try {
+            authStore.deleteStudentAccount(acc.id);
+            void firestoreBridge.deleteAccount(acc.id);
+          } catch {
+            // Ignore missing account
+          }
+        }
         void firestoreBridge.deleteStudent(req.params.id);
         res.json({ ok: true });
       } catch (err) {
@@ -2934,6 +3042,7 @@ async function startServer() {
         letter.data.letterDate
       );
       const allStudents = studentStore.getAllRaw();
+      const allMutations = mutationStore.getSnapshot().items;
       const existingById = letter.studentId
         ? allStudents.find((s) => s.id === letter.studentId)
         : undefined;
@@ -2945,15 +3054,33 @@ async function startServer() {
       const existingMatched = existingById || existingByNisn;
 
       let assignedNipd = String(letter.data.nipd ?? '').trim();
+      let nipdWasNewlyGenerated = false;
       if (!assignedNipd && existingMatched?.nipd?.trim()) {
         assignedNipd = existingMatched.nipd.trim();
       }
-      if (!assignedNipd && letter.data.autoGenerateNipd !== false) {
-        const refYear = Number.parseInt(mutationDate.slice(0, 4), 10);
-        assignedNipd = mutationStore.allocateNextNipd(
-          allStudents.map((s) => s.nipd),
-          Number.isFinite(refYear) ? refYear : undefined
+      if (!assignedNipd && cleanNisn) {
+        const prior = nipdValidationStore.findPriorNipdByNisn(
+          cleanNisn,
+          allStudents,
+          allMutations,
+          nipdValidationStore.getSnapshot().ledger
         );
+        if (prior?.nipd) {
+          assignedNipd = prior.nipd;
+        }
+      }
+      if (!assignedNipd && letter.data.autoGenerateNipd !== false) {
+        const yearCode = parseAcademicYearCode(academicYear, mutationDate);
+        const classCode = deriveEntryClassCode(letter.data.targetClass);
+        const next = nipdValidationStore.computeNextSequenceForCombo(
+          yearCode,
+          classCode,
+          allStudents,
+          allMutations,
+          nipdValidationStore.getSnapshot().ledger
+        );
+        assignedNipd = next.nipd;
+        nipdWasNewlyGenerated = true;
       }
 
       if (!cleanNisn && !assignedNipd) {
@@ -2978,6 +3105,22 @@ async function startServer() {
         letterNumber: letter.letterNumber,
         academicYear,
       });
+
+      if (nipdWasNewlyGenerated && student.nipd.trim()) {
+        nipdValidationStore.registerIssuedNipd({
+          nipd: student.nipd,
+          studentId: student.id,
+          studentName: student.nama,
+          nisn: student.nisn || cleanNisn,
+          entryType: letter.data.originSchool ? 'SISWA_PINDAHAN' : 'SISWA_BARU',
+          originSchool: letter.data.originSchool || student.sekolahAsal,
+          academicYear,
+          targetClass: student.rombelSaatIni || letter.data.targetClass,
+          issuedBy: actorName,
+          auditAction: letter.data.originSchool ? 'GENERATE_TRANSFER' : 'GENERATE_NEW',
+          auditReason: `Pembuatan NIPD otomatis dari Surat Diterima (${letter.letterNumber})`,
+        });
+      }
 
       const finalNipd = student.nipd || assignedNipd;
       const finalNisn = student.nisn || cleanNisn;
@@ -4467,6 +4610,7 @@ async function startServer() {
         studentMutations: restored.studentMutations,
         announcements: restored.announcements,
         workLinks: restored.workLinks,
+        nipdHistory: restored.nipdHistory,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -5204,65 +5348,920 @@ async function startServer() {
 
   app.get('/api/nipd/preview', requireAuth, requireRole('OPERATOR'), (req, res) => {
     try {
-      const savedConfig = mutationStore.getConfig();
-      const usedSet = new Set(
-        studentStore
-          .getAllRaw()
-          .map((s) => s.nipd.trim().toLowerCase())
-          .filter(Boolean)
-      );
-      for (const m of mutationStore.getSnapshot().items) {
-        const mn = (m.nipd || '').trim().toLowerCase();
-        if (mn) usedSet.add(mn);
-      }
-      const hasOverride =
-        req.query.prefix !== undefined ||
-        req.query.separator !== undefined ||
-        req.query.yearFormat !== undefined ||
-        req.query.digits !== undefined ||
-        req.query.nextSequence !== undefined;
-
-      if (!hasOverride) {
-        const preview = mutationStore.findNextAvailableNipd(
-          studentStore.getAllRaw().map((s) => s.nipd)
-        );
-        res.json({ nipd: preview.nipd, sequence: preview.sequence });
-        return;
-      }
-
-      const digitsParsed = Number(req.query.digits ?? savedConfig.digits);
-      const seqParsed = Number(req.query.nextSequence ?? savedConfig.nextSequence);
-      const yearRaw = String(req.query.yearFormat ?? savedConfig.yearFormat).toUpperCase();
-      const customConfig = {
-        ...savedConfig,
-        prefix:
-          req.query.prefix !== undefined
-            ? String(req.query.prefix).trim().slice(0, 20)
-            : savedConfig.prefix,
-        separator:
-          req.query.separator !== undefined
-            ? String(req.query.separator).trim().slice(0, 5)
-            : savedConfig.separator,
-        yearFormat:
-          yearRaw === 'NONE' || yearRaw === 'YYYY' ? (yearRaw as 'NONE' | 'YYYY') : ('YY' as const),
-        digits: Number.isInteger(digitsParsed)
-          ? Math.max(3, Math.min(6, digitsParsed))
-          : savedConfig.digits,
-        nextSequence: Number.isInteger(seqParsed) && seqParsed >= 1 ? seqParsed : 1,
-      };
-      let seq = customConfig.nextSequence;
-      let candidate = formatNipdValue(seq, customConfig);
-      let guard = 0;
-      while (usedSet.has(candidate.toLowerCase()) && guard < 10_000) {
-        seq++;
-        candidate = formatNipdValue(seq, customConfig);
-        guard++;
-      }
-      res.json({ nipd: candidate, sequence: seq });
+      const settings = readSettings();
+      const academicYear =
+        typeof req.query.academicYear === 'string' && req.query.academicYear.trim()
+          ? req.query.academicYear
+          : settings.identity.academicYear;
+      const rombelOrClass =
+        typeof req.query.rombel === 'string'
+          ? req.query.rombel
+          : typeof req.query.targetClass === 'string'
+            ? req.query.targetClass
+            : '';
+      const preview = nipdValidationStore.previewNextStandardNipd({
+        academicYear,
+        yearCode: typeof req.query.yearCode === 'string' ? req.query.yearCode : undefined,
+        rombelOrClass,
+        classCode: typeof req.query.classCode === 'string' ? req.query.classCode : undefined,
+        entryDate: typeof req.query.entryDate === 'string' ? req.query.entryDate : undefined,
+        students: studentStore.getAllRaw(),
+        mutations: mutationStore.getSnapshot().items,
+      });
+      res.json({
+        nipd: preview.nipd,
+        sequence: preview.sequenceNumber,
+        yearCode: preview.yearCode,
+        classCode: preview.classCode,
+        comboKey: preview.comboKey,
+        limitReached: preview.limitReached,
+        warning: preview.warning,
+      });
     } catch {
       res.status(500).json({ error: 'Gagal membuat pratinjau NIPD.' });
     }
   });
+
+  // =========================================================================
+  // NIPD & VALIDASI DATA SISWA + AKUN SISWA & PORTAL SISWA
+  // =========================================================================
+
+  app.get(
+    '/api/nipd-validation/check-identifiers',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req, res) => {
+      try {
+        const result = studentStore.checkIdentifierConflicts({
+          nisn: typeof req.query.nisn === 'string' ? req.query.nisn : '',
+          nipd: typeof req.query.nipd === 'string' ? req.query.nipd : '',
+          nama: typeof req.query.nama === 'string' ? req.query.nama : '',
+          tanggalLahir:
+            typeof req.query.tanggalLahir === 'string' ? req.query.tanggalLahir : '',
+          ibuNama: typeof req.query.ibuNama === 'string' ? req.query.ibuNama : '',
+          excludeStudentId:
+            typeof req.query.excludeStudentId === 'string'
+              ? req.query.excludeStudentId
+              : '',
+        });
+        res.json(result);
+      } catch {
+        res.status(500).json({ error: 'Gagal memeriksa duplikasi NISN / NIPD.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/nipd-validation/report',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (_req, res) => {
+      try {
+        const settings = readSettings();
+        const report = nipdValidationStore.runValidationScan({
+          students: studentStore.getAllRaw(),
+          mutations: mutationStore.getSnapshot().items,
+          defaultAcademicYear: settings.identity.academicYear || '',
+          persistTimestamp: false,
+        });
+        res.json(report);
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat laporan validasi NIPD.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/nipd-validation/scan',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (_req, res) => {
+      try {
+        const settings = readSettings();
+        const report = nipdValidationStore.runValidationScan({
+          students: studentStore.getAllRaw(),
+          mutations: mutationStore.getSnapshot().items,
+          defaultAcademicYear: settings.identity.academicYear || '',
+          persistTimestamp: true,
+        });
+        firestoreBridge.schedulePush();
+        res.json(report);
+      } catch {
+        res.status(500).json({ error: 'Gagal memeriksa seluruh data siswa & NIPD.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/nipd-validation/preview',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        const settings = readSettings();
+        const academicYear =
+          typeof req.query.academicYear === 'string' && req.query.academicYear.trim()
+            ? req.query.academicYear
+            : settings.identity.academicYear || '';
+        const preview = nipdValidationStore.previewNextStandardNipd({
+          academicYear,
+          yearCode:
+            typeof req.query.yearCode === 'string' ? req.query.yearCode : undefined,
+          rombelOrClass:
+            typeof req.query.rombelOrClass === 'string'
+              ? req.query.rombelOrClass
+              : typeof req.query.targetClass === 'string'
+                ? req.query.targetClass
+                : '',
+          classCode:
+            typeof req.query.classCode === 'string' ? req.query.classCode : undefined,
+          entryDate:
+            typeof req.query.entryDate === 'string' ? req.query.entryDate : undefined,
+          students: studentStore.getAllRaw(),
+          mutations: mutationStore.getSnapshot().items,
+        });
+        res.json(preview);
+      } catch {
+        res.status(500).json({ error: 'Gagal menghitung pratinjau NIPD.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/nipd-validation/generate-single',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    async (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const body = req.body || {};
+        const mode = String(body.mode ?? 'SISWA_BARU').trim().toUpperCase() as NipdEntryMode;
+
+        const result = await nipdValidationStore.withNipdLock(async () => {
+          const settings = readSettings();
+          const defaultAcademicYear = settings.identity.academicYear || '';
+          const academicYear =
+            String(body.academicYear ?? '').trim() || defaultAcademicYear;
+          const entryDate =
+            String(body.entryDate ?? '').trim() || getTodayJakartaIso();
+          const allStudents = studentStore.getAllRaw();
+          const mutations = mutationStore.getSnapshot().items;
+          const ledgerSnapshot = nipdValidationStore.getSnapshot().ledger;
+
+          if (mode === 'LENGKAPI_EKSISTING') {
+            const studentId = String(body.studentId ?? '').trim();
+            const existing = allStudents.find((s) => s.id === studentId);
+            if (!existing) {
+              throw new NipdValidationError(404, 'Data siswa tidak ditemukan.');
+            }
+            if (existing.nipd.trim()) {
+              throw new NipdValidationError(
+                409,
+                `Siswa ${existing.nama} sudah memiliki NIPD (${existing.nipd}) dan tidak boleh dibuatkan NIPD baru.`
+              );
+            }
+            const yearCode =
+              body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
+                ? String(body.yearCode).trim()
+                : parseAcademicYearCode(academicYear, entryDate);
+            const classCode =
+              body.classCode && /^\d{2}$/.test(String(body.classCode).trim())
+                ? String(body.classCode).trim()
+                : deriveEntryClassCode(
+                    String(body.targetClass ?? '') || existing.rombelSaatIni
+                  );
+
+            const next = nipdValidationStore.computeNextSequenceForCombo(
+              yearCode,
+              classCode,
+              allStudents,
+              mutations,
+              ledgerSnapshot
+            );
+
+            const { student } = studentStore.updateStudentIdentifiersApproved(
+              existing.id,
+              { nipd: next.nipd }
+            );
+            mutationStore.syncStudentIdentifiers(student.id, { nipd: student.nipd });
+            letterStore.syncStudentIdentifiers(student.id, { nipd: student.nipd });
+            authStore.syncStudentAccountIdentity(student.id, { nipd: student.nipd });
+
+            nipdValidationStore.registerIssuedNipd({
+              nipd: student.nipd,
+              studentId: student.id,
+              studentName: student.nama,
+              nisn: student.nisn,
+              entryType: 'EXISTING',
+              originSchool: student.sekolahAsal,
+              academicYear,
+              targetClass: student.rombelSaatIni,
+              issuedBy: actorName,
+              auditAction: 'GENERATE_NEW',
+              auditReason: 'Melengkapi NIPD siswa aktif yang belum memiliki NIPD',
+            });
+
+            return {
+              student,
+              assignedNipd: student.nipd,
+              reusedExistingNipd: false,
+              message: `NIPD ${student.nipd} berhasil dibuat permanen untuk ${student.nama}.`,
+            };
+          }
+
+          const nama = String(body.nama ?? '').trim();
+          const nisn = String(body.nisn ?? '').trim();
+          const jk = String(body.jk ?? '').trim().toUpperCase();
+          const tempatLahir = String(body.tempatLahir ?? '').trim();
+          const tanggalLahir = String(body.tanggalLahir ?? '').trim();
+          const targetClass = String(
+            body.targetClass ?? body.rombelSaatIni ?? ''
+          ).trim();
+          const originSchool = String(body.originSchool ?? body.sekolahAsal ?? '').trim();
+          const parentName = String(body.parentName ?? '').trim();
+          const alamat = String(body.alamat ?? '').trim();
+
+          if (!nama) {
+            throw new NipdValidationError(400, 'Nama lengkap siswa wajib diisi.');
+          }
+          if (!nisn) {
+            throw new NipdValidationError(
+              400,
+              'NISN wajib diisi agar sistem dapat memeriksa riwayat pendaftaran siswa.'
+            );
+          }
+
+          const existingByNisn = allStudents.find((s) => s.nisn.trim() === nisn);
+          const priorNipd = nipdValidationStore.findPriorNipdByNisn(
+            nisn,
+            allStudents,
+            mutations,
+            ledgerSnapshot
+          );
+
+          if (mode === 'SISWA_BARU') {
+            if (existingByNisn) {
+              throw new NipdValidationError(
+                409,
+                `Siswa dengan NISN ${nisn} sudah terdaftar atas nama ${existingByNisn.nama} (NIPD: ${existingByNisn.nipd || '-'}). Siswa yang sudah punya NIPD tidak boleh dibuatkan NIPD baru.`
+              );
+            }
+            if (priorNipd) {
+              throw new NipdValidationError(
+                409,
+                `NISN ${nisn} tercatat pernah menggunakan NIPD ${priorNipd.nipd} pada buku induk sekolah. Gunakan mode Siswa Pindahan / Pemulihan untuk memakai kembali NIPD lama tersebut.`
+              );
+            }
+          }
+
+          if (mode === 'SISWA_PINDAHAN') {
+            if (existingByNisn && existingByNisn.statusMutasi !== 'KELUAR') {
+              throw new NipdValidationError(
+                409,
+                `Siswa dengan NISN ${nisn} masih berstatus ${existingByNisn.statusMutasi} atas nama ${existingByNisn.nama} (NIPD: ${existingByNisn.nipd || '-'}).`
+              );
+            }
+            if (!originSchool && !priorNipd) {
+              throw new NipdValidationError(
+                400,
+                'Nama sekolah asal wajib diisi untuk siswa pindahan.'
+              );
+            }
+          }
+
+          const yearCode =
+            body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
+              ? String(body.yearCode).trim()
+              : parseAcademicYearCode(academicYear, entryDate);
+          const classCode =
+            body.classCode && /^\d{2}$/.test(String(body.classCode).trim())
+              ? String(body.classCode).trim()
+              : deriveEntryClassCode(targetClass);
+
+          let assignedNipd = '';
+          let reusedExistingNipd = false;
+
+          if (mode === 'SISWA_PINDAHAN' && priorNipd?.nipd) {
+            assignedNipd = priorNipd.nipd;
+            reusedExistingNipd = true;
+          } else {
+            const next = nipdValidationStore.computeNextSequenceForCombo(
+              yearCode,
+              classCode,
+              allStudents,
+              mutations,
+              ledgerSnapshot
+            );
+            assignedNipd = next.nipd;
+          }
+
+          let savedStudent;
+          if (existingByNisn && mode === 'SISWA_PINDAHAN') {
+            const admitted = studentStore.admitOrLinkStudent({
+              studentId: existingByNisn.id,
+              nama,
+              nisn,
+              nipd: assignedNipd,
+              jk,
+              tempatLahir,
+              tanggalLahir,
+              alamat,
+              parentName,
+              originSchool: originSchool || existingByNisn.sekolahAsal,
+              targetClass: targetClass || existingByNisn.rombelSaatIni,
+              admissionDate: entryDate,
+              academicYear,
+            });
+            savedStudent = admitted.student;
+          } else {
+            savedStudent = studentStore.createStudent({
+              nama,
+              nipd: assignedNipd,
+              nisn,
+              jk,
+              tempatLahir,
+              tanggalLahir,
+              alamat,
+              sekolahAsal: originSchool,
+              rombelSaatIni: targetClass,
+              ayah: {
+                nama: parentName,
+                tahunLahir: '',
+                jenjangPendidikan: '',
+                pekerjaan: '',
+                penghasilan: '',
+                nik: '',
+              },
+              statusMutasi: 'AKTIF',
+              mutationInfo:
+                mode === 'SISWA_PINDAHAN'
+                  ? {
+                      type: 'MASUK',
+                      date: entryDate,
+                      schoolName: originSchool,
+                      reason: `Siswa Pindahan dari ${originSchool || 'sekolah lain'}`,
+                      recordedAt: new Date().toISOString(),
+                    }
+                  : undefined,
+            });
+          }
+
+          if (mode === 'SISWA_PINDAHAN') {
+            mutationStore.createManualMutation(
+              {
+                mutationType: 'MASUK',
+                studentId: savedStudent.id,
+                studentName: savedStudent.nama,
+                nisn: savedStudent.nisn,
+                nipd: savedStudent.nipd,
+                birthPlace: savedStudent.tempatLahir,
+                birthDate: savedStudent.tanggalLahir,
+                gender: savedStudent.jk,
+                originSchool,
+                destinationSchool: settings.identity.schoolName || '',
+                mutationDate: entryDate,
+                academicYear,
+                targetClass: savedStudent.rombelSaatIni,
+                reasonOrNote: reusedExistingNipd
+                  ? `Siswa pindahan kembali (menggunakan ulang NIPD lama ${savedStudent.nipd})`
+                  : `Siswa pindahan masuk dari ${originSchool}`,
+              },
+              actorName
+            );
+          }
+
+          nipdValidationStore.registerIssuedNipd({
+            nipd: savedStudent.nipd,
+            studentId: savedStudent.id,
+            studentName: savedStudent.nama,
+            nisn: savedStudent.nisn,
+            entryType: mode === 'SISWA_PINDAHAN' ? 'SISWA_PINDAHAN' : 'SISWA_BARU',
+            originSchool,
+            academicYear,
+            targetClass: savedStudent.rombelSaatIni,
+            issuedBy: actorName,
+            auditAction: reusedExistingNipd
+              ? 'REUSE_TRANSFER'
+              : mode === 'SISWA_PINDAHAN'
+                ? 'GENERATE_TRANSFER'
+                : 'GENERATE_NEW',
+            auditReason: reusedExistingNipd
+              ? `Siswa kembali bersekolah — mempertahankan NIPD lama (${savedStudent.nipd})`
+              : mode === 'SISWA_PINDAHAN'
+                ? `Pembuatan NIPD siswa pindahan (${originSchool})`
+                : 'Pembuatan NIPD otomatis siswa baru',
+          });
+
+          return {
+            student: savedStudent,
+            assignedNipd: savedStudent.nipd,
+            reusedExistingNipd,
+            message: reusedExistingNipd
+              ? `Siswa ${savedStudent.nama} terdeteksi pernah bersekolah di sini. NIPD lama ${savedStudent.nipd} dipulihkan tanpa membuat nomor baru.`
+              : `NIPD ${savedStudent.nipd} berhasil dibuat dan disimpan permanen untuk ${savedStudent.nama}.`,
+          };
+        });
+
+        firestoreBridge.schedulePush();
+        res.status(201).json(result);
+      } catch (err) {
+        if (err instanceof NipdValidationError || err instanceof StudentStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membuat NIPD otomatis.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/nipd-validation/generate-batch',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    async (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const body = req.body || {};
+
+        const result = await nipdValidationStore.withNipdLock(async () => {
+          const settings = readSettings();
+          const academicYear =
+            String(body.academicYear ?? '').trim() ||
+            settings.identity.academicYear ||
+            '';
+          const customYearCode =
+            body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
+              ? String(body.yearCode).trim()
+              : parseAcademicYearCode(academicYear);
+
+          const filterIds =
+            Array.isArray(body.studentIds) && body.studentIds.length > 0
+              ? new Set(body.studentIds.map((x: unknown) => String(x).trim()).filter(Boolean))
+              : null;
+
+          const allStudents = studentStore.getAllRaw();
+          const targets = allStudents.filter((s) => {
+            if (filterIds && !filterIds.has(s.id)) return false;
+            if (s.statusMutasi === 'KELUAR' || s.statusMutasi === 'LULUS') return false;
+            return !s.nipd.trim();
+          });
+
+          const generated: Array<{ studentId: string; nama: string; nipd: string }> = [];
+          const skipped: Array<{ studentId: string; nama: string; reason: string }> = [];
+
+          for (const target of targets) {
+            try {
+              const latestStudents = studentStore.getAllRaw();
+              const latestMutations = mutationStore.getSnapshot().items;
+              const latestLedger = nipdValidationStore.getSnapshot().ledger;
+              const classCode = deriveEntryClassCode(target.rombelSaatIni);
+
+              const prior = target.nisn.trim()
+                ? nipdValidationStore.findPriorNipdByNisn(
+                    target.nisn,
+                    latestStudents,
+                    latestMutations,
+                    latestLedger
+                  )
+                : null;
+
+              const assignedNipd = prior?.nipd
+                ? prior.nipd
+                : nipdValidationStore.computeNextSequenceForCombo(
+                    customYearCode,
+                    classCode,
+                    latestStudents,
+                    latestMutations,
+                    latestLedger
+                  ).nipd;
+
+              const { student } = studentStore.updateStudentIdentifiersApproved(
+                target.id,
+                { nipd: assignedNipd }
+              );
+              mutationStore.syncStudentIdentifiers(student.id, {
+                nipd: student.nipd,
+              });
+              letterStore.syncStudentIdentifiers(student.id, { nipd: student.nipd });
+              authStore.syncStudentAccountIdentity(student.id, {
+                nipd: student.nipd,
+              });
+
+              nipdValidationStore.registerIssuedNipd({
+                nipd: student.nipd,
+                studentId: student.id,
+                studentName: student.nama,
+                nisn: student.nisn,
+                entryType: 'EXISTING',
+                originSchool: student.sekolahAsal,
+                academicYear,
+                targetClass: student.rombelSaatIni,
+                issuedBy: actorName,
+                auditAction: 'BATCH_GENERATE',
+                auditReason: 'Pembuatan NIPD massal untuk siswa aktif tanpa NIPD',
+              });
+
+              generated.push({
+                studentId: student.id,
+                nama: student.nama,
+                nipd: student.nipd,
+              });
+            } catch (err) {
+              skipped.push({
+                studentId: target.id,
+                nama: target.nama,
+                reason:
+                  err instanceof Error ? err.message : 'Gagal menetapkan NIPD',
+              });
+            }
+          }
+
+          return {
+            generatedCount: generated.length,
+            skippedCount: skipped.length,
+            generated,
+            skipped,
+          };
+        });
+
+        firestoreBridge.schedulePush();
+        res.json(result);
+      } catch {
+        res.status(500).json({ error: 'Gagal memproses pembuatan NIPD massal.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/nipd-validation/repair',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    async (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const body = req.body || {};
+        const studentId = String(body.studentId ?? '').trim();
+        const repairMode = String(body.repairMode ?? 'AUTO_NEW_NIPD').trim().toUpperCase();
+        const reason = String(body.reason ?? '').trim();
+
+        if (!studentId) {
+          res.status(400).json({ error: 'ID siswa wajib disertakan.' });
+          return;
+        }
+        if (!reason || reason.length < 5) {
+          res.status(400).json({
+            error:
+              'Alasan perbaikan wajib diisi minimal 5 karakter sebagai catatan audit Operator.',
+          });
+          return;
+        }
+
+        const result = await nipdValidationStore.withNipdLock(async () => {
+          const settings = readSettings();
+          const academicYear =
+            String(body.academicYear ?? '').trim() ||
+            settings.identity.academicYear ||
+            '';
+          const allStudents = studentStore.getAllRaw();
+          const mutations = mutationStore.getSnapshot().items;
+          const ledger = nipdValidationStore.getSnapshot().ledger;
+          const target = allStudents.find((s) => s.id === studentId);
+          if (!target) {
+            throw new NipdValidationError(404, 'Data siswa tidak ditemukan.');
+          }
+
+          if (repairMode === 'UPDATE_NISN') {
+            const nextNisn = String(body.newNisn ?? '').trim();
+            if (!nextNisn) {
+              throw new NipdValidationError(400, 'NISN baru wajib diisi.');
+            }
+            const { student } = studentStore.updateStudentIdentifiersApproved(
+              studentId,
+              { nisn: nextNisn }
+            );
+            mutationStore.syncStudentIdentifiers(student.id, {
+              nisn: student.nisn,
+            });
+            letterStore.syncStudentIdentifiers(student.id, {
+              nisn: student.nisn,
+            });
+            authStore.syncStudentAccountIdentity(student.id, {
+              nisn: student.nisn,
+            });
+
+            const audit = nipdValidationStore.recordAuditEntry({
+              studentId: student.id,
+              studentName: student.nama,
+              nisn: student.nisn,
+              previousNipd: target.nisn,
+              newNipd: student.nisn,
+              action: 'REPAIR_NISN',
+              reason,
+              approvedBy: actorName,
+            });
+
+            return { student, audit };
+          }
+
+          let nextNipd = '';
+          if (repairMode === 'AUTO_NEW_NIPD') {
+            const yearCode =
+              body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
+                ? String(body.yearCode).trim()
+                : parseAcademicYearCode(academicYear, target.createdAt);
+            const classCode =
+              body.classCode && /^\d{2}$/.test(String(body.classCode).trim())
+                ? String(body.classCode).trim()
+                : deriveEntryClassCode(target.rombelSaatIni);
+            nextNipd = nipdValidationStore.computeNextSequenceForCombo(
+              yearCode,
+              classCode,
+              allStudents,
+              mutations,
+              ledger
+            ).nipd;
+          } else {
+            nextNipd = String(body.newNipd ?? '').trim();
+            const parsed = parseStandardNipd(nextNipd);
+            if (!parsed.valid) {
+              throw new NipdValidationError(
+                400,
+                'NIPD perbaikan harus mengikuti format standar TTTT-KK-NNN (contoh: 2627-01-001) dengan nomor urut 001–999.'
+              );
+            }
+            const alreadyInLedger = ledger.some(
+              (l) =>
+                l.nipd.trim().toUpperCase() === nextNipd.toUpperCase() &&
+                l.studentId !== studentId
+            );
+            if (alreadyInLedger) {
+              throw new NipdValidationError(
+                409,
+                `NIPD ${nextNipd} sudah pernah digunakan dalam riwayat sekolah dan tidak boleh dipakai ulang.`
+              );
+            }
+          }
+
+          const { student, previousNipd } =
+            studentStore.updateStudentIdentifiersApproved(studentId, {
+              nipd: nextNipd,
+            });
+          mutationStore.syncStudentIdentifiers(student.id, { nipd: student.nipd });
+          letterStore.syncStudentIdentifiers(student.id, { nipd: student.nipd });
+          authStore.syncStudentAccountIdentity(student.id, { nipd: student.nipd });
+
+          const { auditEntry } = nipdValidationStore.registerIssuedNipd({
+            nipd: student.nipd,
+            studentId: student.id,
+            studentName: student.nama,
+            nisn: student.nisn,
+            entryType: 'REPAIR',
+            originSchool: student.sekolahAsal,
+            academicYear,
+            targetClass: student.rombelSaatIni,
+            issuedBy: actorName,
+            auditAction: 'REPAIR_NIPD',
+            previousNipd,
+            auditReason: reason,
+          });
+
+          return { student, audit: auditEntry };
+        });
+
+        firestoreBridge.schedulePush();
+        res.json({
+          ok: true,
+          ...result,
+        });
+      } catch (err) {
+        if (err instanceof NipdValidationError || err instanceof StudentStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan perbaikan data siswa.' });
+      }
+    }
+  );
+
+  // Student Accounts Management (OPERATOR ONLY)
+  app.get(
+    '/api/student-accounts',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (_req, res) => {
+      try {
+        const accounts = authStore.listStudentAccounts();
+        res.json({
+          accounts,
+          defaultPassword: process.env.DEFAULT_STUDENT_PASSWORD || '021985Mur',
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat daftar akun siswa.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/student-accounts/generate',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const defaultPassword =
+          typeof req.body?.defaultPassword === 'string' && req.body.defaultPassword.trim()
+            ? req.body.defaultPassword.trim()
+            : '021985Mur';
+        const targetStudentIds = Array.isArray(req.body?.studentIds)
+          ? req.body.studentIds.map((x: unknown) => String(x ?? '').trim()).filter(Boolean)
+          : undefined;
+        const result = authStore.generateAccountsForStudents(
+          studentStore.getAllRaw(),
+          defaultPassword,
+          targetStudentIds
+        );
+        firestoreBridge.schedulePush();
+        res.json(result);
+      } catch (err) {
+        if (err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membuat akun login siswa.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/student-accounts/:id/reset-password',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const password =
+          typeof req.body?.password === 'string' && req.body.password.trim()
+            ? req.body.password.trim()
+            : '021985Mur';
+        const account = authStore.resetStudentPassword(req.params.id, {
+          password,
+          confirmPassword: password,
+        });
+        firestoreBridge.schedulePush();
+        res.json({ account });
+      } catch (err) {
+        if (err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mereset password akun siswa.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/student-accounts/:id/status',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const status = req.body?.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+        const account = authStore.setStudentAccountStatus(req.params.id, status);
+        firestoreBridge.schedulePush();
+        res.json({ account });
+      } catch (err) {
+        if (err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui status akun siswa.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/student-accounts/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        authStore.deleteStudentAccount(req.params.id);
+        void firestoreBridge.deleteAccount(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus akun siswa.' });
+      }
+    }
+  );
+
+  // Student Portal Endpoint (STRICTLY SISWA ONLY — returns only own student record)
+  app.get(
+    '/api/student-portal/me',
+    requireAuth,
+    requireRole('SISWA'),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const allStudents = studentStore.getAllRaw();
+        const student =
+          (user.studentRecordId
+            ? allStudents.find((s) => s.id === user.studentRecordId)
+            : undefined) ||
+          allStudents.find(
+            (s) => s.nisn.trim().toLowerCase() === user.username.trim().toLowerCase()
+          );
+
+        if (!student) {
+          res.status(404).json({
+            error:
+              'Profil data siswa Anda tidak ditemukan di database sekolah. Hubungi Operator sekolah.',
+          });
+          return;
+        }
+
+        const settings = readSettings();
+
+        res.json({
+          student,
+          schoolName: settings.identity.schoolName || '',
+          academicYear: settings.identity.academicYear || '',
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat portal siswa.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/student-portal/me',
+    requireAuth,
+    requireRole('SISWA'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const allStudents = studentStore.getAllRaw();
+        const target =
+          (user.studentRecordId
+            ? allStudents.find((s) => s.id === user.studentRecordId)
+            : undefined) ||
+          allStudents.find(
+            (s) => s.nisn.trim().toLowerCase() === user.username.trim().toLowerCase()
+          );
+
+        if (!target) {
+          res.status(404).json({
+            error:
+              'Profil data siswa Anda tidak ditemukan di database sekolah. Hubungi Operator sekolah.',
+          });
+          return;
+        }
+
+        const { student, changedFields } = studentStore.updateStudentSelfProfile(
+          target.id,
+          req.body || {}
+        );
+
+        authStore.syncStudentAccountIdentity(student.id, {
+          fullName: student.nama,
+        });
+
+        if (changedFields.length > 0) {
+          notificationStore.createNotification({
+            type: 'STUDENT_UPDATED',
+            actorUserId: user.id,
+            actorName: student.nama,
+            actorUsername: user.username,
+            title: `Siswa Memperbarui Data Mandiri: ${student.nama}`,
+            summary: `${student.nama} (${student.rombelSaatIni || '-'}) memperbarui data pribadinya: ${changedFields.join(', ')}.`,
+            targetId: student.id,
+            targetName: student.nama,
+            changedFields,
+          });
+        }
+
+        firestoreBridge.schedulePush();
+        res.json({ student, changedFields });
+      } catch (err) {
+        if (err instanceof StudentStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui data pribadi siswa.' });
+      }
+    }
+  );
 
   app.get(
     '/api/mutations',

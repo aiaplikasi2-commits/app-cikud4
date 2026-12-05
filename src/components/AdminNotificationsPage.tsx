@@ -7,7 +7,9 @@ import {
   CheckCheck,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
+  MessageCircle,
   RefreshCw,
   Trash2,
   UserCog,
@@ -25,7 +27,9 @@ import {
   markAllAdminNotificationsRead,
   markAdminNotificationRead,
 } from '../lib/notificationApi';
+import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface AdminNotificationsPageProps {
   onBack: () => void;
@@ -103,6 +107,7 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
   const [filterMode, setFilterMode] = useState<FilterMode>('ALL');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'single'; item: AdminNotificationRecord }
@@ -232,6 +237,72 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
     { id: 'AGENDA_CREATED', label: 'Agenda' },
   ];
 
+  const handleDownloadExcel = () => {
+    downloadWorkbookXlsx({
+      filename: `notifikasi-aktivitas-guru-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheets: [
+        {
+          name: 'Notifikasi Aktivitas',
+          title: 'LOG NOTIFIKASI AKTIVITAS GURU & SISWA',
+          subtitle: `Total: ${items.length} | Belum Dibaca: ${unreadCount} | Terfilter: ${filteredItems.length}`,
+          headers: [
+            'No',
+            'Jenis Aktivitas',
+            'Status',
+            'Judul',
+            'Ringkasan',
+            'Pelaku (Guru)',
+            'Username',
+            'Objek Data',
+            'Tanggal Agenda',
+            'Bidang Diubah',
+            'Waktu',
+          ],
+          rows: filteredItems.map((item, idx) => [
+            idx + 1,
+            getTypeMeta(item.type).label,
+            item.readAt ? 'Sudah Dibaca' : 'Belum Dibaca',
+            item.title,
+            item.summary,
+            item.actorName,
+            item.actorUsername || '-',
+            item.targetName || '-',
+            item.eventDate ? formatDateId(item.eventDate) : '-',
+            item.changedFields.join(', ') || '-',
+            formatTimestampId(item.createdAt),
+          ]),
+        },
+      ],
+    });
+    setSuccessMsg('Daftar notifikasi aktivitas berhasil diunduh (.xlsx).');
+  };
+
+  const handleShareWhatsApp = () => {
+    const lines = filteredItems.slice(0, 10).map((item, idx) => {
+      const statusLabel = item.readAt ? 'Dibaca' : 'BARU';
+      return `${idx + 1}. [${statusLabel}] *${item.title}*\n   Oleh: ${item.actorName} · ${formatTimestampId(item.createdAt)}\n   ${item.summary}`;
+    });
+    const message = formatWhatsAppReport({
+      title: 'NOTIFIKASI AKTIVITAS SEKOLAH',
+      subtitle: `Belum Dibaca: ${unreadCount} · Total Pemberitahuan: ${items.length}`,
+      lines: [
+        ...(lines.length > 0
+          ? lines
+          : ['Belum ada notifikasi aktivitas pada filter ini.']),
+        filteredItems.length > 10
+          ? `... dan ${filteredItems.length - 10} notifikasi lainnya.`
+          : '',
+      ],
+      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
+    });
+    setSharePayload({
+      title: 'Bagikan Ringkasan Notifikasi ke WhatsApp',
+      subtitle: `${unreadCount} belum dibaca · ${filteredItems.length} terfilter`,
+      message,
+      downloadFilename: `notifikasi-aktivitas-${new Date().toISOString().slice(0, 10)}`,
+    });
+  };
+
   return (
     <div className="pt-4 sm:pt-6 space-y-4">
       {/* Header Pusat Notifikasi Admin */}
@@ -260,15 +331,35 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={loadNotifications}
-          disabled={loading || bulkBusy}
-          className="relative z-10 self-start sm:self-center inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Muat Ulang
-        </button>
+        <div className="relative z-10 self-start sm:self-center flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleDownloadExcel}
+            disabled={loading || bulkBusy}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 disabled:opacity-60 px-3 py-2 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap min-h-[40px]"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Unduh (.xlsx)
+          </button>
+          <button
+            type="button"
+            onClick={handleShareWhatsApp}
+            disabled={loading || bulkBusy}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 border border-emerald-300/40 disabled:opacity-60 px-3 py-2 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap min-h-[40px]"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            Bagikan WA
+          </button>
+          <button
+            type="button"
+            onClick={loadNotifications}
+            disabled={loading || bulkBusy}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap min-h-[40px]"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Muat Ulang
+          </button>
+        </div>
       </div>
 
       {/* Feedback messages */}
@@ -601,6 +692,12 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
           </div>
         )}
       </ModalShell>
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

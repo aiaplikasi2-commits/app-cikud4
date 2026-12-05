@@ -38,7 +38,12 @@ import {
   validateResetToken,
   type RestoreBackupResponse,
 } from '../lib/authApi';
-import { auth, signInWithGoogleForCloudSync } from '../lib/firebase';
+import {
+  ALLOWED_CLOUD_ADMIN_EMAIL,
+  auth,
+  isAllowedCloudAdminUser,
+  signInWithGoogleForCloudSync,
+} from '../lib/firebase';
 import {
   restoreCloudSnapshotFromLogin,
   type CloudSyncSummary,
@@ -487,12 +492,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       const extraHeaders: Record<string, string> = {};
       if (!needsInitialSetup) {
         let user = auth.currentUser;
-        if (!user || !user.emailVerified) {
+        if (!isAllowedCloudAdminUser(user)) {
           user = await signInWithGoogleForCloudSync();
         }
-        if (!user || !user.emailVerified) {
+        if (!isAllowedCloudAdminUser(user)) {
           throw new Error(
-            'Verifikasi Google diperlukan untuk memulihkan file dari halaman Login. Atau login sebagai Operator lalu pulihkan langsung di menu Pengaturan.'
+            `Verifikasi Google dengan akun resmi (${ALLOWED_CLOUD_ADMIN_EMAIL}) diperlukan untuk memulihkan file dari halaman Login. Atau login sebagai Operator lalu pulihkan langsung di menu Pengaturan.`
           );
         }
         extraHeaders['X-Firebase-Id-Token'] = await user.getIdToken();
@@ -1021,7 +1026,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     htmlFor="login-identifier"
                     className="block text-xs font-semibold text-slate-700 mb-1.5"
                   >
-                    Username atau Email
+                    Username, Email, atau NISN Siswa
                   </label>
                   <div className="relative">
                     <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1030,12 +1035,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       type="text"
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="Masukkan username atau email"
+                      placeholder="Masukkan username, email, atau NISN"
                       autoComplete="username"
                       required
                       className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                     />
                   </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Siswa masuk menggunakan <strong>NISN</strong> dan password akun dari Operator.
+                  </p>
                 </div>
 
                 <div>
@@ -1124,8 +1132,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
                 {recoveryOpen && (
                   <div className="mt-2.5 rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-3">
-                    <p className="text-[11px] text-slate-600">
-                      Pilih Cloud Google atau file backup <strong>.json</strong>.
+                    <p className="text-[11px] text-slate-600 leading-relaxed">
+                      Satu database sekolah terpusat (Cloud Google{' '}
+                      <strong>aiaplikasi2@gmail.com</strong>) atau file backup{' '}
+                      <strong>.json</strong>.
                     </p>
 
                     {recoveryError && (

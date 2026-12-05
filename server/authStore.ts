@@ -5,10 +5,13 @@ import type {
   AccountStatus,
   AuthUser,
   BulkGenerateAccountsResponse,
+  BulkGenerateStudentAccountsResponse,
+  StudentAccount,
   TeacherAccount,
   UserRole,
 } from '../src/types/auth.ts';
 import type { TeacherRecord } from '../src/types/teacher.ts';
+import type { StudentRecord } from '../src/types/student.ts';
 
 export interface StoredUserRecord {
   id: string;
@@ -20,6 +23,7 @@ export interface StoredUserRecord {
   status: AccountStatus;
   mustChangePassword?: boolean;
   teacherRecordId?: string | null;
+  studentRecordId?: string | null;
   assignedClass?: string;
   passwordSalt: string;
   passwordHash: string;
@@ -143,6 +147,7 @@ export function toPublicUser(record: StoredUserRecord): AuthUser {
     status: record.status,
     mustChangePassword: Boolean(record.mustChangePassword),
     teacherRecordId: record.teacherRecordId ?? null,
+    studentRecordId: record.studentRecordId ?? null,
     assignedClass: String(record.assignedClass ?? '').trim(),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -165,6 +170,7 @@ function getDashboardAuthUser(): AuthUser {
     status: 'ACTIVE',
     mustChangePassword: false,
     teacherRecordId: null,
+    studentRecordId: null,
     assignedClass: '',
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -199,6 +205,24 @@ export function toTeacherAccount(record: StoredUserRecord): TeacherAccount {
     status: record.status,
     mustChangePassword: Boolean(record.mustChangePassword),
     teacherRecordId: record.teacherRecordId ?? null,
+    assignedClass: String(record.assignedClass ?? '').trim(),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    deactivatedAt: record.deactivatedAt,
+  };
+}
+
+export function toStudentAccount(record: StoredUserRecord): StudentAccount {
+  return {
+    id: record.id,
+    fullName: record.fullName,
+    nisn: record.username,
+    nipd: record.nip,
+    username: record.username,
+    role: 'SISWA',
+    status: record.status,
+    mustChangePassword: Boolean(record.mustChangePassword),
+    studentRecordId: record.studentRecordId ?? null,
     assignedClass: String(record.assignedClass ?? '').trim(),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -1244,7 +1268,9 @@ export function createAuthStore(storageDir: string) {
       const fullName = String(item.fullName ?? '').trim();
       const username = String(item.username ?? '').trim();
       const role: UserRole | null =
-        item.role === 'OPERATOR' || item.role === 'GURU' ? item.role : null;
+        item.role === 'OPERATOR' || item.role === 'GURU' || item.role === 'SISWA'
+          ? item.role
+          : null;
       const status: AccountStatus =
         item.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
       const passwordSalt = String(item.passwordSalt ?? '').trim();
@@ -1275,6 +1301,11 @@ export function createAuthStore(storageDir: string) {
           typeof item.teacherRecordId === 'string' &&
           item.teacherRecordId.trim()
             ? item.teacherRecordId.trim()
+            : null,
+        studentRecordId:
+          typeof item.studentRecordId === 'string' &&
+          item.studentRecordId.trim()
+            ? item.studentRecordId.trim()
             : null,
         assignedClass: String(item.assignedClass ?? '').trim(),
         passwordSalt,
@@ -1433,6 +1464,226 @@ export function createAuthStore(storageDir: string) {
     };
   }
 
+  function listStudentAccounts(): StudentAccount[] {
+    const users = readUsers();
+    return users
+      .filter((u) => u.role === 'SISWA')
+      .sort((a, b) => a.fullName.localeCompare(b.fullName, 'id'))
+      .map(toStudentAccount);
+  }
+
+  function generateAccountsForStudents(
+    students: StudentRecord[],
+    defaultPassword = '021985Mur',
+    targetStudentIds?: string[]
+  ): BulkGenerateStudentAccountsResponse {
+    const password = String(defaultPassword || '021985Mur');
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) {
+      throw new AuthError(400, passwordError);
+    }
+
+    const filterIds =
+      Array.isArray(targetStudentIds) && targetStudentIds.length > 0
+        ? new Set(targetStudentIds.map((id) => String(id).trim()).filter(Boolean))
+        : null;
+
+    const users = readUsers();
+    const usedUsernames = new Set(
+      users.map((u) => normalizeUsername(u.username)).filter(Boolean)
+    );
+    const linkedStudentIds = new Set(
+      users
+        .filter((u) => u.role === 'SISWA')
+        .map((u) => u.studentRecordId)
+        .filter((v): v is string => Boolean(v))
+    );
+
+    const createdRecords: StoredUserRecord[] = [];
+    let skippedExistingCount = 0;
+    const skippedNoNisn: Array<{ id: string; nama: string; reason: string }> = [];
+
+    for (const student of students) {
+      if (filterIds && !filterIds.has(student.id)) continue;
+      if (!filterIds && (student.statusMutasi === 'KELUAR' || student.statusMutasi === 'LULUS')) {
+        continue;
+      }
+
+      const nisnClean = cleanIdUsername(student.nisn);
+      const alreadyLinked =
+        linkedStudentIds.has(student.id) ||
+        (nisnClean && usedUsernames.has(normalizeUsername(nisnClean)));
+
+      if (alreadyLinked) {
+        skippedExistingCount++;
+        continue;
+      }
+
+      if (!nisnClean || validateUsernameFormat(nisnClean) !== null) {
+        skippedNoNisn.push({
+          id: student.id,
+          nama: student.nama || '-',
+          reason: nisnClean
+            ? 'Format NISN tidak memenuhi minimal 4 karakter alfanumerik/angka'
+            : 'NISN belum diisi',
+        });
+        continue;
+      }
+
+      const { salt, hash } = hashPassword(password);
+      const nowIso = new Date().toISOString();
+      const record: StoredUserRecord = {
+        id: crypto.randomUUID(),
+        fullName: String(student.nama ?? '').trim() || nisnClean,
+        nip: String(student.nipd ?? '').trim(),
+        username: nisnClean,
+        email: '',
+        role: 'SISWA',
+        status: 'ACTIVE',
+        mustChangePassword: false,
+        teacherRecordId: null,
+        studentRecordId: student.id,
+        assignedClass: String(student.rombelSaatIni ?? '').trim(),
+        passwordSalt: salt,
+        passwordHash: hash,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        deactivatedAt: null,
+      };
+
+      users.push(record);
+      createdRecords.push(record);
+      linkedStudentIds.add(student.id);
+      usedUsernames.add(normalizeUsername(nisnClean));
+    }
+
+    if (createdRecords.length > 0) {
+      writeUsers(users);
+    }
+
+    return {
+      createdAccounts: createdRecords.map(toStudentAccount),
+      createdCount: createdRecords.length,
+      skippedExistingCount,
+      skippedNoNisn,
+    };
+  }
+
+  function resetStudentPassword(
+    id: string,
+    input: { password?: string; confirmPassword?: string }
+  ): StudentAccount {
+    const users = readUsers();
+    const index = users.findIndex((u) => u.id === id && u.role === 'SISWA');
+    if (index === -1) {
+      throw new AuthError(404, 'Akun siswa tidak ditemukan.');
+    }
+
+    const password = String(input.password ?? '021985Mur');
+    const confirmPassword = String(input.confirmPassword ?? password);
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) {
+      throw new AuthError(400, passwordError);
+    }
+    if (password !== confirmPassword) {
+      throw new AuthError(400, 'Password baru dan konfirmasi password tidak sama.');
+    }
+
+    const { salt, hash } = hashPassword(password);
+    const updated: StoredUserRecord = {
+      ...users[index],
+      mustChangePassword: false,
+      passwordSalt: salt,
+      passwordHash: hash,
+      updatedAt: new Date().toISOString(),
+    };
+    users[index] = updated;
+    writeUsers(users);
+    revokeAllSessionsForUser(id);
+    return toStudentAccount(updated);
+  }
+
+  function setStudentAccountStatus(id: string, status: AccountStatus): StudentAccount {
+    const users = readUsers();
+    const index = users.findIndex((u) => u.id === id && u.role === 'SISWA');
+    if (index === -1) {
+      throw new AuthError(404, 'Akun siswa tidak ditemukan.');
+    }
+    const nowIso = new Date().toISOString();
+    const updated: StoredUserRecord = {
+      ...users[index],
+      status,
+      updatedAt: nowIso,
+      deactivatedAt: status === 'INACTIVE' ? nowIso : null,
+    };
+    users[index] = updated;
+    writeUsers(users);
+    if (status === 'INACTIVE') {
+      revokeAllSessionsForUser(id);
+    }
+    return toStudentAccount(updated);
+  }
+
+  function deleteStudentAccount(id: string): void {
+    const users = readUsers();
+    const target = users.find((u) => u.id === id && u.role === 'SISWA');
+    if (!target) {
+      throw new AuthError(404, 'Akun siswa tidak ditemukan.');
+    }
+    writeUsers(users.filter((u) => u.id !== id));
+    revokeAllSessionsForUser(id);
+    writeResetTokens(readResetTokens().filter((r) => r.userId !== id));
+  }
+
+  function deleteAllStudentAccounts(): string[] {
+    const users = readUsers();
+    const studentAccounts = users.filter((u) => u.role === 'SISWA');
+    if (studentAccounts.length === 0) return [];
+    const deletedIds = studentAccounts.map((u) => u.id);
+    const deletedSet = new Set(deletedIds);
+
+    writeUsers(users.filter((u) => u.role !== 'SISWA'));
+    const remainingSessions = readSessions().filter((s) => !deletedSet.has(s.userId));
+    writeSessions(remainingSessions);
+    const remainingResets = readResetTokens().filter((r) => !deletedSet.has(r.userId));
+    writeResetTokens(remainingResets);
+    return deletedIds;
+  }
+
+  function syncStudentAccountIdentity(
+    studentId: string,
+    params: {
+      fullName?: string;
+      nisn?: string;
+      nipd?: string;
+      assignedClass?: string;
+    }
+  ): void {
+    const users = readUsers();
+    const idx = users.findIndex(
+      (u) => u.role === 'SISWA' && u.studentRecordId === studentId
+    );
+    if (idx === -1) return;
+    const existing = users[idx];
+    const nextNisn = cleanIdUsername(params.nisn ?? '');
+    const usernameConflict =
+      nextNisn &&
+      users.some(
+        (u) =>
+          u.id !== existing.id &&
+          normalizeUsername(u.username) === normalizeUsername(nextNisn)
+      );
+    users[idx] = {
+      ...existing,
+      fullName: params.fullName !== undefined ? String(params.fullName).trim() || existing.fullName : existing.fullName,
+      username: nextNisn && !usernameConflict && validateUsernameFormat(nextNisn) === null ? nextNisn : existing.username,
+      nip: params.nipd !== undefined ? String(params.nipd).trim() : existing.nip,
+      assignedClass: params.assignedClass !== undefined ? String(params.assignedClass).trim() : existing.assignedClass,
+      updatedAt: new Date().toISOString(),
+    };
+    writeUsers(users);
+  }
+
   return {
     needsInitialOperatorSetup,
     hasAnyOperator,
@@ -1454,6 +1705,13 @@ export function createAuthStore(storageDir: string) {
     setTeacherStatus,
     deleteTeacherAccount,
     linkAccountToTeacherRecord,
+    listStudentAccounts,
+    generateAccountsForStudents,
+    resetStudentPassword,
+    setStudentAccountStatus,
+    deleteStudentAccount,
+    deleteAllStudentAccounts,
+    syncStudentAccountIdentity,
     findActiveUserByEmail,
     issueResetTokenForUser,
     createPasswordResetForTeacher,

@@ -1,4 +1,4 @@
-export type UserRole = 'OPERATOR' | 'GURU' | 'DASHBOARD_INFO';
+export type UserRole = 'OPERATOR' | 'GURU' | 'SISWA' | 'DASHBOARD_INFO';
 
 export type AccountStatus = 'ACTIVE' | 'INACTIVE';
 
@@ -12,6 +12,7 @@ export interface AuthUser {
   status: AccountStatus;
   mustChangePassword?: boolean;
   teacherRecordId?: string | null;
+  studentRecordId?: string | null;
   assignedClass?: string;
   createdAt: string;
   updatedAt: string;
@@ -27,6 +28,22 @@ export interface TeacherAccount {
   status: AccountStatus;
   mustChangePassword?: boolean;
   teacherRecordId?: string | null;
+  assignedClass?: string;
+  createdAt: string;
+  updatedAt: string;
+  deactivatedAt: string | null;
+}
+
+export interface StudentAccount {
+  id: string;
+  fullName: string;
+  nisn: string;
+  nipd: string;
+  username: string;
+  role: 'SISWA';
+  status: AccountStatus;
+  mustChangePassword?: boolean;
+  studentRecordId?: string | null;
   assignedClass?: string;
   createdAt: string;
   updatedAt: string;
@@ -84,6 +101,17 @@ export interface BulkGenerateAccountsResponse {
   createdCount: number;
   skippedExistingCount: number;
   skippedNoId: Array<{
+    id: string;
+    nama: string;
+    reason: string;
+  }>;
+}
+
+export interface BulkGenerateStudentAccountsResponse {
+  createdAccounts: StudentAccount[];
+  createdCount: number;
+  skippedExistingCount: number;
+  skippedNoNisn: Array<{
     id: string;
     nama: string;
     reason: string;

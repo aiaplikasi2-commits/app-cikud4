@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   FileSpreadsheet,
   FileText,
+  MessageCircle,
   Save,
   Search,
   Trash2,
@@ -43,8 +44,13 @@ import {
   generateMonthlyAttendancePdf,
 } from '../lib/attendancePdf';
 import { listTeachers } from '../lib/teacherApi';
+import { formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
 import { AbsenSiswaIcon } from './MenuIcons';
+import {
+  WhatsAppShareModal,
+  type WhatsAppSharePayload,
+} from './WhatsAppShareModal';
 
 interface AttendancePageProps {
   userRole: 'OPERATOR' | 'GURU';
@@ -216,6 +222,8 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [sharePayload, setSharePayload] =
+    useState<WhatsAppSharePayload | null>(null);
 
   const loadAttendanceData = useCallback(
     async (rombelArg: string, dateArg: string) => {
@@ -960,6 +968,89 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
     }
   };
 
+  const handleShareWhatsApp = () => {
+    const schoolLabel = context.schoolName || 'Sekolah';
+    const rombelLabel = selectedRombel ? `Kelas ${selectedRombel}` : 'Semua Kelas';
+
+    if (activeTab === 'HARIAN') {
+      const nonHadir = liveAllRows.filter((r) => r.status !== 'H');
+      const lines: string[] = [
+        `Tanggal: ${formatIndonesianDate(selectedDate)}`,
+        `Kelas: ${selectedRombel || '-'}`,
+        `Wali Kelas: ${waliKelas.teacherName || '-'}`,
+        '',
+        `*Rekap Kehadiran (${liveCounts.total} Siswa):*`,
+        `• Hadir (H): ${liveCounts.hadir}`,
+        `• Sakit (S): ${liveCounts.sakit}`,
+        `• Izin (I): ${liveCounts.izin}`,
+        `• Alpa (A): ${liveCounts.alpa}`,
+      ];
+      if (nonHadir.length > 0) {
+        lines.push('', '*Siswa Tidak Hadir:*');
+        nonHadir.slice(0, 25).forEach((s, idx) => {
+          lines.push(
+            `${idx + 1}. ${s.nama} — ${s.status}${s.note ? ` (${s.note})` : ''}`
+          );
+        });
+        if (nonHadir.length > 25) {
+          lines.push(`...dan ${nonHadir.length - 25} siswa lainnya.`);
+        }
+      } else {
+        lines.push('', 'Semua siswa hadir pada tanggal ini.');
+      }
+
+      setSharePayload({
+        title: `Bagikan Absensi Harian (${rombelLabel})`,
+        subtitle: formatIndonesianDate(selectedDate),
+        message: formatWhatsAppReport({
+          schoolName: schoolLabel,
+          title: `REKAP ABSENSI HARIAN ${rombelLabel.toUpperCase()}`,
+          lines,
+        }),
+      });
+      return;
+    }
+
+    if (!liveMonthlyData || liveMonthlyData.students.length === 0) return;
+    const summary = liveMonthlyData.summary;
+    const mLines: string[] = [
+      `Bulan: ${formatIndonesianMonth(selectedMonth)}`,
+      `Kelas: ${liveMonthlyData.selectedRombel || selectedRombel || '-'}`,
+      `Jumlah Siswa: ${summary.totalStudents} (L: ${summary.male}, P: ${summary.female})`,
+      `Hari Efektif: ${summary.effectiveDaysCount} hari`,
+      '',
+      '*Total Akumulasi Kehadiran:*',
+      `• Hadir: ${summary.totalHadir}`,
+      `• Sakit: ${summary.totalSakit}`,
+      `• Izin: ${summary.totalIzin}`,
+      `• Alpa: ${summary.totalAlpa}`,
+    ];
+    const flagged = liveMonthlyData.students.filter(
+      (s) => s.totals.sakit + s.totals.izin + s.totals.alpa > 0
+    );
+    if (flagged.length > 0) {
+      mLines.push('', '*Catatan Ketidakhadiran Bulan Ini:*');
+      flagged.slice(0, 20).forEach((s, idx) => {
+        mLines.push(
+          `${idx + 1}. ${s.nama} — S:${s.totals.sakit}, I:${s.totals.izin}, A:${s.totals.alpa} (H:${s.totals.hadir})`
+        );
+      });
+      if (flagged.length > 20) {
+        mLines.push(`...dan ${flagged.length - 20} siswa lainnya.`);
+      }
+    }
+
+    setSharePayload({
+      title: `Bagikan Rekap Absensi Bulanan (${rombelLabel})`,
+      subtitle: formatIndonesianMonth(selectedMonth),
+      message: formatWhatsAppReport({
+        schoolName: schoolLabel,
+        title: `REKAP ABSENSI BULANAN ${rombelLabel.toUpperCase()}`,
+        lines: mLines,
+      }),
+    });
+  };
+
   const handleJumpToDailyDate = (dateIso: string) => {
     setFeedback(null);
     setActiveTab('HARIAN');
@@ -1109,6 +1200,16 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
               >
                 <FileSpreadsheet className="w-4 h-4 text-white shrink-0" />
                 {activeExportingExcel ? 'Menyiapkan...' : 'Excel'}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareWhatsApp}
+                disabled={activeBusy || !activeHasStudents}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 border border-white/25 disabled:opacity-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <MessageCircle className="w-4 h-4 text-white shrink-0" />
+                Bagikan WA
               </button>
 
               <button
@@ -2111,6 +2212,11 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           ?
         </p>
       </ModalShell>
+
+      <WhatsAppShareModal
+        payload={sharePayload}
+        onClose={() => setSharePayload(null)}
+      />
     </div>
   );
 };

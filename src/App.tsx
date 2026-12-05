@@ -71,13 +71,8 @@ type OperatorView =
 type GuruView =
   | 'beranda'
   | 'siswa'
-  | 'mutasi-siswa'
-  | 'pengumuman'
-  | 'absen-siswa'
   | 'guru'
-  | 'sppd'
-  | 'agenda-harian'
-  | 'sarpras'
+  | 'absen-siswa'
   | 'layanan-arsip'
   | 'link-terkait';
 
@@ -116,16 +111,25 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
 function parseGuruViewFromPath(pathname: string): GuruView {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/siswa') return 'siswa';
-  if (clean === '/mutasi-siswa') return 'mutasi-siswa';
-  if (clean === '/pengumuman') return 'pengumuman';
-  if (clean === '/absen-siswa') return 'absen-siswa';
   if (clean === '/guru') return 'guru';
-  if (clean === '/sppd') return 'sppd';
-  if (clean === '/agenda-harian') return 'agenda-harian';
-  if (clean === '/sarpras') return 'sarpras';
+  if (clean === '/absen-siswa') return 'absen-siswa';
   if (clean === '/layanan-arsip') return 'layanan-arsip';
   if (clean === '/link-terkait') return 'link-terkait';
   return 'beranda';
+}
+
+function isAllowedGuruPath(pathname: string): boolean {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  return (
+    clean === '/' ||
+    clean === '/login' ||
+    clean === '/reset-password' ||
+    clean === '/siswa' ||
+    clean === '/guru' ||
+    clean === '/absen-siswa' ||
+    clean === '/layanan-arsip' ||
+    clean === '/link-terkait'
+  );
 }
 
 function getPathForOperatorView(view: OperatorView): string {
@@ -300,7 +304,7 @@ export default function App() {
       }
 
       if (currentUser.role === 'GURU') {
-        if (isProtectedOperatorPath(pathname) || cleanPath === '/dashboard-informasi') {
+        if (isProtectedOperatorPath(pathname) || !isAllowedGuruPath(pathname)) {
           setAccessDeniedNote(
             'Akses ditolak. Halaman ini tidak tersedia untuk akun Guru.'
           );
@@ -443,13 +447,8 @@ export default function App() {
       if (
         currentUser.role === 'GURU' &&
         target !== 'siswa' &&
-        target !== 'mutasi-siswa' &&
-        target !== 'pengumuman' &&
-        target !== 'absen-siswa' &&
         target !== 'guru' &&
-        target !== 'sppd' &&
-        target !== 'agenda-harian' &&
-        target !== 'sarpras' &&
+        target !== 'absen-siswa' &&
         target !== 'layanan-arsip' &&
         target !== 'link-terkait'
       ) {
@@ -502,13 +501,8 @@ export default function App() {
     setSelectedMenuId(menu.id);
     if (
       menu.id === 'siswa' ||
-      menu.id === 'mutasi-siswa' ||
-      menu.id === 'pengumuman' ||
-      menu.id === 'absen-siswa' ||
       menu.id === 'guru' ||
-      menu.id === 'sppd' ||
-      menu.id === 'agenda-harian' ||
-      menu.id === 'sarpras' ||
+      menu.id === 'absen-siswa' ||
       menu.id === 'layanan-arsip' ||
       menu.id === 'link-terkait'
     ) {
@@ -669,41 +663,6 @@ export default function App() {
               userRole="GURU"
               assignedClass={currentUser.assignedClass || ''}
               onOpenProfil={() => handleSelectTab('profil')}
-              onNavigateMutations={() => {
-                setSelectedMenuId('mutasi-siswa');
-                setGuruView('mutasi-siswa');
-                navigateUrl('/mutasi-siswa');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'mutasi-siswa' ? (
-            <StudentMutationPage
-              userRole="GURU"
-              settings={settings}
-              onNavigateStudents={() => {
-                setSelectedMenuId('siswa');
-                setGuruView('siswa');
-                navigateUrl('/siswa');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'pengumuman' ? (
-            <AnnouncementsPage
-              userRole="GURU"
               onBack={() => {
                 setGuruView('beranda');
                 setActiveTab('beranda');
@@ -736,29 +695,6 @@ export default function App() {
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             />
-          ) : guruView === 'agenda-harian' ? (
-            <AgendaHarianPage
-              user={currentUser}
-              schoolName={publicSchool.schoolName}
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'sarpras' ? (
-            <SarprasPage
-              userRole="GURU"
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
           ) : guruView === 'layanan-arsip' ? (
             <SchoolOpsPage
               userRole="GURU"
@@ -773,18 +709,6 @@ export default function App() {
           ) : guruView === 'link-terkait' ? (
             <WorkLinksPage
               userRole="GURU"
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'sppd' ? (
-            <SppdPage
-              userRole="GURU"
-              settings={settings}
               onBack={() => {
                 setGuruView('beranda');
                 setActiveTab('beranda');
@@ -832,12 +756,6 @@ export default function App() {
                 school={publicSchool}
                 selectedMenuId={selectedMenuId}
                 onSelectMenu={handleSelectGuruMenu}
-                onOpenAgenda={() => {
-                  setSelectedMenuId('agenda-harian');
-                  setGuruView('agenda-harian');
-                  navigateUrl('/agenda-harian');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
                 onOpenProfil={() => handleSelectTab('profil')}
                 onLogout={handleLogout}
                 loggingOut={loggingOut}

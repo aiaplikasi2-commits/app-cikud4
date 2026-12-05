@@ -11,7 +11,6 @@ interface TeacherDashboardProps {
   school: PublicSchoolInfo;
   selectedMenuId: string | null;
   onSelectMenu: (menu: MenuItem) => void;
-  onOpenAgenda?: () => void;
   onOpenProfil?: () => void;
   onLogout: () => void;
   loggingOut?: boolean;
@@ -22,7 +21,6 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   school,
   selectedMenuId,
   onSelectMenu,
-  onOpenAgenda,
   onOpenProfil,
   onLogout,
   loggingOut = false,
@@ -107,8 +105,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         )}
       </section>
 
-      {/* Pengingat Agenda Hari Ini & Besok */}
-      {onOpenAgenda && <AgendaReminderBanner onOpenAgenda={onOpenAgenda} />}
+      {/* Pengingat Agenda Hari Ini & Besok (Informasi) */}
+      <AgendaReminderBanner />
 
       {/* Menu Khusus Guru */}
       <MenuGrid

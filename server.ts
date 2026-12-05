@@ -3128,47 +3128,19 @@ async function startServer() {
     };
   }
 
-  function isSppdVisibleToGuru(sppd: SppdRecord, user: AuthUser): boolean {
-    if (user.role === 'OPERATOR') return true;
-    const tid = (user.teacherRecordId || '').trim();
-    if (tid && sppd.teacherId && tid === sppd.teacherId) return true;
-    const userNip = (user.nip || '').replace(/\s+/g, '').trim();
-    const recNip = (sppd.employeeNip || '').replace(/\s+/g, '').trim();
-    if (userNip && recNip && userNip === recNip) return true;
-    const userName = (user.fullName || '').trim().toLowerCase();
-    const recName = (sppd.employeeName || '').trim().toLowerCase();
-    return Boolean(userName && recName && userName === recName);
-  }
-
-  app.get('/api/sppds', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.get('/api/sppds', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     const result = sppdStore.listSppds({ search });
     const kopContext = buildSppdKopContext();
-    if (req.authUser?.role === 'GURU') {
-      const visible = result.sppds.filter((item) =>
-        isSppdVisibleToGuru(item, req.authUser!)
-      );
-      res.json({
-        totalAll: visible.length,
-        nextSequenceNumber: result.nextSequenceNumber,
-        sppds: visible,
-        kopContext,
-      });
-      return;
-    }
     res.json({
       ...result,
       kopContext,
     });
   });
 
-  app.get('/api/sppds/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.get('/api/sppds/:id', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
     try {
       const sppd = sppdStore.getSppdById(req.params.id);
-      if (req.authUser?.role === 'GURU' && !isSppdVisibleToGuru(sppd, req.authUser)) {
-        res.status(403).json({ error: 'Anda hanya dapat melihat SPPD milik Anda sendiri.' });
-        return;
-      }
       res.json({ sppd, kopContext: buildSppdKopContext() });
     } catch (err) {
       if (err instanceof SppdStoreError) {
@@ -4017,7 +3989,7 @@ async function startServer() {
   // AGENDA HARIAN ROUTES (OPERATOR & GURU / TENDIK INTEGRATED)
   // =========================================================================
 
-  app.get('/api/agenda', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.get('/api/agenda', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
     try {
       const teachers = teacherStore.getAllRaw();
       const result = agendaStore.listAgendasForUser(req.authUser!, teachers, {
@@ -4051,7 +4023,7 @@ async function startServer() {
   app.post(
     '/api/agenda',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -4120,7 +4092,7 @@ async function startServer() {
   app.put(
     '/api/agenda/:id',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -4143,7 +4115,7 @@ async function startServer() {
     }
   );
 
-  app.delete('/api/agenda/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.delete('/api/agenda/:id', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
     try {
       agendaStore.deleteAgenda(req.params.id, req.authUser!);
       void firestoreBridge.deleteAgenda(req.params.id);
@@ -4628,7 +4600,7 @@ async function startServer() {
   app.get(
     '/api/sarpras/inventory',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     (req, res) => {
       try {
         const allItems = sarprasStore.listInventory();
@@ -4750,7 +4722,7 @@ async function startServer() {
   app.get(
     '/api/sarpras/books',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     (req, res) => {
       try {
         const search = typeof req.query.search === 'string' ? req.query.search : '';
@@ -4823,7 +4795,7 @@ async function startServer() {
   app.get(
     '/api/sarpras/loans',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     (req, res) => {
       try {
         const loans = sarprasStore.listLoans({
@@ -4840,7 +4812,7 @@ async function startServer() {
   app.post(
     '/api/sarpras/loans',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -4860,7 +4832,7 @@ async function startServer() {
   app.put(
     '/api/sarpras/loans/:id',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -5295,7 +5267,7 @@ async function startServer() {
   app.get(
     '/api/mutations',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     (req, res) => {
       try {
         const data = mutationStore.listMutations({
@@ -5411,7 +5383,7 @@ async function startServer() {
   app.get(
     '/api/mutations/export/excel',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRole('OPERATOR'),
     async (req, res) => {
       try {
         const type = typeof req.query.type === 'string' ? req.query.type : '';
@@ -5467,7 +5439,7 @@ async function startServer() {
   app.get(
     '/api/announcements',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU', 'DASHBOARD_INFO'),
+    requireRoles('OPERATOR', 'DASHBOARD_INFO'),
     (req: AuthedRequest, res) => {
       try {
         const result = announcementStore.listAnnouncements({
@@ -5560,7 +5532,7 @@ async function startServer() {
   app.get(
     '/api/announcements/:id/attachment',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU', 'DASHBOARD_INFO'),
+    requireRoles('OPERATOR', 'DASHBOARD_INFO'),
     (req, res) => {
       try {
         const fileInfo = announcementStore.getAttachmentFile(req.params.id);

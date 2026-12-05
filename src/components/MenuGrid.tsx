@@ -215,15 +215,10 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
 export const GURU_MENU_ITEMS: MenuItem[] = BASE_MENU_ITEMS.filter((item) =>
   [
     'siswa',
-    'mutasi-siswa',
-    'pengumuman',
-    'link-terkait',
     'guru',
     'absen-siswa',
-    'agenda-harian',
-    'sarpras',
     'layanan-arsip',
-    'sppd',
+    'link-terkait',
   ].includes(item.id)
 );
 

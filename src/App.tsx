@@ -31,6 +31,7 @@ import { AnnouncementsPage } from './components/AnnouncementsPage';
 import { AnnouncementBoardTvPage } from './components/AnnouncementBoardTvPage';
 import { WorkLinksPage } from './components/WorkLinksPage';
 import { NipdValidationPage } from './components/NipdValidationPage';
+import { ProposalPage } from './components/ProposalPage';
 import { StudentDashboard } from './components/StudentDashboard';
 import {
   AppNavigationTarget,
@@ -46,6 +47,7 @@ import type {
 import type { StudentRecord } from './types/student';
 import type { TeacherRecord } from './types/teacher';
 import { fetchAuthStatus, logoutUser } from './lib/authApi';
+import { subscribeAppDataUpdated } from './lib/liveSync';
 import { fetchAdminUnreadCount } from './lib/notificationApi';
 import { loadSchoolSettings } from './lib/settingsStorage';
 import { PWAPromptBanner } from './components/PWAPromptBanner';
@@ -64,6 +66,7 @@ type OperatorView =
   | 'tendik'
   | 'surat'
   | 'sppd'
+  | 'proposal'
   | 'agenda-harian'
   | 'laporan'
   | 'keuangan'
@@ -102,6 +105,7 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/tendik') return 'tendik';
   if (clean === '/surat') return 'surat';
   if (clean === '/sppd') return 'sppd';
+  if (clean === '/proposal') return 'proposal';
   if (clean === '/agenda-harian') return 'agenda-harian';
   if (clean === '/laporan') return 'laporan';
   if (clean === '/keuangan') return 'keuangan';
@@ -149,6 +153,7 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'tendik') return '/tendik';
   if (view === 'surat') return '/surat';
   if (view === 'sppd') return '/sppd';
+  if (view === 'proposal') return '/proposal';
   if (view === 'agenda-harian') return '/agenda-harian';
   if (view === 'laporan') return '/laporan';
   if (view === 'keuangan') return '/keuangan';
@@ -167,6 +172,8 @@ function isProtectedOperatorPath(pathname: string): boolean {
     clean === '/nipd-validasi' ||
     clean === '/tendik' ||
     clean === '/surat' ||
+    clean === '/sppd' ||
+    clean === '/proposal' ||
     clean === '/laporan' ||
     clean === '/keuangan' ||
     clean === '/papan-pengumuman' ||
@@ -218,6 +225,7 @@ export default function App() {
   const [cloudSync, setCloudSync] = useState<CloudSyncStatus | undefined>(
     undefined
   );
+  const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -395,6 +403,43 @@ export default function App() {
     };
   }, [currentUser]);
 
+  // Auto-refresh beranda Operator/Guru, identitas sekolah, dan notifikasi saat ada info baru
+  useEffect(() => {
+    if (
+      !currentUser ||
+      (currentUser.role !== 'OPERATOR' && currentUser.role !== 'GURU')
+    ) {
+      return;
+    }
+
+    const syncHomeData = () => {
+      setHomeRefreshSignal((prev) => prev + 1);
+      void refreshAuth(true);
+      if (currentUser.role === 'OPERATOR') {
+        loadSchoolSettings()
+          .then((loaded) => {
+            setSettings(loaded);
+            setPublicSchool({
+              schoolName: loaded.identity.schoolName,
+              city: loaded.identity.city,
+              department: loaded.identity.department,
+              address: loaded.identity.address,
+              logoUrl: loaded.files.logo?.url ?? null,
+              logoPemdaUrl: loaded.files.logoPemda?.url ?? null,
+            });
+          })
+          .catch(() => {
+            // Keep existing settings on transient refresh failure
+          });
+        void refreshUnreadNotifications();
+      }
+    };
+
+    return subscribeAppDataUpdated(syncHomeData, {
+      intervalMs: 25_000,
+    });
+  }, [currentUser, refreshAuth, refreshUnreadNotifications]);
+
   const handleSettingsChange = (next: SchoolSettings) => {
     setSettings(next);
     setPublicSchool({
@@ -454,6 +499,9 @@ export default function App() {
       setGuruView('beranda');
       navigateUrl('/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (tab === 'beranda') {
+        setHomeRefreshSignal((prev) => prev + 1);
+      }
       if ((tab === 'beranda' || tab === 'profil') && currentUser?.role === 'OPERATOR') {
         void refreshUnreadNotifications();
       }
@@ -508,6 +556,7 @@ export default function App() {
       menu.id === 'tendik' ||
       menu.id === 'surat' ||
       menu.id === 'sppd' ||
+      menu.id === 'proposal' ||
       menu.id === 'agenda-harian' ||
       menu.id === 'laporan' ||
       menu.id === 'keuangan' ||
@@ -795,6 +844,7 @@ export default function App() {
                 user={currentUser}
                 school={publicSchool}
                 selectedMenuId={selectedMenuId}
+                refreshSignal={homeRefreshSignal}
                 onSelectMenu={handleSelectGuruMenu}
                 onOpenProfil={() => handleSelectTab('profil')}
                 onLogout={handleLogout}
@@ -1038,6 +1088,23 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
+        ) : operatorView === 'proposal' ? (
+          <ProposalPage
+            settings={settings}
+            onNavigateSettings={() => {
+              setSelectedMenuId('pengaturan');
+              setOperatorView('pengaturan');
+              navigateUrl('/pengaturan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
         ) : operatorView === 'agenda-harian' ? (
           <AgendaHarianPage
             user={currentUser}
@@ -1157,6 +1224,7 @@ export default function App() {
 
             {/* Pengingat Agenda Hari Ini & Besok */}
             <AgendaReminderBanner
+              refreshSignal={homeRefreshSignal}
               onOpenAgenda={() => {
                 setSelectedMenuId('agenda-harian');
                 setOperatorView('agenda-harian');

@@ -639,16 +639,16 @@ export const FinancePage: React.FC<FinancePageProps> = ({
           <button
             type="button"
             onClick={openSpjReminderModal}
-            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-2 text-xs font-bold text-amber-900 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3.5 text-xs font-bold text-amber-900 transition-colors cursor-pointer whitespace-nowrap"
           >
             <BellPlus className="w-4 h-4 text-amber-700" />
-            <span>Kirim Pengingat SPJ</span>
+            <span>Pengingat SPJ</span>
           </button>
 
           <button
             type="button"
             onClick={handlePrintBku}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
           >
             <Printer className="w-4 h-4 text-slate-600" />
             <span>Cetak BKU</span>
@@ -658,7 +658,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
             type="button"
             onClick={() => void handleExportExcel()}
             disabled={exporting}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3.5 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
           >
             {exporting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -671,7 +671,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
           <button
             type="button"
             onClick={handleShareWhatsApp}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 text-xs font-bold text-emerald-900 transition-colors cursor-pointer whitespace-nowrap"
           >
             <MessageCircle className="w-4 h-4 text-emerald-700" />
             <span>Bagikan WA</span>
@@ -680,7 +680,7 @@ export const FinancePage: React.FC<FinancePageProps> = ({
           <button
             type="button"
             onClick={() => openCreateModal('KELUAR')}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3.5 text-xs sm:text-sm font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Catat Transaksi</span>

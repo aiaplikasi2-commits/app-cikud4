@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 24, 'Harus ada 24 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 25, 'Harus ada 25 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -43,6 +43,7 @@ for (const requiredMatch of [
   'match /announcementFiles/{chunkId}',
   'match /workLinks/{linkId}',
   'match /nipdHistory/{entryId}',
+  'match /proposals/{proposalId}',
 ]) {
   assert.ok(
     rulesText.includes(requiredMatch),
@@ -95,6 +96,9 @@ const dirtyPayloads = [
   { name: 'Invalid WorkLink Category Enum', workLinkCategory: 'HACKED' },
   { name: 'Invalid NipdHistory Kind Enum', nipdHistoryKind: 'FAKE_KIND' },
   { name: 'Invalid NipdHistory EntryType Enum', nipdHistoryEntryType: 'BOGUS' },
+  { name: 'Invalid Proposal Type Enum', proposalType: 'FAKE_TYPE' },
+  { name: 'Invalid Proposal Status Enum', proposalStatus: 'FAKE_STATUS' },
+  { name: 'Negative Proposal Target Budget', proposalBudget: -100 },
 ];
 
 for (const payload of dirtyPayloads) {
@@ -237,6 +241,31 @@ for (const payload of dirtyPayloads) {
       false,
       `${payload.name} harus ditolak`
     );
+  }
+  if ('proposalType' in payload && payload.proposalType) {
+    assert.strictEqual(
+      [
+        'KEGIATAN_SEKOLAH',
+        'BANTUAN_DANA_SARPRAS',
+        'PERINGATAN_HARI_BESAR',
+        'PENGADAAN_BARANG',
+        'KEGIATAN_SISWA',
+        'PELATIHAN_GURU',
+        'LAINNYA',
+      ].includes(payload.proposalType),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('proposalStatus' in payload && payload.proposalStatus) {
+    assert.strictEqual(
+      ['DRAFT', 'FINAL', 'SIAP_CETAK', 'DIAJUKAN'].includes(payload.proposalStatus),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('proposalBudget' in payload && typeof payload.proposalBudget === 'number') {
+    assert.ok(payload.proposalBudget < 0, `${payload.name} harus ditolak`);
   }
 }
 

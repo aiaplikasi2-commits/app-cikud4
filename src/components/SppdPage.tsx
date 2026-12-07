@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_SPPD_ATTENTION_TEXT,
+  DEFAULT_SPPD_BUDGET_ACCOUNT_CODE,
   DEFAULT_SPPD_EXAMINATION_NOTE,
   type SppdBackPageData,
   type SppdFollower,
@@ -49,6 +50,7 @@ import {
   formatIndonesianDayAndDate,
   generateAutoSppdNumber,
   resolveKopContext,
+  resolveSyncedBackPageStage1,
 } from '../lib/sppdHelpers';
 import { generateSppdPdf } from '../lib/sppdPdf';
 import { getTeacherDetail, listTeachers } from '../lib/teacherApi';
@@ -236,6 +238,8 @@ export const SppdPage: React.FC<SppdPageProps> = ({
         authorizingOfficer: authorizing,
         departurePlace: effectiveKop.schoolName || prev.departurePlace,
         budgetSkpd: effectiveKop.schoolName || prev.budgetSkpd,
+        budgetAccountCode:
+          prev.budgetAccountCode || DEFAULT_SPPD_BUDGET_ACCOUNT_CODE,
         issuedPlace: nextCity || prev.issuedPlace,
         signerPosition: principalTitle,
         signerName: effectiveKop.principalName || prev.signerName,
@@ -322,7 +326,43 @@ export const SppdPage: React.FC<SppdPageProps> = ({
     key: K,
     value: SppdInputPayload[K]
   ) => {
-    setFormData((prev) => ({ ...prev, [key]: value }));
+    setFormData((prev) => {
+      const next: SppdInputPayload = { ...prev, [key]: value };
+      if (key === 'authorizingOfficer') {
+        next.backPage = {
+          ...prev.backPage,
+          stage1: {
+            ...prev.backPage.stage1,
+            signerTitle: String(value),
+          },
+        };
+      } else if (key === 'signerName') {
+        next.backPage = {
+          ...prev.backPage,
+          stage1: {
+            ...prev.backPage.stage1,
+            signerName: String(value),
+          },
+          stage6: {
+            ...prev.backPage.stage6,
+            signerName: String(value),
+          },
+        };
+      } else if (key === 'signerNip') {
+        next.backPage = {
+          ...prev.backPage,
+          stage1: {
+            ...prev.backPage.stage1,
+            signerNip: String(value),
+          },
+          stage6: {
+            ...prev.backPage.stage6,
+            signerNip: String(value),
+          },
+        };
+      }
+      return next;
+    });
   };
 
   const updateBackPageField = <K extends keyof SppdBackPageData>(
@@ -478,54 +518,35 @@ export const SppdPage: React.FC<SppdPageProps> = ({
   };
 
   const handleDestinationChange = (nextDest: string) => {
-    setFormData((prev) => {
-      const shouldSyncStage1 =
-        !prev.backPage.stage1.destination.trim() ||
-        prev.backPage.stage1.destination === prev.destinationPlace;
-      return {
-        ...prev,
-        destinationPlace: nextDest,
-        backPage: {
-          ...prev.backPage,
-          stage1: {
-            ...prev.backPage.stage1,
-            destination: shouldSyncStage1
-              ? nextDest
-              : prev.backPage.stage1.destination,
-          },
+    setFormData((prev) => ({
+      ...prev,
+      destinationPlace: nextDest,
+      backPage: {
+        ...prev.backPage,
+        stage1: {
+          ...prev.backPage.stage1,
+          destination: nextDest,
         },
-      };
-    });
+      },
+    }));
   };
 
   const handleDeparturePlaceChange = (nextDepart: string) => {
-    setFormData((prev) => {
-      const shouldSyncStage1 =
-        !prev.backPage.stage1.departFrom.trim() ||
-        prev.backPage.stage1.departFrom === prev.departurePlace;
-      const shouldSyncStage6 =
-        !prev.backPage.stage6.arrivedAt.trim() ||
-        prev.backPage.stage6.arrivedAt === prev.departurePlace;
-      return {
-        ...prev,
-        departurePlace: nextDepart,
-        backPage: {
-          ...prev.backPage,
-          stage1: {
-            ...prev.backPage.stage1,
-            departFrom: shouldSyncStage1
-              ? nextDepart
-              : prev.backPage.stage1.departFrom,
-          },
-          stage6: {
-            ...prev.backPage.stage6,
-            arrivedAt: shouldSyncStage6
-              ? nextDepart
-              : prev.backPage.stage6.arrivedAt,
-          },
+    setFormData((prev) => ({
+      ...prev,
+      departurePlace: nextDepart,
+      backPage: {
+        ...prev.backPage,
+        stage1: {
+          ...prev.backPage.stage1,
+          departFrom: nextDepart,
         },
-      };
-    });
+        stage6: {
+          ...prev.backPage.stage6,
+          arrivedAt: nextDepart,
+        },
+      },
+    }));
   };
 
   const handleRegenerateNumber = () => {
@@ -635,16 +656,40 @@ export const SppdPage: React.FC<SppdPageProps> = ({
       setErrorMsg('Nomor SPPD wajib diisi.');
       return;
     }
+    if (!formData.authorizingOfficer.trim()) {
+      setErrorMsg('1. Pejabat berwenang yang memberi perintah wajib diisi.');
+      return;
+    }
     if (!formData.employeeName.trim()) {
-      setErrorMsg('Nama pegawai yang melaksanakan perjalanan dinas wajib diisi.');
+      setErrorMsg('2a. Nama pegawai yang melaksanakan perjalanan dinas wajib diisi.');
+      return;
+    }
+    if (!formData.travelCostLevel.trim()) {
+      setErrorMsg('3c. Tingkat biaya perjalanan dinas wajib diisi.');
       return;
     }
     if (!formData.purpose.trim()) {
-      setErrorMsg('Maksud perjalanan dinas wajib diisi.');
+      setErrorMsg('4. Maksud perjalanan dinas wajib diisi.');
       return;
     }
     if (!formData.destinationPlace.trim()) {
-      setErrorMsg('Tempat tujuan wajib diisi.');
+      setErrorMsg('6b. Tempat tujuan wajib diisi.');
+      return;
+    }
+    if (!formData.departureDate.trim()) {
+      setErrorMsg('7b. Tanggal berangkat wajib diisi.');
+      return;
+    }
+    if (!formData.returnDate.trim()) {
+      setErrorMsg('7c. Tanggal harus kembali / tiba di tempat baru wajib diisi.');
+      return;
+    }
+    if (!formData.budgetAccountCode.trim()) {
+      setErrorMsg('9b. Kode Rekening wajib diisi.');
+      return;
+    }
+    if (!formData.issuedDate.trim()) {
+      setErrorMsg('Tanggal dikeluarkan wajib diisi.');
       return;
     }
 
@@ -653,9 +698,23 @@ export const SppdPage: React.FC<SppdPageProps> = ({
       const cleanedFollowers = formData.followers.filter(
         (f) => f.name.trim() || f.birthDate.trim() || f.notes.trim()
       );
+      const syncedStage1 = resolveSyncedBackPageStage1(formData, effectiveKop);
       const payloadToSave: SppdInputPayload = {
         ...formData,
         followers: cleanedFollowers,
+        backPage: {
+          ...formData.backPage,
+          stage1: syncedStage1,
+          stage6: {
+            ...formData.backPage.stage6,
+            arrivedAt:
+              formData.backPage.stage6.arrivedAt.trim() ||
+              formData.departurePlace.trim(),
+            arrivedDate:
+              formData.backPage.stage6.arrivedDate.trim() ||
+              formatIndonesianDateOnly(formData.returnDate),
+          },
+        },
       };
 
       if (editingId) {
@@ -663,12 +722,14 @@ export const SppdPage: React.FC<SppdPageProps> = ({
         setSppds((prev) =>
           prev.map((item) => (item.id === updated.id ? updated : item))
         );
+        setFormData((prev) => ({ ...prev, backPage: updated.backPage }));
         setSuccessMsg(
           `Perubahan SPPD nomor ${updated.sppdNumber} berhasil disimpan ke database.`
         );
       } else {
         const created = await createSppd(payloadToSave);
         setEditingId(created.id);
+        setFormData((prev) => ({ ...prev, backPage: created.backPage }));
         const refreshed = await listSppds();
         setSppds(refreshed.sppds);
         setTotalAll(refreshed.totalAll);
@@ -873,7 +934,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
               <button
                 type="button"
                 onClick={onNavigateTeachers}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
                 <Users className="w-4 h-4 text-slate-600" />
                 Data Guru
@@ -883,17 +944,17 @@ export const SppdPage: React.FC<SppdPageProps> = ({
               <button
                 type="button"
                 onClick={onNavigateSettings}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
               >
                 <SettingsIcon className="w-4 h-4 text-slate-600" />
-                Kop & Logo Pengaturan
+                Kop &amp; Logo
               </button>
             )}
             <button
               type="button"
               onClick={() => void loadData()}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
@@ -909,19 +970,19 @@ export const SppdPage: React.FC<SppdPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('editor')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              className={`h-10 min-w-[136px] inline-flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'editor'
                   ? 'bg-[#17325C] text-white shadow-xs'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
               }`}
             >
               <FilePlus2 className="w-4 h-4" />
-              {editingId ? 'Edit SPPD' : 'Buat SPPD Baru'}
+              {editingId ? 'Edit SPPD' : 'Buat SPPD'}
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('archive')}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              className={`h-10 min-w-[136px] inline-flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 activeTab === 'archive'
                   ? 'bg-[#17325C] text-white shadow-xs'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
@@ -1175,7 +1236,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    3c. Tingkat Biaya Perjalanan Dinas
+                    3c. Tingkat Biaya Perjalanan Dinas <span className="text-rose-600">*</span>
                   </label>
                   <input
                     type="text"
@@ -1183,7 +1244,8 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                     onChange={(e) =>
                       updateField('travelCostLevel', e.target.value)
                     }
-                    placeholder="Contoh: Rp 150.000 atau Tingkat C"
+                    required
+                    placeholder="Contoh: Rp 150.000 atau Tingkat C (Wajib diisi)"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
@@ -1262,12 +1324,13 @@ export const SppdPage: React.FC<SppdPageProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    7b. Tanggal Berangkat
+                    7b. Tanggal Berangkat <span className="text-rose-600">*</span>
                   </label>
                   <input
                     type="date"
                     value={formData.departureDate}
                     onChange={(e) => handleDepartureDateChange(e.target.value)}
+                    required
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <p className="mt-1 text-[11px] text-slate-500">
@@ -1277,13 +1340,14 @@ export const SppdPage: React.FC<SppdPageProps> = ({
 
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    7c. Tanggal Harus Kembali / Tiba di Tempat Baru
+                    7c. Tanggal Harus Kembali / Tiba di Tempat Baru <span className="text-rose-600">*</span>
                   </label>
                   <input
                     type="date"
                     value={formData.returnDate}
                     min={formData.departureDate || undefined}
                     onChange={(e) => handleReturnDateChange(e.target.value)}
+                    required
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <p className="mt-1 text-[11px] text-slate-500">
@@ -1402,17 +1466,34 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    9b. Kode Rekening
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      9b. Kode Rekening <span className="text-rose-600">*</span>
+                    </label>
+                    {formData.budgetAccountCode !== DEFAULT_SPPD_BUDGET_ACCOUNT_CODE && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateField(
+                            'budgetAccountCode',
+                            DEFAULT_SPPD_BUDGET_ACCOUNT_CODE
+                          )
+                        }
+                        className="text-[11px] font-bold text-[#1D63D8] hover:underline cursor-pointer"
+                      >
+                        Pakai Default
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="text"
                     value={formData.budgetAccountCode}
                     onChange={(e) =>
                       updateField('budgetAccountCode', e.target.value)
                     }
-                    placeholder="Contoh: 5.1.2.88.88.8888.760"
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    required
+                    placeholder={DEFAULT_SPPD_BUDGET_ACCOUNT_CODE}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-[#122B52] focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -1445,12 +1526,13 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Tanggal Dikeluarkan
+                    Tanggal Dikeluarkan <span className="text-rose-600">*</span>
                   </label>
                   <input
                     type="date"
                     value={formData.issuedDate}
                     onChange={(e) => updateField('issuedDate', e.target.value)}
+                    required
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                 </div>
@@ -1971,12 +2053,12 @@ export const SppdPage: React.FC<SppdPageProps> = ({
             </div>
 
             {/* Action Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-4">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={() => setPreviewModalRecord(formData)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                 >
                   <Eye className="w-4 h-4 text-blue-600" />
                   Pratinjau
@@ -1984,38 +2066,36 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePrintDocument(formData)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                 >
                   <Printer className="w-4 h-4 text-slate-700" />
-                  Cetak (A4 2 Halaman)
+                  Cetak PDF
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleDownloadPdf(formData, 'editor')}
                   disabled={downloadingPdfId === 'editor'}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 text-xs sm:text-sm font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60 cursor-pointer"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-amber-300 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-4 h-4 text-amber-700" />
-                  {downloadingPdfId === 'editor'
-                    ? 'Membuat PDF...'
-                    : 'Unduh PDF (2 Halaman)'}
+                  {downloadingPdfId === 'editor' ? 'Membuat...' : 'Unduh PDF'}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleShareSppd(formData)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
                 >
                   <MessageCircle className="w-4 h-4 text-emerald-700" />
                   Bagikan WA
                 </button>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
                 {editingId && (
                   <button
                     type="button"
                     onClick={handleResetNew}
-                    className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    className="h-10 min-w-[104px] inline-flex items-center justify-center px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                   >
                     Batal Edit
                   </button>
@@ -2023,14 +2103,14 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#17325C] text-white text-xs sm:text-sm font-bold hover:bg-[#102545] disabled:opacity-60 shadow-xs cursor-pointer"
+                  className="h-10 min-w-[136px] inline-flex items-center justify-center gap-1.5 px-4 rounded-xl bg-[#17325C] text-white text-xs font-bold hover:bg-[#102545] disabled:opacity-60 shadow-xs cursor-pointer whitespace-nowrap"
                 >
                   <Save className="w-4 h-4" />
                   {saving
                     ? 'Menyimpan...'
                     : editingId
-                    ? 'Simpan Perubahan'
-                    : 'Simpan SPPD ke Database'}
+                    ? 'Simpan Ubah'
+                    : 'Simpan SPPD'}
                 </button>
               </div>
             </div>
@@ -2114,15 +2194,15 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                   type="button"
                   onClick={handleDownloadArchiveExcel}
                   disabled={filteredArchive.length === 0}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5 text-blue-600" />
-                  Unduh Rekap (.xlsx)
+                  Unduh (.xlsx)
                 </button>
                 <button
                   type="button"
                   onClick={handleShareArchiveSummary}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   Bagikan WA
@@ -2147,7 +2227,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                   <button
                     type="button"
                     onClick={() => setActiveTab('editor')}
-                    className="inline-flex items-center gap-1.5 mt-2 px-4 py-2 rounded-xl bg-[#17325C] text-white text-xs font-bold hover:bg-[#102545] cursor-pointer"
+                    className="h-10 inline-flex items-center justify-center gap-1.5 mt-2 px-4 rounded-xl bg-[#17325C] text-white text-xs font-bold hover:bg-[#102545] cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     Buat SPPD Pertama
@@ -2188,19 +2268,19 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                       </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={() => setPreviewModalRecord(item)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        className="h-9 min-w-[84px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                       >
                         <Eye className="w-3.5 h-3.5 text-blue-600" />
-                        Pratinjau
+                        Lihat
                       </button>
                       <button
                         type="button"
                         onClick={() => handlePrintDocument(item)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        className="h-9 min-w-[84px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
                       >
                         <Printer className="w-3.5 h-3.5 text-slate-700" />
                         Cetak
@@ -2209,17 +2289,15 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                         type="button"
                         onClick={() => void handleDownloadPdf(item, item.id)}
                         disabled={downloadingPdfId === item.id}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60 cursor-pointer"
+                        className="h-9 min-w-[84px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border border-amber-300 bg-amber-50 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60 cursor-pointer whitespace-nowrap"
                       >
                         <Download className="w-3.5 h-3.5 text-amber-700" />
-                        {downloadingPdfId === item.id
-                          ? 'PDF...'
-                          : 'Unduh PDF'}
+                        {downloadingPdfId === item.id ? 'PDF...' : 'PDF'}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleShareSppd(item)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                        className="h-9 min-w-[72px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer whitespace-nowrap"
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
                         WA
@@ -2229,7 +2307,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                           <button
                             type="button"
                             onClick={() => handleEditRecord(item)}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-blue-200 bg-blue-50 text-xs font-bold text-blue-700 hover:bg-blue-100 cursor-pointer"
+                            className="h-9 min-w-[76px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border border-blue-200 bg-blue-50 text-xs font-bold text-blue-700 hover:bg-blue-100 cursor-pointer whitespace-nowrap"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                             Edit
@@ -2237,7 +2315,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(item)}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                            className="h-9 min-w-[76px] inline-flex items-center justify-center gap-1.5 px-2.5 rounded-xl border border-rose-200 bg-rose-50 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer whitespace-nowrap"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             Hapus

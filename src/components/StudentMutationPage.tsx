@@ -526,9 +526,9 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
             <button
               type="button"
               onClick={onNavigateStudents}
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              <Users className="w-3.5 h-3.5" />
+              <Users className="w-4 h-4" />
               Data Siswa
             </button>
           )}
@@ -536,10 +536,10 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
             <button
               type="button"
               onClick={onNavigateLetters}
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              <FileText className="w-3.5 h-3.5" />
-              Buat Surat Mutasi
+              <FileText className="w-4 h-4" />
+              Buat Surat
             </button>
           )}
           {isOperator && activeTab !== 'NIPD' && (
@@ -548,7 +548,7 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
               onClick={() =>
                 handleOpenAddModal(activeTab === 'KELUAR' ? 'KELUAR' : 'MASUK')
               }
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-teal-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#0B3B60] shadow-xs cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-teal-50 px-3.5 text-xs sm:text-sm font-bold text-[#0B3B60] shadow-xs cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Tambah Mutasi

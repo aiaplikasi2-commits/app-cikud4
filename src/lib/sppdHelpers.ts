@@ -2,9 +2,11 @@ import type { SchoolSettings } from '../types/settings';
 import type { TeacherRecord } from '../types/teacher';
 import {
   createEmptySppdTransitStage,
+  DEFAULT_SPPD_BUDGET_ACCOUNT_CODE,
   DEFAULT_SPPD_EXAMINATION_NOTE,
   type SppdInputPayload,
   type SppdKopContext,
+  type SppdStage1Data,
 } from '../types/sppd';
 
 const INDONESIAN_MONTHS = [
@@ -97,7 +99,7 @@ export function formatSchoolCodeFromName(schoolName: string): string {
     .toUpperCase()
     .replace(/[^A-Z0-9\s]/g, ' ')
     .trim();
-  if (!upper) return 'SEKOLAH';
+  if (!upper) return 'SDN.CU04';
   const tokens = upper.split(/\s+/).filter(Boolean);
   const filtered: string[] = [];
   let hasSdn = false;
@@ -257,7 +259,7 @@ export function createDefaultSppdPayload(
     durationText: '1 Hari',
     followers: [],
     budgetSkpd: schoolName,
-    budgetAccountCode: '',
+    budgetAccountCode: DEFAULT_SPPD_BUDGET_ACCOUNT_CODE,
     otherNotes: '',
     issuedPlace: cityLabel || 'Bekasi',
     issuedDate: today,
@@ -317,5 +319,39 @@ export function applyTeacherToSppdPayload(
     employeeNip: teacher.nip || '',
     rankGrade,
     positionInstitution,
+  };
+}
+
+export function resolveSyncedBackPageStage1(
+  sppd: SppdInputPayload,
+  kop: SppdKopContext
+): SppdStage1Data {
+  const bp1 = sppd.backPage.stage1;
+  const frontDepart = (sppd.departurePlace || '').trim();
+  const frontDest = (sppd.destinationPlace || '').trim();
+  const frontDate = formatIndonesianDateOnly(sppd.departureDate);
+  const frontDomicile =
+    (kop.address || '').trim() ||
+    formatCityDisplay(kop.city || '') ||
+    (sppd.issuedPlace || '').trim();
+
+  return {
+    departFrom: frontDepart || (bp1.departFrom || '').trim() || (kop.schoolName || '').trim(),
+    domicile: (bp1.domicile || '').trim() || frontDomicile,
+    destination: frontDest || (bp1.destination || '').trim(),
+    departDate: frontDate || (bp1.departDate || '').trim(),
+    signerTitle:
+      (sppd.authorizingOfficer || '').trim() ||
+      (bp1.signerTitle || '').trim() ||
+      (kop.principalPosition || '').trim() ||
+      'Kepala Sekolah',
+    signerName:
+      (sppd.signerName || '').trim() ||
+      (bp1.signerName || '').trim() ||
+      (kop.principalName || '').trim(),
+    signerNip:
+      (sppd.signerNip || '').trim() ||
+      (bp1.signerNip || '').trim() ||
+      (kop.principalNip || '').trim(),
   };
 }

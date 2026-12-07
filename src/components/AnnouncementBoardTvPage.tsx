@@ -22,6 +22,7 @@ import type { DashboardInfoPayload } from '../types/dashboardInfo';
 import { resolveAssetUrl } from '../lib/authApi';
 import { fetchDashboardInfo } from '../lib/dashboardInfoApi';
 import { fetchAnnouncementAttachmentBlobUrl } from '../lib/announcementApi';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { AutoScrollContainer } from './AutoScrollContainer';
 
 interface AnnouncementBoardTvPageProps {
@@ -207,20 +208,12 @@ export const AnnouncementBoardTvPage: React.FC<AnnouncementBoardTvPageProps> = (
 
   useEffect(() => {
     void loadBoardData(true);
-    const timer = window.setInterval(() => {
-      void loadBoardData(false);
-    }, POLL_INTERVAL_MS);
-
-    const onRefresh = () => {
-      void loadBoardData(false);
-    };
-    window.addEventListener('focus', onRefresh);
-    window.addEventListener('online', onRefresh);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener('focus', onRefresh);
-      window.removeEventListener('online', onRefresh);
-    };
+    return subscribeAppDataUpdated(
+      () => {
+        void loadBoardData(false);
+      },
+      { intervalMs: POLL_INTERVAL_MS }
+    );
   }, [loadBoardData]);
 
   useEffect(() => {
@@ -347,10 +340,10 @@ export const AnnouncementBoardTvPage: React.FC<AnnouncementBoardTvPageProps> = (
         ? 'fixed top-1/2 left-1/2 w-dvh h-dvw -translate-x-1/2 -translate-y-1/2 -rotate-90 overflow-hidden'
         : rotationDeg === 180
           ? 'fixed inset-0 w-dvw h-dvh rotate-180 overflow-x-hidden overflow-y-auto lg:overflow-hidden'
-          : 'min-h-dvh lg:h-dvh lg:w-screen lg:overflow-hidden';
+          : 'min-h-dvh lg:h-dvh lg:w-full lg:overflow-hidden';
 
   return (
-    <div className="min-h-dvh w-screen bg-[#061124]">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-[#061124]">
       <div
         className={`${containerRotationClass} bg-[#061124] text-white flex flex-col select-none`}
       >
@@ -409,7 +402,7 @@ export const AnnouncementBoardTvPage: React.FC<AnnouncementBoardTvPageProps> = (
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {onBack && (
                 <button
                   type="button"

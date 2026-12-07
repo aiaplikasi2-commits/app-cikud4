@@ -30,6 +30,8 @@ import {
 import { createLetterStore, LetterStoreError } from './server/letterStore.ts';
 import { createSppdStore, SppdStoreError } from './server/sppdStore.ts';
 import type { SppdKopContext, SppdRecord } from './src/types/sppd.ts';
+import { createProposalStore, ProposalStoreError } from './server/proposalStore.ts';
+import { generateProposalWithGemini, ProposalAiError } from './server/proposalAiService.ts';
 import {
   AttendanceStoreError,
   createAttendanceStore,
@@ -407,6 +409,7 @@ async function startServer() {
   const announcementStore = createAnnouncementStore(STORAGE_DIR);
   const workLinkStore = createWorkLinkStore(STORAGE_DIR);
   const nipdValidationStore = createNipdValidationStore(STORAGE_DIR);
+  const proposalStore = createProposalStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -473,6 +476,7 @@ async function startServer() {
       announcementFiles: announcementStore.getFileSyncPayloads(),
       workLinks: workLinkStore.getSnapshot(),
       nipdHistory: nipdValidationStore.getSnapshot(),
+      proposals: proposalStore.getAllRaw(),
     };
   }
 
@@ -525,6 +529,7 @@ async function startServer() {
       announcementFiles?: unknown[];
       workLinks?: Record<string, any>;
       nipdHistory?: Record<string, any>;
+      proposals?: unknown[];
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -728,6 +733,9 @@ async function startServer() {
       body.nipdHistory && typeof body.nipdHistory === 'object'
         ? nipdValidationStore.mergeSnapshot(body.nipdHistory as any)
         : { restored: 0, updated: 0 };
+    const proposalsRes = Array.isArray(body.proposals)
+      ? proposalStore.restoreFromCloud(body.proposals as any[])
+      : { restored: 0, updated: 0 };
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -765,7 +773,9 @@ async function startServer() {
       (workLinksRes.restored || 0) +
       (workLinksRes.updated || 0) +
       (nipdHistoryRes.restored || 0) +
-      (nipdHistoryRes.updated || 0);
+      (nipdHistoryRes.updated || 0) +
+      (proposalsRes.restored || 0) +
+      (proposalsRes.updated || 0);
 
     return {
       settingsUpdated,
@@ -786,6 +796,7 @@ async function startServer() {
       announcements: announcementsRes,
       workLinks: workLinksRes,
       nipdHistory: nipdHistoryRes,
+      proposals: proposalsRes,
       totalRestoredCount,
     };
   }
@@ -3354,6 +3365,147 @@ async function startServer() {
   );
 
   // =========================================================================
+  // PROPOSAL OTOMATIS AI ROUTES (OPERATOR ONLY)
+  // =========================================================================
+
+  app.get('/api/proposals', requireAuth, requireRole('OPERATOR'), (req, res) => {
+    try {
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const type = typeof req.query.type === 'string' ? req.query.type : '';
+      const status = typeof req.query.status === 'string' ? req.query.status : '';
+      res.json(proposalStore.listProposals({ search, type, status }));
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat arsip proposal sekolah.' });
+    }
+  });
+
+  app.get('/api/proposals/:id', requireAuth, requireRole('OPERATOR'), (req, res) => {
+    try {
+      const proposal = proposalStore.getProposalById(req.params.id);
+      res.json({ proposal });
+    } catch (err) {
+      if (err instanceof ProposalStoreError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Gagal memuat detail proposal.' });
+    }
+  });
+
+  app.post(
+    '/api/proposals/generate',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    async (req, res) => {
+      try {
+        const settings = readSettings();
+        const body = (req.body || {}) as Record<string, any>;
+        const rawSup = (body.supplementalIdentity || {}) as Record<string, any>;
+        const rawSigner = (body.signer || {}) as Record<string, any>;
+        const identity = {
+          schoolName: String(rawSup.schoolName || settings.identity.schoolName || '').trim(),
+          npsn: String(rawSup.npsn || '').trim(),
+          department: String(rawSup.department || settings.identity.department || '').trim(),
+          address: String(rawSup.address || settings.identity.address || '').trim(),
+          city: String(rawSup.city || settings.identity.city || '').trim(),
+          phone: String(rawSup.phone || '').trim(),
+          email: String(rawSup.email || '').trim(),
+          academicYear: String(rawSup.academicYear || settings.identity.academicYear || '').trim(),
+        };
+        const useSettingsSigner = rawSigner.useSettingsSigner !== false;
+        const signer = {
+          position: useSettingsSigner
+            ? (settings.principal.position || '').trim() || 'Kepala Sekolah'
+            : String(rawSigner.position || '').trim() || 'Kepala Sekolah',
+          name: useSettingsSigner
+            ? (settings.principal.name || '').trim()
+            : String(rawSigner.name || '').trim(),
+          nip: useSettingsSigner
+            ? (settings.principal.nip || '').trim()
+            : String(rawSigner.nip || '').trim(),
+        };
+
+        const generated = await generateProposalWithGemini({
+          promptInput: body.promptInput || {},
+          identity,
+          signer,
+          proposalNumber: String(body.proposalNumber || '').trim() || '-',
+          createdDate: String(body.createdDate || '').trim() || getTodayJakartaIso(),
+        });
+        res.json({ generated });
+      } catch (err) {
+        if (err instanceof ProposalAiError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyusun draf proposal menggunakan AI.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/proposals',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '2mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const proposal = proposalStore.createProposal(req.body || {}, actorName);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ proposal });
+      } catch (err) {
+        if (err instanceof ProposalStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan proposal ke arsip.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/proposals/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '2mb' }),
+    (req, res) => {
+      try {
+        const proposal = proposalStore.updateProposal(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ proposal });
+      } catch (err) {
+        if (err instanceof ProposalStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui arsip proposal.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/proposals/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        proposalStore.deleteProposal(req.params.id);
+        void firestoreBridge.deleteProposal(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof ProposalStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus proposal.' });
+      }
+    }
+  );
+
+  // =========================================================================
   // STUDENT ATTENDANCE (ABSEN SISWA) & EXCEL EXPORT ROUTES (OPERATOR & GURU)
   // =========================================================================
 
@@ -4611,6 +4763,7 @@ async function startServer() {
         announcements: restored.announcements,
         workLinks: restored.workLinks,
         nipdHistory: restored.nipdHistory,
+        proposals: restored.proposals,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });

@@ -108,6 +108,12 @@ import type {
   NipdHistorySnapshot,
   NipdLedgerEntry,
 } from '../src/types/nipdValidation.ts';
+import type { ProposalRecord } from '../src/types/proposal.ts';
+import {
+  sanitizeDocumentData,
+  sanitizeProposalStatus,
+  sanitizeProposalType,
+} from './proposalStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -162,6 +168,7 @@ export interface BridgeSnapshotPayload {
   announcementFiles?: AnnouncementFileSyncPayload[];
   workLinks?: WorkLinkStoreSnapshot;
   nipdHistory?: NipdHistorySnapshot;
+  proposals?: ProposalRecord[];
 }
 
 export interface BridgeRestoreIncoming {
@@ -187,6 +194,7 @@ export interface BridgeRestoreIncoming {
   announcementFiles?: AnnouncementFileSyncPayload[];
   workLinks?: WorkLinkStoreSnapshot;
   nipdHistory?: NipdHistorySnapshot;
+  proposals?: ProposalRecord[];
 }
 
 export interface BridgeSyncResult {
@@ -2921,6 +2929,106 @@ function fromCloudNipdAuditDoc(data: DocumentData): NipdAuditEntry | null {
   };
 }
 
+function buildProposalPayload(
+  p: ProposalRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  let promptJson = JSON.stringify(p.promptInput || {});
+  if (promptJson.length > 16000) {
+    promptJson = JSON.stringify({
+      proposalType: sanitizeProposalType(p.proposalType),
+      title: cut(p.promptInput?.title || p.title, 240),
+      purpose: cut(p.promptInput?.purpose, 1500),
+      background: cut(p.promptInput?.background, 3000),
+      recipient: cut(p.promptInput?.recipient || p.recipient, 240),
+      budgetAmount: cut(p.promptInput?.budgetAmount, 80),
+      additionalNotes: cut(p.promptInput?.additionalNotes, 1500),
+    }).slice(0, 16000);
+  }
+
+  let documentJson = JSON.stringify(sanitizeDocumentData(p.documentData));
+  if (documentJson.length > 450000) {
+    const trimmed = sanitizeDocumentData(p.documentData);
+    trimmed.sections = trimmed.sections.slice(0, 20).map((sec) => ({
+      ...sec,
+      paragraphs: sec.paragraphs.slice(0, 15).map((para) => cut(para, 3000)),
+    }));
+    documentJson = JSON.stringify(trimmed).slice(0, 450000);
+  }
+
+  const budgetVal = Number(p.targetBudget);
+  const safeBudget = Number.isFinite(budgetVal)
+    ? Math.max(0, Math.min(100_000_000_000, Math.round(budgetVal)))
+    : 0;
+
+  return {
+    ownerUid,
+    id: cut(p.id, 128),
+    proposalNumber: cut(p.proposalNumber, 120),
+    title: cut(p.title, 240) || 'Proposal Sekolah',
+    proposalType: sanitizeProposalType(p.proposalType),
+    status: sanitizeProposalStatus(p.status),
+    createdDate: cut(p.createdDate, 30),
+    recipient: cut(p.recipient, 240),
+    targetBudget: safeBudget,
+    createdByName: cut(p.createdByName, 120) || 'Operator',
+    promptJson,
+    documentJson,
+    clientCreatedAt: cut(p.createdAt, 64),
+    clientUpdatedAt: cut(p.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudProposalDoc(data: DocumentData): ProposalRecord | null {
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  if (!id || !title) return null;
+
+  let parsedPrompt: Record<string, unknown> = {};
+  try {
+    const raw = JSON.parse(String(data.promptJson ?? '{}'));
+    if (raw && typeof raw === 'object') parsedPrompt = raw as Record<string, unknown>;
+  } catch {
+    parsedPrompt = {};
+  }
+
+  let parsedDoc: unknown = {};
+  try {
+    parsedDoc = JSON.parse(String(data.documentJson ?? '{}'));
+  } catch {
+    parsedDoc = {};
+  }
+
+  const proposalType = sanitizeProposalType(data.proposalType);
+  const recipient = String(data.recipient ?? '');
+  return {
+    id,
+    proposalNumber: String(data.proposalNumber ?? ''),
+    title,
+    proposalType,
+    status: sanitizeProposalStatus(data.status),
+    createdDate: String(data.createdDate ?? ''),
+    recipient,
+    targetBudget: Math.max(0, Math.round(Number(data.targetBudget ?? 0) || 0)),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    promptInput: {
+      proposalType,
+      title: String(parsedPrompt.title ?? title),
+      purpose: String(parsedPrompt.purpose ?? ''),
+      background: String(parsedPrompt.background ?? ''),
+      recipient: String(parsedPrompt.recipient ?? recipient),
+      budgetAmount: String(parsedPrompt.budgetAmount ?? ''),
+      additionalNotes: String(parsedPrompt.additionalNotes ?? ''),
+    },
+    documentData: sanitizeDocumentData(parsedDoc),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
 export function createFirestoreBridge(deps: {
   getSnapshot: () => BridgeSnapshotPayload;
   applyIncomingRestore: (incoming: BridgeRestoreIncoming) => number;
@@ -3009,6 +3117,7 @@ export function createFirestoreBridge(deps: {
         announcementFilesMap,
         workLinksMap,
         nipdHistoryMap,
+        proposalsMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -3033,6 +3142,7 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'announcementFiles'),
         fetchCollectionMap(db, 'workLinks'),
         fetchCollectionMap(db, 'nipdHistory'),
+        fetchCollectionMap(db, 'proposals'),
       ]);
 
       let restoredCount = 0;
@@ -3265,6 +3375,12 @@ export function createFirestoreBridge(deps: {
           }
         });
 
+        const proposals: ProposalRecord[] = [];
+        proposalsMap.forEach((val) => {
+          const parsed = fromCloudProposalDoc(val);
+          if (parsed) proposals.push(parsed);
+        });
+
         const incomingSettings: SchoolSettings = {
           identity: {
             schoolName: String(sd.schoolName ?? ''),
@@ -3332,6 +3448,7 @@ export function createFirestoreBridge(deps: {
             audits: nipdAudits,
             lastValidatedAt: nipdLastValidatedAt,
           },
+          proposals,
         });
       }
 
@@ -3364,7 +3481,8 @@ export function createFirestoreBridge(deps: {
         (snapshot.announcements?.items || []).length > 0 ||
         (snapshot.workLinks?.items || []).length > 0 ||
         (snapshot.nipdHistory?.ledger || []).length > 0 ||
-        (snapshot.nipdHistory?.audits || []).length > 0;
+        (snapshot.nipdHistory?.audits || []).length > 0 ||
+        (snapshot.proposals || []).length > 0;
 
       let pushedCount = 0;
       const existingSchoolData = schoolSnap.exists ? schoolSnap.data() : null;
@@ -3949,6 +4067,20 @@ export function createFirestoreBridge(deps: {
           }
         }
 
+        for (const prop of snapshot.proposals || []) {
+          if (!prop?.id || !prop?.title) continue;
+          const prev = proposalsMap.get(prop.id);
+          if (prev && prev.clientUpdatedAt === prop.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('proposals').doc(prop.id),
+            data: buildProposalPayload(
+              prop,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
         const deleteRefs: DocumentReference[] = [];
         for (const deletedId of deletedNotifSet) {
           if (notificationsMap.has(deletedId)) {
@@ -4348,6 +4480,7 @@ export function createFirestoreBridge(deps: {
     deleteAnnouncementFile: (fileId: string | null) =>
       deleteAnnouncementFileChunks(fileId),
     deleteWorkLink: (id: string) => deleteDoc('workLinks', id),
+    deleteProposal: (id: string) => deleteDoc('proposals', id),
     deleteStudentsBulk,
     deleteAccountsBulk,
   };

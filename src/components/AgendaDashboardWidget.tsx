@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { AgendaConfig, AgendaSummary } from '../types/agenda';
 import { fetchAgendaSummary } from '../lib/agendaApi';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import {
   AGENDA_STATUS_META,
   formatAgendaDateShort,
@@ -42,26 +43,37 @@ export const AgendaDashboardWidget: React.FC<AgendaDashboardWidgetProps> = ({
     }
   });
 
-  const loadSummary = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const loadSummary = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const data = await fetchAgendaSummary();
       setSummary(data.summary);
       setConfig(data.config);
+      if (silent) setError(null);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Gagal memuat ringkasan Agenda Harian.'
-      );
+      if (!silent) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal memuat ringkasan Agenda Harian.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSummary();
+    void loadSummary(false);
+    return subscribeAppDataUpdated(
+      () => {
+        void loadSummary(true);
+      },
+      { intervalMs: 20_000 }
+    );
   }, [loadSummary]);
 
   const toggleReminders = () => {
@@ -189,7 +201,7 @@ export const AgendaDashboardWidget: React.FC<AgendaDashboardWidgetProps> = ({
           <span>{error}</span>
           <button
             type="button"
-            onClick={loadSummary}
+            onClick={() => void loadSummary(false)}
             className="font-bold underline hover:text-rose-950 cursor-pointer"
           >
             Coba Lagi

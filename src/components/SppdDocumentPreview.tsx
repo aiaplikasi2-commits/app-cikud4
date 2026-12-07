@@ -8,7 +8,9 @@ import {
 } from '../types/sppd';
 import {
   formatCityDisplay,
+  formatIndonesianDateOnly,
   formatIndonesianDayAndDate,
+  resolveSyncedBackPageStage1,
 } from '../lib/sppdHelpers';
 import { resolveAssetUrl } from '../lib/authApi';
 
@@ -149,8 +151,13 @@ export const SppdDocumentPreview: React.FC<SppdDocumentPreviewProps> = ({
 
   const signerName = (sppd.signerName || kop.principalName || '').trim();
   const signerNip = (sppd.signerNip || kop.principalNip || '').trim();
-  const bp1 = sppd.backPage.stage1;
-  const bp6 = sppd.backPage.stage6;
+  const bp1 = resolveSyncedBackPageStage1(sppd, kop);
+  const rawBp6 = sppd.backPage.stage6;
+  const bp6 = {
+    ...rawBp6,
+    arrivedAt: (rawBp6.arrivedAt || '').trim() || (sppd.departurePlace || '').trim() || (kop.schoolName || '').trim(),
+    arrivedDate: (rawBp6.arrivedDate || '').trim() || formatIndonesianDateOnly(sppd.returnDate),
+  };
 
   const showFront = visiblePage === 'all' || visiblePage === 'front';
   const showBack = visiblePage === 'all' || visiblePage === 'back';

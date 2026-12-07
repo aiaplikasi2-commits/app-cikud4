@@ -1017,7 +1017,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
       `Bulan: ${formatIndonesianMonth(selectedMonth)}`,
       `Kelas: ${liveMonthlyData.selectedRombel || selectedRombel || '-'}`,
       `Jumlah Siswa: ${summary.totalStudents} (L: ${summary.male}, P: ${summary.female})`,
-      `Hari Efektif: ${summary.effectiveDaysCount} hari`,
+      `Hari Efektif: ${summary.activeDaysCount} hari`,
       '',
       '*Total Akumulasi Kehadiran:*',
       `• Hadir: ${summary.totalHadir}`,
@@ -1180,7 +1180,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                     : handleDownloadMonthlyPdf
                 }
                 disabled={activeBusy || !activeHasStudents}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="h-10 min-w-[100px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 text-xs sm:text-sm font-bold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <FileText className="w-4 h-4 text-rose-600 shrink-0" />
                 PDF
@@ -1196,7 +1196,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                 disabled={
                   activeBusy || activeExportingExcel || !activeHasStudents
                 }
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 disabled:opacity-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="h-10 min-w-[100px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 disabled:opacity-50 px-3.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <FileSpreadsheet className="w-4 h-4 text-white shrink-0" />
                 {activeExportingExcel ? 'Menyiapkan...' : 'Excel'}
@@ -1206,7 +1206,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                 type="button"
                 onClick={handleShareWhatsApp}
                 disabled={activeBusy || !activeHasStudents}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 border border-white/25 disabled:opacity-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="h-10 min-w-[110px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 border border-white/25 disabled:opacity-50 px-3.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <MessageCircle className="w-4 h-4 text-white shrink-0" />
                 Bagikan WA
@@ -1223,7 +1223,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                   !selectedRombel ||
                   (activeTab === 'BULANAN' && !monthlyDirty)
                 }
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#102547] hover:bg-[#17325C] border border-white/20 disabled:opacity-50 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+                className="h-10 min-w-[100px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#102547] hover:bg-[#17325C] border border-white/20 disabled:opacity-50 px-3.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Save className="w-4 h-4 shrink-0" />
                 {activeSaving ? 'Menyimpan...' : 'Simpan'}
@@ -2214,6 +2214,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
       </ModalShell>
 
       <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
         payload={sharePayload}
         onClose={() => setSharePayload(null)}
       />

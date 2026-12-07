@@ -323,16 +323,16 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
           <button
             type="button"
             onClick={handleDownloadExcel}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs sm:text-sm font-bold text-[#17325C] hover:bg-slate-50 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs sm:text-sm font-bold text-[#17325C] hover:bg-slate-50 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Unduh (.xlsx)</span>
+            <span>Unduh Excel</span>
           </button>
 
           <button
             type="button"
             onClick={handleShareAllWa}
-            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
             <span>Bagikan WA</span>
@@ -342,7 +342,7 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-[#17325C] px-4 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#0D274D] active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#17325C] px-3.5 text-xs sm:text-sm font-bold text-white hover:bg-[#0D274D] active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Tambah Link</span>

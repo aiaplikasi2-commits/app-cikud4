@@ -652,18 +652,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             <button
               type="button"
               onClick={handleDownloadSchoolProfileXlsx}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-white/90 hover:bg-white px-3 py-1.5 text-xs font-bold text-[#072636] shadow-xs cursor-pointer whitespace-nowrap"
+              className="w-24 sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/90 hover:bg-white px-2.5 text-xs font-bold text-[#072636] shadow-xs cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
-              Unduh (.xlsx)
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              Unduh
             </button>
             <button
               type="button"
               onClick={handleOpenShareSchoolProfile}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+              className="w-24 sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 text-xs font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
-              Bagikan WA
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              Kirim WA
             </button>
             <PengaturanIcon className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 drop-shadow-xs hidden sm:block" />
           </div>

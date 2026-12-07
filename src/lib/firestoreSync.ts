@@ -108,6 +108,13 @@ import type {
   NipdHistorySnapshot,
   NipdLedgerEntry,
 } from '../types/nipdValidation';
+import type {
+  ProposalDocumentData,
+  ProposalRecord,
+  ProposalStatusId,
+  ProposalTypeId,
+} from '../types/proposal';
+import { createEmptyProposalDraft } from './proposalHelpers';
 import {
   ALLOWED_CLOUD_ADMIN_EMAIL,
   auth,
@@ -145,6 +152,7 @@ const ANNOUNCEMENTS_COL_PATH = `schools/${SCHOOL_ID}/announcements`;
 const ANNOUNCEMENT_FILES_COL_PATH = `schools/${SCHOOL_ID}/announcementFiles`;
 const WORK_LINKS_COL_PATH = `schools/${SCHOOL_ID}/workLinks`;
 const NIPD_HISTORY_COL_PATH = `schools/${SCHOOL_ID}/nipdHistory`;
+const PROPOSALS_COL_PATH = `schools/${SCHOOL_ID}/proposals`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
@@ -184,6 +192,7 @@ export interface ServerSyncSnapshot {
   announcementFiles?: AnnouncementFileSyncPayload[];
   workLinks?: WorkLinkStoreSnapshot;
   nipdHistory?: NipdHistorySnapshot;
+  proposals?: ProposalRecord[];
 }
 
 export interface CloudSyncSummary {
@@ -206,6 +215,7 @@ export interface CloudSyncSummary {
     announcements?: number;
     workLinks?: number;
     nipdHistory?: number;
+    proposals?: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -227,6 +237,7 @@ export interface CloudSyncSummary {
     announcements?: number;
     workLinks?: number;
     nipdHistory?: number;
+    proposals?: number;
     assets: number;
   };
 }
@@ -2896,6 +2907,156 @@ function fromCloudNipdAuditDoc(data: DocumentData): NipdAuditEntry | null {
   };
 }
 
+function sanitizeProposalType(val: unknown): ProposalTypeId {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (
+    s === 'KEGIATAN_SEKOLAH' ||
+    s === 'BANTUAN_DANA_SARPRAS' ||
+    s === 'PERINGATAN_HARI_BESAR' ||
+    s === 'PENGADAAN_BARANG' ||
+    s === 'KEGIATAN_SISWA' ||
+    s === 'PELATIHAN_GURU' ||
+    s === 'LAINNYA'
+  ) {
+    return s;
+  }
+  return 'KEGIATAN_SEKOLAH';
+}
+
+function sanitizeProposalStatus(val: unknown): ProposalStatusId {
+  const s = String(val ?? '').trim().toUpperCase();
+  if (s === 'FINAL' || s === 'SIAP_CETAK' || s === 'DIAJUKAN') {
+    return s;
+  }
+  return 'DRAFT';
+}
+
+function sanitizeCloudProposalDocument(raw: unknown): ProposalDocumentData {
+  const base = createEmptyProposalDraft().documentData;
+  const d = (raw && typeof raw === 'object' ? raw : {}) as Partial<ProposalDocumentData>;
+  return {
+    supplementalIdentity: {
+      ...base.supplementalIdentity,
+      ...(d.supplementalIdentity || {}),
+    },
+    cover: {
+      ...base.cover,
+      ...(d.cover || {}),
+    },
+    showIdentitySection: d.showIdentitySection !== false,
+    sections: Array.isArray(d.sections) ? d.sections.slice(0, 40) : [],
+    approval: {
+      ...base.approval,
+      ...(d.approval || {}),
+    },
+    styleConfig: {
+      ...base.styleConfig,
+      ...(d.styleConfig || {}),
+    },
+    aiWarnings: Array.isArray(d.aiWarnings) ? d.aiWarnings.slice(0, 20) : [],
+  };
+}
+
+function buildProposalPayload(
+  p: ProposalRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  let promptJson = JSON.stringify(p.promptInput || {});
+  if (promptJson.length > 16000) {
+    promptJson = JSON.stringify({
+      proposalType: sanitizeProposalType(p.proposalType),
+      title: cut(p.promptInput?.title || p.title, 240),
+      purpose: cut(p.promptInput?.purpose, 1500),
+      background: cut(p.promptInput?.background, 3000),
+      recipient: cut(p.promptInput?.recipient || p.recipient, 240),
+      budgetAmount: cut(p.promptInput?.budgetAmount, 80),
+      additionalNotes: cut(p.promptInput?.additionalNotes, 1500),
+    }).slice(0, 16000);
+  }
+
+  let documentJson = JSON.stringify(p.documentData || {});
+  if (documentJson.length > 450000) {
+    const trimmed = sanitizeCloudProposalDocument(p.documentData);
+    trimmed.sections = trimmed.sections.slice(0, 20).map((sec) => ({
+      ...sec,
+      paragraphs: (sec.paragraphs || []).slice(0, 15).map((para) => cut(para, 3000)),
+    }));
+    documentJson = JSON.stringify(trimmed).slice(0, 450000);
+  }
+
+  const budgetVal = Number(p.targetBudget);
+  const safeBudget = Number.isFinite(budgetVal)
+    ? Math.max(0, Math.min(100_000_000_000, Math.round(budgetVal)))
+    : 0;
+
+  return {
+    ownerUid,
+    id: cut(p.id, 128),
+    proposalNumber: cut(p.proposalNumber, 120),
+    title: cut(p.title, 240) || 'Proposal Sekolah',
+    proposalType: sanitizeProposalType(p.proposalType),
+    status: sanitizeProposalStatus(p.status),
+    createdDate: cut(p.createdDate, 30),
+    recipient: cut(p.recipient, 240),
+    targetBudget: safeBudget,
+    createdByName: cut(p.createdByName, 120) || 'Operator',
+    promptJson,
+    documentJson,
+    clientCreatedAt: cut(p.createdAt, 64),
+    clientUpdatedAt: cut(p.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudProposalDoc(data: DocumentData): ProposalRecord | null {
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  if (!id || !title) return null;
+
+  let parsedPrompt: Record<string, unknown> = {};
+  try {
+    const raw = JSON.parse(String(data.promptJson ?? '{}'));
+    if (raw && typeof raw === 'object') parsedPrompt = raw as Record<string, unknown>;
+  } catch {
+    parsedPrompt = {};
+  }
+
+  let parsedDoc: unknown = {};
+  try {
+    parsedDoc = JSON.parse(String(data.documentJson ?? '{}'));
+  } catch {
+    parsedDoc = {};
+  }
+
+  const proposalType = sanitizeProposalType(data.proposalType);
+  const recipient = String(data.recipient ?? '');
+  return {
+    id,
+    proposalNumber: String(data.proposalNumber ?? ''),
+    title,
+    proposalType,
+    status: sanitizeProposalStatus(data.status),
+    createdDate: String(data.createdDate ?? ''),
+    recipient,
+    targetBudget: Math.max(0, Math.round(Number(data.targetBudget ?? 0) || 0)),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    promptInput: {
+      proposalType,
+      title: String(parsedPrompt.title ?? title),
+      purpose: String(parsedPrompt.purpose ?? ''),
+      background: String(parsedPrompt.background ?? ''),
+      recipient: String(parsedPrompt.recipient ?? recipient),
+      budgetAmount: String(parsedPrompt.budgetAmount ?? ''),
+      additionalNotes: String(parsedPrompt.additionalNotes ?? ''),
+    },
+    documentData: sanitizeCloudProposalDocument(parsedDoc),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -2976,6 +3137,7 @@ export async function syncSnapshotToCloud(
   announcements: number;
   workLinks: number;
   nipdHistory: number;
+  proposals: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -2998,6 +3160,7 @@ export async function syncSnapshotToCloud(
       announcements: 0,
       workLinks: 0,
       nipdHistory: 0,
+      proposals: 0,
       assets: 0,
     };
   }
@@ -3028,6 +3191,7 @@ export async function syncSnapshotToCloud(
     existingAnnouncementFiles,
     existingWorkLinks,
     existingNipdHistory,
+    existingProposals,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3052,6 +3216,7 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
     fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
     fetchExistingMap(NIPD_HISTORY_COL_PATH, ['schools', SCHOOL_ID, 'nipdHistory']),
+    fetchExistingMap(PROPOSALS_COL_PATH, ['schools', SCHOOL_ID, 'proposals']),
   ]);
 
   const ops: Array<{
@@ -3079,7 +3244,8 @@ export async function syncSnapshotToCloud(
       | 'announcement'
       | 'announcementFile'
       | 'workLink'
-      | 'nipdHistory';
+      | 'nipdHistory'
+      | 'proposal';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -3637,6 +3803,20 @@ export async function syncSnapshotToCloud(
     }
   }
 
+  // Proposal Otomatis AI
+  for (const prop of snapshot.proposals || []) {
+    if (!prop?.id || !prop?.title) continue;
+    const prev = existingProposals.get(prop.id);
+    if (prev && prev.clientUpdatedAt === prop.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${PROPOSALS_COL_PATH}/${prop.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'proposals', prop.id),
+      data: buildProposalPayload(prop, effectiveOwner, prev?.createdAt),
+      kind: 'proposal',
+    });
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -3713,6 +3893,7 @@ export async function syncSnapshotToCloud(
     announcements: 0,
     workLinks: 0,
     nipdHistory: 0,
+    proposals: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -3739,6 +3920,7 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'announcement') counts.announcements++;
       if (op.kind === 'workLink') counts.workLinks++;
       if (op.kind === 'nipdHistory') counts.nipdHistory++;
+      if (op.kind === 'proposal') counts.proposals++;
     }
     try {
       await batch.commit();
@@ -3791,6 +3973,7 @@ export async function fetchCloudSnapshot(): Promise<{
   announcementFiles: AnnouncementFileSyncPayload[];
   workLinks: WorkLinkStoreSnapshot;
   nipdHistory: NipdHistorySnapshot;
+  proposals: ProposalRecord[];
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -3867,6 +4050,7 @@ export async function fetchCloudSnapshot(): Promise<{
       announcementFiles: [],
       workLinks: emptyWorkLinks,
       nipdHistory: emptyNipdHistory,
+      proposals: [],
     };
   }
 
@@ -3902,6 +4086,7 @@ export async function fetchCloudSnapshot(): Promise<{
       announcementFiles: [],
       workLinks: emptyWorkLinks,
       nipdHistory: emptyNipdHistory,
+      proposals: [],
     };
   }
 
@@ -3929,6 +4114,7 @@ export async function fetchCloudSnapshot(): Promise<{
     announcementFilesMap,
     workLinksMap,
     nipdHistoryMap,
+    proposalsMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3953,6 +4139,7 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(ANNOUNCEMENT_FILES_COL_PATH, ['schools', SCHOOL_ID, 'announcementFiles']),
     fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
     fetchExistingMap(NIPD_HISTORY_COL_PATH, ['schools', SCHOOL_ID, 'nipdHistory']),
+    fetchExistingMap(PROPOSALS_COL_PATH, ['schools', SCHOOL_ID, 'proposals']),
   ]);
 
   const sd = schoolSnap.data();
@@ -4167,6 +4354,12 @@ export async function fetchCloudSnapshot(): Promise<{
     }
   });
 
+  const proposals: ProposalRecord[] = [];
+  proposalsMap.forEach((val) => {
+    const parsed = fromCloudProposalDoc(val);
+    if (parsed) proposals.push(parsed);
+  });
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -4224,7 +4417,8 @@ export async function fetchCloudSnapshot(): Promise<{
     announcementItems.length > 0 ||
     workLinkItems.length > 0 ||
     nipdLedger.length > 0 ||
-    nipdAudits.length > 0;
+    nipdAudits.length > 0 ||
+    proposals.length > 0;
 
   return {
     hasData,
@@ -4266,6 +4460,7 @@ export async function fetchCloudSnapshot(): Promise<{
       audits: nipdAudits,
       lastValidatedAt: nipdLastValidatedAt,
     },
+    proposals,
   };
 }
 
@@ -4313,6 +4508,7 @@ async function executeFullCloudSync(
       announcements: 0,
       workLinks: 0,
       nipdHistory: 0,
+      proposals: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -4334,6 +4530,7 @@ async function executeFullCloudSync(
       announcements: 0,
       workLinks: 0,
       nipdHistory: 0,
+      proposals: 0,
       assets: 0,
     },
   };
@@ -4369,6 +4566,7 @@ async function executeFullCloudSync(
         announcementFiles: cloud.announcementFiles,
         workLinks: cloud.workLinks,
         nipdHistory: cloud.nipdHistory,
+        proposals: cloud.proposals,
       }),
     });
 
@@ -4433,6 +4631,10 @@ async function executeFullCloudSync(
         restored?: number;
         updated?: number;
       };
+      proposals?: {
+        restored?: number;
+        updated?: number;
+      };
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -4486,6 +4688,9 @@ async function executeFullCloudSync(
     summary.restoredFromCloud.nipdHistory =
       (restoreData.nipdHistory?.restored || 0) +
       (restoreData.nipdHistory?.updated || 0);
+    summary.restoredFromCloud.proposals =
+      (restoreData.proposals?.restored || 0) +
+      (restoreData.proposals?.updated || 0);
   }
 
   if (isOperatorSession) {
@@ -4905,6 +5110,17 @@ export async function deleteWorkLinkFromCloud(linkId: string): Promise<void> {
   const path = `${WORK_LINKS_COL_PATH}/${linkId}`;
   try {
     await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'workLinks', linkId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteProposalFromCloud(proposalId: string): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || !proposalId) return;
+  const path = `${PROPOSALS_COL_PATH}/${proposalId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'proposals', proposalId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

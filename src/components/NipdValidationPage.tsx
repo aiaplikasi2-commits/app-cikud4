@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Download,
@@ -41,6 +42,8 @@ import {
   type StandardNipdPreviewResponse,
 } from '../lib/nipdValidationApi';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { AppGuideContent } from './AppGuidePanel';
 import { ModalShell } from './ModalShell';
 import { NipdValidasiIcon } from './MenuIcons';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
@@ -52,7 +55,7 @@ interface NipdValidationPageProps {
   onNavigateStudents?: () => void;
 }
 
-type MainTab = 'VALIDASI' | 'LEDGER_AUDIT';
+type MainTab = 'VALIDASI' | 'LEDGER_AUDIT' | 'PANDUAN';
 type StatusFilter = 'SEMUA' | NipdValidationStatus | 'NIPD_GANDA';
 type GeneratorTab = 'SISWA_BARU' | 'SISWA_PINDAHAN' | 'MASSAL';
 type RepairMode = 'AUTO_NEW_NIPD' | 'MANUAL_NIPD' | 'UPDATE_NISN';
@@ -156,23 +159,32 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
   const [generating, setGenerating] = useState(false);
   const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
-  const loadReport = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  const loadReport = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setErrorMsg(null);
+    }
     try {
       const data = await fetchValidationReport();
       setReport(data);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat laporan validasi NIPD.'
-      );
+      if (!silent) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Gagal memuat laporan validasi NIPD.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadReport();
+    void loadReport(false);
+    return subscribeAppDataUpdated(() => void loadReport(true), {
+      intervalMs: 25_000,
+    });
   }, [loadReport]);
 
   useEffect(() => {
@@ -684,7 +696,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
       </div>
 
       {/* Header Layar */}
-      <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#60A5FA] via-[#2563EB] to-[#1E3A8A] border border-[#93C5FD]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(30,58,138,0.42)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#60A5FA] via-[#2563EB] to-[#1E3A8A] border border-[#93C5FD]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(30,58,138,0.42)] flex flex-col gap-3">
         <div className="relative z-10 flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -699,66 +711,68 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
             <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.35)] leading-tight truncate">
               NIPD & Validasi Data Siswa
             </h1>
-            <p className="text-xs text-blue-50 mt-0.5 font-medium">
-              NIPD Valid: 9 Digit (<span className="font-mono font-bold">TTTT-KK-NNN</span> atau{' '}
-              <span className="font-mono font-bold">2122/2223/2324 dst.</span>) • Kosong atau ≠ 9 digit = INVALID •
-              Terakhir diperiksa: {formatDateTimeId(report?.lastValidatedAt)}
+            <p className="text-xs text-blue-50 mt-0.5 font-medium truncate">
+              Diperiksa: {formatDateTimeId(report?.lastValidatedAt)}
             </p>
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-2">
+        <div
+          className={`relative z-10 grid grid-cols-2 sm:grid-cols-3 ${
+            onNavigateStudents ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
+          } gap-2 w-full`}
+        >
           {onNavigateStudents && (
             <button
               type="button"
               onClick={onNavigateStudents}
-              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
             >
-              <Users className="w-4 h-4" />
-              Data Siswa
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              Siswa
             </button>
           )}
           <button
             type="button"
             disabled={scanning || loading}
             onClick={handleRunScan}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 border border-white/25 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 border border-white/25 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <RefreshCw className={`w-4 h-4 ${scanning ? 'animate-spin' : ''}`} />
-            {scanning ? 'Memeriksa...' : 'Periksa Semua Data'}
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Proses...' : 'Periksa'}
           </button>
           <button
             type="button"
             onClick={() => openGeneratorModal('SISWA_BARU')}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#1E3A8A] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-2.5 text-xs font-bold text-[#1E3A8A] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            Buat NIPD Otomatis
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            Buat NIPD
           </button>
           <button
             type="button"
             disabled={!report}
             onClick={handleDownloadExcel}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4" />
-            Unduh (.xlsx)
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            Unduh
           </button>
           <button
             type="button"
             disabled={!report}
             onClick={handleShareWhatsApp}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/40 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/40 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <MessageCircle className="w-4 h-4" />
-            Bagikan WA
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            Kirim WA
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <Printer className="w-4 h-4" />
+            <Printer className="w-3.5 h-3.5 shrink-0" />
             Cetak
           </button>
         </div>
@@ -892,39 +906,52 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
 
       {/* Tab Utama */}
       <div className="print-hidden flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200 p-2 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setActiveTab('VALIDASI')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'VALIDASI'
                 ? 'bg-[#1D63D8] text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <ClipboardCheck className="w-4 h-4" />
-            Hasil Validasi Siswa
+            <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
+            Validasi
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('LEDGER_AUDIT')}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'LEDGER_AUDIT'
                 ? 'bg-[#1D63D8] text-white'
                 : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
-            <History className="w-4 h-4" />
-            Buku Induk & Log Audit
+            <History className="w-3.5 h-3.5 shrink-0" />
+            Buku Induk
           </button>
         </div>
 
-        <div className="text-[11px] text-slate-500 px-2 hidden sm:block">
-          Aturan Permanen: NIPD tidak berubah saat naik kelas & nomor bekas tidak dipakai ulang
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={() => setActiveTab('PANDUAN')}
+            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === 'PANDUAN'
+                ? 'bg-[#1D63D8] text-white'
+                : 'border border-blue-200 bg-blue-50 text-[#1D63D8] hover:bg-blue-100'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            Panduan Aplikasi
+          </button>
         </div>
       </div>
 
-      {loading ? (
+      {activeTab === 'PANDUAN' ? (
+        <AppGuideContent />
+      ) : loading ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
           Memeriksa data siswa dan validasi NIPD...
         </div>
@@ -1096,8 +1123,8 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
             <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
               <p className="text-sm font-semibold text-slate-700">
                 {report.totalStudents === 0
-                  ? 'Belum ada data siswa di database sekolah. Gunakan tombol "Buat NIPD Otomatis" atau import Dapodik.'
-                  : 'Tidak ada data siswa pada filter ini.'}
+                  ? 'Belum ada data siswa.'
+                  : 'Tidak ada data yang cocok.'}
               </p>
             </div>
           ) : (
@@ -1293,19 +1320,19 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                           <button
                             type="button"
                             onClick={() => setDetailRow(row)}
-                            className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 text-xs font-semibold text-blue-700 cursor-pointer"
+                            className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-semibold text-blue-700 cursor-pointer whitespace-nowrap"
                           >
-                            <Info className="w-3.5 h-3.5" />
-                            Detail Masalah
+                            <Info className="w-3.5 h-3.5 shrink-0" />
+                            Detail
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => openRepairModal(row)}
-                          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                          className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
                         >
-                          <Wrench className="w-3.5 h-3.5" />
-                          Perbaiki Data
+                          <Wrench className="w-3.5 h-3.5 shrink-0" />
+                          Perbaiki
                         </button>
                       </div>
                     </article>

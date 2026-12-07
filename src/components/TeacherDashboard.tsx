@@ -1,15 +1,17 @@
-import React from 'react';
-import { AlertCircle, LogOut } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertCircle, BookOpen, LogOut } from 'lucide-react';
 import type { AuthUser, PublicSchoolInfo } from '../types/auth';
 import { SchoolHeader } from './SchoolHeader';
 import { GURU_MENU_ITEMS, MenuGrid, MenuItem } from './MenuGrid';
 import { AdminAvatarIcon } from './MenuIcons';
 import { AgendaReminderBanner } from './AgendaReminderBanner';
+import { AppGuideModal } from './AppGuidePanel';
 
 interface TeacherDashboardProps {
   user: AuthUser;
   school: PublicSchoolInfo;
   selectedMenuId: string | null;
+  refreshSignal?: number;
   onSelectMenu: (menu: MenuItem) => void;
   onOpenProfil?: () => void;
   onLogout: () => void;
@@ -20,11 +22,13 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   user,
   school,
   selectedMenuId,
+  refreshSignal,
   onSelectMenu,
   onOpenProfil,
   onLogout,
   loggingOut = false,
 }) => {
+  const [guideOpen, setGuideOpen] = useState(false);
   const assignedClass = (user.assignedClass || '').trim();
 
   return (
@@ -46,7 +50,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         aria-label="Informasi Akun Guru"
         className="rounded-2xl bg-white/92 backdrop-blur-md border border-white/90 shadow-[0_6px_24px_rgba(15,35,66,0.06)] p-3 sm:p-4 space-y-2.5"
       >
-        <div className="flex items-center justify-between gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <AdminAvatarIcon className="w-10 h-10 sm:w-11 sm:h-11 shrink-0" />
             <div className="min-w-0">
@@ -75,15 +79,25 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            disabled={loggingOut}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#FF5B4D] to-[#DC3026] hover:brightness-105 disabled:opacity-60 px-3 sm:px-4 py-2 text-xs font-bold text-white shadow-[0_4px_14px_rgba(220,48,38,0.28)] active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap min-h-[44px] sm:min-h-[40px]"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>{loggingOut ? 'Keluar...' : 'Logout'}</span>
-          </button>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-bold text-[#1D63D8] active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Panduan</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              disabled={loggingOut}
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-[#FF5B4D] to-[#DC3026] hover:brightness-105 disabled:opacity-60 px-3 text-xs font-bold text-white shadow-[0_4px_14px_rgba(220,48,38,0.28)] active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>{loggingOut ? 'Keluar...' : 'Logout'}</span>
+            </button>
+          </div>
         </div>
 
         {!assignedClass && (
@@ -106,7 +120,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       </section>
 
       {/* Pengingat Agenda Hari Ini & Besok (Informasi) */}
-      <AgendaReminderBanner />
+      <AgendaReminderBanner refreshSignal={refreshSignal} />
 
       {/* Menu Khusus Guru */}
       <MenuGrid
@@ -114,6 +128,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         selectedMenuId={selectedMenuId}
         onSelectMenu={onSelectMenu}
       />
+
+      <AppGuideModal isOpen={guideOpen} onClose={() => setGuideOpen(false)} />
     </div>
   );
 };

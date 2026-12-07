@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { AgendaRecord, AgendaSummary } from '../types/agenda';
 import { fetchAgendaSummary } from '../lib/agendaApi';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import {
   AGENDA_STATUS_META,
   formatAgendaDateShort,
@@ -34,18 +35,27 @@ export const AgendaReminderBanner: React.FC<AgendaReminderBannerProps> = ({
 
   useEffect(() => {
     let active = true;
-    fetchAgendaSummary()
-      .then((res) => {
-        if (!active) return;
-        setSummary(res.summary);
-        setLoaded(true);
-      })
-      .catch(() => {
-        if (!active) return;
-        setLoaded(true);
-      });
+    const loadLatest = () => {
+      fetchAgendaSummary()
+        .then((res) => {
+          if (!active) return;
+          setSummary(res.summary);
+          setLoaded(true);
+        })
+        .catch(() => {
+          if (!active) return;
+          setLoaded(true);
+        });
+    };
+
+    loadLatest();
+    const unsubscribe = subscribeAppDataUpdated(loadLatest, {
+      intervalMs: 20_000,
+    });
+
     return () => {
       active = false;
+      unsubscribe();
     };
   }, [refreshSignal]);
 

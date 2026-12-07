@@ -28,6 +28,7 @@ import {
   markAdminNotificationRead,
 } from '../lib/notificationApi';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
@@ -116,25 +117,38 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
     | null
   >(null);
 
-  const loadNotifications = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await listAdminNotifications();
-      setItems(res.notifications);
-      setUnreadCount(res.unreadCount);
-      onUnreadCountChange?.(res.unreadCount);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat pusat notifikasi Admin.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [onUnreadCountChange]);
+  const loadNotifications = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg(null);
+      }
+      try {
+        const res = await listAdminNotifications();
+        setItems(res.notifications);
+        setUnreadCount(res.unreadCount);
+        onUnreadCountChange?.(res.unreadCount);
+      } catch (err) {
+        if (!silent) {
+          setErrorMsg(
+            err instanceof Error ? err.message : 'Gagal memuat pusat notifikasi Admin.'
+          );
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [onUnreadCountChange]
+  );
 
   useEffect(() => {
-    loadNotifications();
+    void loadNotifications(false);
+    return subscribeAppDataUpdated(
+      () => {
+        void loadNotifications(true);
+      },
+      { intervalMs: 20_000 }
+    );
   }, [loadNotifications]);
 
   const readCount = useMemo(
@@ -331,33 +345,33 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
           </div>
         </div>
 
-        <div className="relative z-10 self-start sm:self-center flex flex-wrap items-center gap-2 shrink-0">
+        <div className="relative z-10 w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleDownloadExcel}
             disabled={loading || bulkBusy}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 disabled:opacity-60 px-3 py-2 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap min-h-[40px]"
+            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 disabled:opacity-60 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
-            Unduh (.xlsx)
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>Unduh</span>
           </button>
           <button
             type="button"
             onClick={handleShareWhatsApp}
             disabled={loading || bulkBusy}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 border border-emerald-300/40 disabled:opacity-60 px-3 py-2 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap min-h-[40px]"
+            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 border border-emerald-300/40 disabled:opacity-60 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <MessageCircle className="w-3.5 h-3.5" />
-            Bagikan WA
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>Kirim WA</span>
           </button>
           <button
             type="button"
-            onClick={loadNotifications}
+            onClick={() => void loadNotifications(false)}
             disabled={loading || bulkBusy}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap min-h-[40px]"
+            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 disabled:opacity-60 px-2.5 text-xs font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Muat Ulang
+            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
+            <span>Segarkan</span>
           </button>
         </div>
       </div>

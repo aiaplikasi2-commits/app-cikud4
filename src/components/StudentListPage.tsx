@@ -530,15 +530,15 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
             type="button"
             disabled={students.length === 0}
             onClick={handleDownloadStudentsExcel}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <Download className="w-4 h-4" />
-            Unduh (.xlsx)
+            Unduh Excel
           </button>
           <button
             type="button"
             onClick={handleShareStudentsWa}
-            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 border border-white/25 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 border border-white/25 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <MessageCircle className="w-4 h-4" />
             Bagikan WA
@@ -547,10 +547,10 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
             <button
               type="button"
               onClick={onNavigateMutations}
-              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
             >
               <ArrowRightLeft className="w-4 h-4" />
-              Rekap Mutasi
+              Mutasi
             </button>
           )}
           {isOperator && (
@@ -559,16 +559,16 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                 <button
                   type="button"
                   onClick={onNavigateNipdValidation}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  Validasi NIPD
+                  Cek NIPD
                 </button>
               )}
               <button
                 type="button"
                 onClick={handleOpenAccountsModal}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <KeyRound className="w-4 h-4" />
                 Akun Siswa
@@ -577,10 +577,10 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                 <button
                   type="button"
                   onClick={handleOpenPromote}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <ArrowRightLeft className="w-4 h-4" />
-                  Naik / Pindah Rombel
+                  Naik Rombel
                 </button>
               )}
               {totalAll > 0 && (
@@ -590,7 +590,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                     setDeleteAllConfirmText('');
                     setDeleteAllOpen(true);
                   }}
-                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 border border-white/25 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 border border-white/25 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <Trash2 className="w-4 h-4" />
                   Hapus Semua
@@ -599,7 +599,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-4 h-4" />
                 Import Excel
@@ -610,7 +610,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                   setEditingStudent(null);
                   setFormOpen(true);
                 }}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3 text-xs sm:text-sm font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 Tambah

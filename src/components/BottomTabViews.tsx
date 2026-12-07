@@ -34,6 +34,7 @@ import {
   getTeacherCareerSummary,
 } from '../lib/teacherCareer';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { AppGuideModal } from './AppGuidePanel';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 export type BottomTabId = 'profil';
@@ -51,6 +52,7 @@ export type AppNavigationTarget =
   | 'tendik'
   | 'surat'
   | 'sppd'
+  | 'proposal'
   | 'agenda-harian'
   | 'laporan'
   | 'keuangan'
@@ -177,6 +179,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
   const [waSharePayload, setWaSharePayload] = useState<WhatsAppSharePayload | null>(null);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const careerSummary = useMemo(
     () => (linkedTeacher ? getTeacherCareerSummary(linkedTeacher) : null),
@@ -466,22 +469,30 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0 ml-auto">
+          <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 sm:ml-auto">
             <button
               type="button"
               onClick={handleDownloadOwnProfile}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5 text-[#1D63D8]" />
-              Download (.xlsx)
+              <Download className="w-3.5 h-3.5 text-[#1D63D8] shrink-0" />
+              <span>Unduh</span>
             </button>
             <button
               type="button"
               onClick={handleShareOwnProfileWa}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap min-h-[40px]"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
-              Bagikan WA
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>Kirim WA</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 text-xs font-bold text-[#1D63D8] cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <span>Panduan</span>
             </button>
             {isOperator && onNavigate && (
               <button
@@ -492,9 +503,9 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
                     ? `Notifikasi Admin (${unreadNotifCount} belum dibaca)`
                     : 'Notifikasi Admin'
                 }
-                className="relative inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 px-3 py-2 text-xs font-bold text-[#17325C] transition-colors cursor-pointer min-h-[40px] whitespace-nowrap"
+                className="relative w-full sm:w-32 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 px-2.5 text-xs font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Bell className="w-4 h-4 text-[#1D63D8]" />
+                <Bell className="w-4 h-4 text-[#1D63D8] shrink-0" />
                 <span>Notifikasi</span>
                 {unreadNotifCount > 0 && (
                   <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] rounded-full bg-rose-600 px-1 text-[10px] font-extrabold text-white tabular-nums">
@@ -507,10 +518,10 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
               type="button"
               onClick={onLogout}
               disabled={loggingOut}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-rose-700 cursor-pointer whitespace-nowrap shrink-0 min-h-[40px]"
+              className="col-span-2 sm:col-span-1 w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-60 px-2.5 text-xs font-bold text-rose-700 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              {loggingOut ? 'Keluar...' : 'Logout'}
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>{loggingOut ? 'Keluar...' : 'Logout'}</span>
             </button>
           </div>
         </div>
@@ -1267,6 +1278,11 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
         isOpen={Boolean(waSharePayload)}
         onClose={() => setWaSharePayload(null)}
         payload={waSharePayload}
+      />
+
+      <AppGuideModal
+        isOpen={guideOpen}
+        onClose={() => setGuideOpen(false)}
       />
     </div>
   );

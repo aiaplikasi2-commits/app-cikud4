@@ -108,6 +108,8 @@ export interface SppdListResponse {
   kopContext: SppdKopContext;
 }
 
+export const DEFAULT_SPPD_BUDGET_ACCOUNT_CODE = '5.1.2.88.88.8888.760';
+
 export const DEFAULT_SPPD_EXAMINATION_NOTE =
   'Telah diperiksa dengan keterangan bahwa perjalanan tersebut atas perintah dan semata-mata untuk kepentingan jabatan dalam waktu yang sesingkat-singkatnya.';
 

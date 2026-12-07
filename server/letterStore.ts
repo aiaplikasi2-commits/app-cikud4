@@ -23,8 +23,17 @@ function cleanStr(val: unknown): string {
   return val.trim();
 }
 
+function normalizeLetterNumberKey(letterNumber: string): string {
+  return letterNumber
+    .trim()
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 function sanitizeLetterType(val: unknown): LetterTypeId {
   if (val === 'SUKET_PINDAH_SEKOLAH') return 'SUKET_PINDAH_SEKOLAH';
+  if (val === 'SURAT_TUGAS') return 'SURAT_TUGAS';
   if (val === 'SURAT_LAIN_LAIN') return 'SURAT_LAIN_LAIN';
   return 'SUKET_SISWA_DITERIMA';
 }
@@ -88,6 +97,20 @@ function sanitizeLetterData(
     customSignerPosition: cleanStr(input?.customSignerPosition),
     customSignerName: cleanStr(input?.customSignerName),
     customSignerNip: cleanStr(input?.customSignerNip),
+    signerRankGrade: cleanStr(input?.signerRankGrade),
+    assigneeTeacherId:
+      typeof input?.assigneeTeacherId === 'string' && input.assigneeTeacherId.trim()
+        ? input.assigneeTeacherId.trim()
+        : null,
+    assigneeName: cleanStr(input?.assigneeName),
+    assigneeNipNik: cleanStr(input?.assigneeNipNik),
+    assigneePosition: cleanStr(input?.assigneePosition),
+    taskDescription: cleanStr(input?.taskDescription),
+    taskStartDate: cleanStr(input?.taskStartDate),
+    taskEndDate: cleanStr(input?.taskEndDate),
+    taskClosingClause:
+      cleanStr(input?.taskClosingClause) ||
+      'Demikian surat tugas ini saya buat dengan sebenarnya dengan harapan dapat melaksanakan tugas tersebut dengan sebaik – baiknya dan penuh rasa tanggung jawab.',
   };
 }
 
@@ -97,6 +120,9 @@ function getTitleForType(
 ): string {
   if (type === 'SUKET_PINDAH_SEKOLAH') {
     return 'Surat Keterangan Pindah Sekolah';
+  }
+  if (type === 'SURAT_TUGAS') {
+    return 'Surat Tugas';
   }
   if (type === 'SURAT_LAIN_LAIN') {
     return cleanStr(data?.customTitle) || 'Surat Lain-lain';
@@ -108,6 +134,9 @@ function getRecipientForRecord(
   type: LetterTypeId,
   data: StudentAcceptedLetterData
 ): string {
+  if (type === 'SURAT_TUGAS') {
+    return cleanStr(data.assigneeName) || 'Pegawai';
+  }
   if (type === 'SURAT_LAIN_LAIN') {
     const firstRecipientLine = data.customRecipient
       .split(/\r?\n/)
@@ -197,6 +226,10 @@ export function createLetterStore(storageDir: string) {
           (item.data.customRecipient || '').toLowerCase().includes(search) ||
           (item.data.customBody || '').toLowerCase().includes(search) ||
           (item.data.customSignerName || '').toLowerCase().includes(search) ||
+          (item.data.assigneeName || '').toLowerCase().includes(search) ||
+          (item.data.assigneeNipNik || '').toLowerCase().includes(search) ||
+          (item.data.assigneePosition || '').toLowerCase().includes(search) ||
+          (item.data.taskDescription || '').toLowerCase().includes(search) ||
           item.title.toLowerCase().includes(search)
         );
       })
@@ -218,7 +251,11 @@ export function createLetterStore(storageDir: string) {
     return found;
   }
 
-  function validatePayload(payload: Partial<LetterInputPayload>): {
+  function validatePayload(
+    payload: Partial<LetterInputPayload>,
+    all: LetterRecord[],
+    excludeId?: string
+  ): {
     type: LetterTypeId;
     data: StudentAcceptedLetterData;
   } {
@@ -228,7 +265,30 @@ export function createLetterStore(storageDir: string) {
     if (!data.letterNumber) {
       throw new LetterStoreError(400, 'Nomor surat wajib diisi.');
     }
-    if (type === 'SURAT_LAIN_LAIN') {
+    const targetKey = normalizeLetterNumberKey(data.letterNumber);
+    const duplicate = all.find(
+      (item) =>
+        item.id !== excludeId &&
+        normalizeLetterNumberKey(item.letterNumber) === targetKey
+    );
+    if (duplicate) {
+      throw new LetterStoreError(
+        409,
+        `Nomor surat "${data.letterNumber}" sudah ada di arsip (${duplicate.title} — ${duplicate.recipientName}). Gunakan nomor surat berbeda agar tidak ganda.`
+      );
+    }
+
+    if (type === 'SURAT_TUGAS') {
+      if (!data.assigneeName) {
+        throw new LetterStoreError(
+          400,
+          'Nama pegawai yang ditugaskan wajib diisi.'
+        );
+      }
+      if (!data.taskDescription) {
+        throw new LetterStoreError(400, 'Uraian tugas wajib diisi.');
+      }
+    } else if (type === 'SURAT_LAIN_LAIN') {
       if (!data.customTitle) {
         throw new LetterStoreError(400, 'Judul surat wajib diisi.');
       }
@@ -242,8 +302,8 @@ export function createLetterStore(storageDir: string) {
   }
 
   function createLetter(input: Partial<LetterInputPayload>): LetterRecord {
-    const { type, data } = validatePayload(input);
     const all = readAll();
+    const { type, data } = validatePayload(input, all);
     const nowIso = new Date().toISOString();
 
     const record: LetterRecord = {
@@ -252,7 +312,10 @@ export function createLetterStore(storageDir: string) {
       title: getTitleForType(type, data),
       letterNumber: data.letterNumber,
       letterDate: data.letterDate,
-      studentId: type === 'SURAT_LAIN_LAIN' ? null : data.studentId,
+      studentId:
+        type === 'SURAT_LAIN_LAIN' || type === 'SURAT_TUGAS'
+          ? null
+          : data.studentId,
       recipientName: getRecipientForRecord(type, data),
       data,
       createdAt: nowIso,
@@ -274,7 +337,7 @@ export function createLetterStore(storageDir: string) {
       throw new LetterStoreError(404, 'Arsip surat tidak ditemukan.');
     }
 
-    const { type, data } = validatePayload(input);
+    const { type, data } = validatePayload(input, all, id);
     const existing = all[idx];
     const updated: LetterRecord = {
       ...existing,
@@ -282,7 +345,10 @@ export function createLetterStore(storageDir: string) {
       title: getTitleForType(type, data),
       letterNumber: data.letterNumber,
       letterDate: data.letterDate,
-      studentId: type === 'SURAT_LAIN_LAIN' ? null : data.studentId,
+      studentId:
+        type === 'SURAT_LAIN_LAIN' || type === 'SURAT_TUGAS'
+          ? null
+          : data.studentId,
       recipientName: getRecipientForRecord(type, data),
       data,
       createdAt: existing.createdAt,
@@ -324,9 +390,11 @@ export function createLetterStore(storageDir: string) {
       const type = sanitizeLetterType(item.type);
       const data = sanitizeLetterData(item.data);
       const hasPrimaryContent =
-        type === 'SURAT_LAIN_LAIN'
-          ? Boolean(data.customTitle || data.customBody)
-          : Boolean(data.studentName);
+        type === 'SURAT_TUGAS'
+          ? Boolean(data.assigneeName || data.taskDescription)
+          : type === 'SURAT_LAIN_LAIN'
+            ? Boolean(data.customTitle || data.customBody)
+            : Boolean(data.studentName);
       if (!id || !data.letterNumber || !hasPrimaryContent) continue;
 
       const nowIso = new Date().toISOString();
@@ -336,7 +404,10 @@ export function createLetterStore(storageDir: string) {
         title: String(item.title ?? '').trim() || getTitleForType(type, data),
         letterNumber: data.letterNumber,
         letterDate: data.letterDate,
-        studentId: type === 'SURAT_LAIN_LAIN' ? null : data.studentId,
+        studentId:
+          type === 'SURAT_LAIN_LAIN' || type === 'SURAT_TUGAS'
+            ? null
+            : data.studentId,
         recipientName:
           String(item.recipientName ?? '').trim() ||
           getRecipientForRecord(type, data),
@@ -347,6 +418,12 @@ export function createLetterStore(storageDir: string) {
 
       const existingIdx = byId.get(id);
       if (existingIdx === undefined) {
+        const duplicateNum = all.some(
+          (r) =>
+            normalizeLetterNumberKey(r.letterNumber) ===
+            normalizeLetterNumberKey(normalized.letterNumber)
+        );
+        if (duplicateNum) continue;
         byId.set(id, all.length);
         all.push(normalized);
         restored++;
@@ -401,7 +478,9 @@ export function createLetterStore(storageDir: string) {
       all[i] = {
         ...letter,
         recipientName:
-          letter.type === 'SURAT_LAIN_LAIN' ? letter.recipientName : nextName,
+          letter.type === 'SURAT_LAIN_LAIN' || letter.type === 'SURAT_TUGAS'
+            ? letter.recipientName
+            : nextName,
         data: {
           ...letter.data,
           studentName: nextName,

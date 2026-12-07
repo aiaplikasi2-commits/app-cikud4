@@ -718,11 +718,11 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs shrink-0">
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs shrink-0 gap-1">
           <button
             type="button"
             onClick={() => setActiveTab('INVENTARIS')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+            className={`h-9 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'INVENTARIS'
                 ? 'bg-[#1D63D8] text-white'
                 : 'text-slate-600 hover:text-slate-900'
@@ -734,7 +734,7 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('PERPUSTAKAAN')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+            className={`h-9 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === 'PERPUSTAKAAN'
                 ? 'bg-[#1D63D8] text-white'
                 : 'text-slate-600 hover:text-slate-900'
@@ -891,32 +891,50 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      downloadWorkbookXlsx(`inventaris-sarpras-${todayIso}.xlsx`, [
-                        {
-                          name: 'Inventaris Sarpras',
-                          rows: inventoryItems.map((item, idx) => ({
-                            No: idx + 1,
-                            'Kode Barang': item.itemCode,
-                            'Nama Barang': item.name,
-                            Kategori: item.category,
-                            Lokasi: item.roomLocation || '-',
-                            Jumlah: item.quantity,
-                            Satuan: item.unit,
-                            Kondisi: item.condition,
-                            'Tahun Perolehan': item.acquisitionYear,
-                            'Sumber Dana': item.fundSource,
-                            'Nilai Satuan': item.unitValue,
-                            Catatan: item.notes || '-',
-                          })),
-                        },
-                      ]);
+                      downloadWorkbookXlsx({
+                        filename: `inventaris-sarpras-${todayIso}.xlsx`,
+                        sheets: [
+                          {
+                            name: 'Inventaris Sarpras',
+                            title: 'LAPORAN INVENTARIS SARPRAS SEKOLAH',
+                            headers: [
+                              'No',
+                              'Kode Barang',
+                              'Nama Barang',
+                              'Kategori',
+                              'Lokasi',
+                              'Jumlah',
+                              'Satuan',
+                              'Kondisi',
+                              'Tahun Perolehan',
+                              'Sumber Dana',
+                              'Nilai Satuan',
+                              'Catatan',
+                            ],
+                            rows: inventoryItems.map((item, idx) => [
+                              idx + 1,
+                              item.itemCode,
+                              item.name,
+                              item.category,
+                              item.roomLocation || '-',
+                              item.quantity,
+                              item.unit,
+                              item.condition,
+                              item.acquisitionYear,
+                              item.fundSource,
+                              item.unitValue,
+                              item.notes || '-',
+                            ]),
+                          },
+                        ],
+                      });
                       setSuccessMsg('Daftar inventaris (.xlsx) berhasil diunduh.');
                     }}
                     disabled={inventoryItems.length === 0}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
+                    className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Unduh (.xlsx)</span>
+                    <span>Unduh Excel</span>
                   </button>
                 )}
                 <button
@@ -949,14 +967,14 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                       title: 'Bagikan Inventaris Sarpras',
                       subtitle: `${inventoryItems.length} barang tercatat`,
                       message: formatWhatsAppReport({
-                        schoolName: settings.schoolName || 'Sekolah',
+                        schoolName: settings.identity.schoolName || 'Sekolah',
                         title: 'LAPORAN INVENTARIS SARPRAS SEKOLAH',
                         lines,
                       }),
                     });
                   }}
                   disabled={inventoryItems.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Bagikan WA</span>
@@ -967,7 +985,7 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                       type="button"
                       onClick={() => void handleExportInvExcel()}
                       disabled={exportingInv}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
+                      className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
                     >
                       <FileSpreadsheet className="w-4 h-4" />
                       <span>Export Excel</span>
@@ -975,7 +993,7 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                     <button
                       type="button"
                       onClick={openCreateInvModal}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                      className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Tambah Barang</span>
@@ -1119,45 +1137,74 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    downloadWorkbookXlsx(`perpustakaan-sekolah-${todayIso}.xlsx`, [
-                      {
-                        name: 'Katalog Buku',
-                        rows: books.map((b, idx) => ({
-                          No: idx + 1,
-                          'Kode Buku': b.bookCode,
-                          Judul: b.title,
-                          Pengarang: b.author || '-',
-                          Penerbit: b.publisher || '-',
-                          Kategori: b.category,
-                          'Total Stok': b.totalStock,
-                          Dipinjam: b.borrowedCount,
-                          Tersedia: b.availableStock,
-                          'Lokasi Rak': b.shelfLocation || '-',
-                        })),
-                      },
-                      {
-                        name: 'Sirkulasi Peminjaman',
-                        rows: loans.map((l, idx) => ({
-                          No: idx + 1,
-                          Peminjam: l.borrowerName,
-                          Tipe: l.borrowerType,
-                          'Kelas/Jabatan': l.borrowerClassOrRole || '-',
-                          'Judul Buku': l.bookTitle,
-                          Jumlah: l.quantity,
-                          'Tgl Pinjam': l.loanDate,
-                          'Jatuh Tempo': l.dueDate || '-',
-                          Status: l.status,
-                          Catatan: l.notes || '-',
-                        })),
-                      },
-                    ]);
+                    downloadWorkbookXlsx({
+                      filename: `perpustakaan-sekolah-${todayIso}.xlsx`,
+                      sheets: [
+                        {
+                          name: 'Katalog Buku',
+                          title: 'KATALOG BUKU PERPUSTAKAAN',
+                          headers: [
+                            'No',
+                            'Kode Buku',
+                            'Judul',
+                            'Pengarang',
+                            'Penerbit',
+                            'Kategori',
+                            'Total Stok',
+                            'Dipinjam',
+                            'Tersedia',
+                            'Lokasi Rak',
+                          ],
+                          rows: books.map((b, idx) => [
+                            idx + 1,
+                            b.bookCode,
+                            b.title,
+                            b.author || '-',
+                            b.publisher || '-',
+                            b.category,
+                            b.totalStock,
+                            b.borrowedCount,
+                            b.availableStock,
+                            b.shelfLocation || '-',
+                          ]),
+                        },
+                        {
+                          name: 'Sirkulasi Peminjaman',
+                          title: 'SIRKULASI PEMINJAMAN BUKU',
+                          headers: [
+                            'No',
+                            'Peminjam',
+                            'Tipe',
+                            'Kelas/Jabatan',
+                            'Judul Buku',
+                            'Jumlah',
+                            'Tgl Pinjam',
+                            'Jatuh Tempo',
+                            'Status',
+                            'Catatan',
+                          ],
+                          rows: loans.map((l, idx) => [
+                            idx + 1,
+                            l.borrowerName,
+                            l.borrowerType,
+                            l.borrowerClassOrRole || '-',
+                            l.bookTitle,
+                            l.quantity,
+                            l.loanDate,
+                            l.dueDate || '-',
+                            l.status,
+                            l.notes || '-',
+                          ]),
+                        },
+                      ],
+                    });
                     setSuccessMsg('Data katalog & peminjaman perpustakaan (.xlsx) berhasil diunduh.');
                   }}
                   disabled={books.length === 0 && loans.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Unduh (.xlsx)</span>
+                  <span>Unduh Excel</span>
                 </button>
                 <button
                   type="button"
@@ -1182,14 +1229,14 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                       title: 'Bagikan Data Perpustakaan',
                       subtitle: `${books.length} judul · ${loans.length} transaksi`,
                       message: formatWhatsAppReport({
-                        schoolName: settings.schoolName || 'Sekolah',
+                        schoolName: settings.identity.schoolName || 'Sekolah',
                         title: 'LAPORAN KATALOG & SIRKULASI PERPUSTAKAAN',
                         lines,
                       }),
                     });
                   }}
                   disabled={books.length === 0 && loans.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
                 >
                   <MessageCircle className="w-4 h-4" />
                   <span>Bagikan WA</span>
@@ -1198,16 +1245,16 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                   type="button"
                   onClick={() => openLoanModal()}
                   disabled={books.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-sky-900 cursor-pointer whitespace-nowrap"
+                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 px-3 text-xs font-bold text-sky-900 cursor-pointer whitespace-nowrap"
                 >
                   <BookPlus className="w-4 h-4" />
-                  <span>Catat Peminjaman</span>
+                  <span>Catat Pinjam</span>
                 </button>
                 {isOperator && (
                   <button
                     type="button"
                     onClick={openCreateBookModal}
-                    className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                    className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Tambah Buku</span>
@@ -2021,6 +2068,7 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
       </ModalShell>
 
       <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
         payload={sharePayload}
         onClose={() => setSharePayload(null)}
       />

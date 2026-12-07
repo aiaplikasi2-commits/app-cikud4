@@ -41,15 +41,21 @@ import {
 import { previewNextNipd } from '../lib/mutationApi';
 import {
   applyStudentToLetterData,
+  applyTeacherToSuratTugasData,
+  buildSuratTugasParagraph,
   createDefaultLetterData,
+  DEFAULT_SURAT_TUGAS_CLOSING,
   formatIndonesianFullDate,
   generateDefaultLetterNumber,
+  normalizeLetterNumberKey,
   resolveCustomLetterSigner,
+  resolveSuratTugasSigner,
 } from '../lib/letterHelpers';
 import { downloadLetterPdf } from '../lib/letterPdf';
 import { SuratKeteranganDiterimaPreview } from './SuratKeteranganDiterimaPreview';
 import { SuratPindahSekolahPreview } from './SuratPindahSekolahPreview';
 import { SuratLainLainPreview } from './SuratLainLainPreview';
+import { SuratTugasPreview } from './SuratTugasPreview';
 import { ModalShell } from './ModalShell';
 import { DinasReportModal } from './DinasReportModal';
 import { SuratIcon } from './MenuIcons';
@@ -103,6 +109,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
 
   // Saved letters archive state
   const [letters, setLetters] = useState<LetterRecord[]>([]);
+  const [allArchiveRecords, setAllArchiveRecords] = useState<LetterRecord[]>([]);
   const [totalLetters, setTotalLetters] = useState(0);
   const [nextSeq, setNextSeq] = useState(1);
   const [archiveSearch, setArchiveSearch] = useState('');
@@ -116,7 +123,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [loadingStudents, setLoadingStudents] = useState(true);
   const [loadingStudentDetail, setLoadingStudentDetail] = useState(false);
 
-  // Linked teacher/tendik directory for custom letters (Surat Tugas, etc.)
+  // Linked teacher/tendik directory for Surat Tugas & custom letters
   const [teacherOptions, setTeacherOptions] = useState<TeacherListItem[]>([]);
   const [selectedTeacherId, setSelectedTeacherId] = useState('');
   const [loadingTeachers, setLoadingTeachers] = useState(true);
@@ -139,6 +146,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [formData, setFormData] = useState<StudentAcceptedLetterData>(() =>
     createDefaultLetterData(settings, 1)
   );
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [generatingNipd, setGeneratingNipd] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -152,6 +160,26 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
+  const existingLetterNumbers = useMemo(
+    () =>
+      allArchiveRecords
+        .filter((item) => item.id !== editingId)
+        .map((item) => item.letterNumber),
+    [allArchiveRecords, editingId]
+  );
+
+  const duplicateLetterRecord = useMemo(() => {
+    const key = normalizeLetterNumberKey(formData.letterNumber);
+    if (!key) return null;
+    return (
+      allArchiveRecords.find(
+        (item) =>
+          item.id !== editingId &&
+          normalizeLetterNumberKey(item.letterNumber) === key
+      ) ?? null
+    );
+  }, [allArchiveRecords, editingId, formData.letterNumber]);
+
   const missingSettingsFields: string[] = [];
   if (!settings.identity.schoolName?.trim()) missingSettingsFields.push('Nama Sekolah');
   if (!settings.principal.name?.trim()) missingSettingsFields.push('Kepala Sekolah');
@@ -160,6 +188,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     async (searchValue?: string, typeValue?: 'ALL' | LetterTypeId) => {
       setLoadingArchive(true);
       const effectiveType = typeValue ?? archiveTypeFilter;
+      const trimmedSearch = (searchValue ?? '').trim();
       try {
         const res = await listLetters({
           type: effectiveType === 'ALL' ? undefined : effectiveType,
@@ -168,21 +197,40 @@ export const LettersPage: React.FC<LettersPageProps> = ({
         setLetters(res.letters);
         setTotalLetters(res.totalAll);
         setNextSeq(res.nextSequenceNumber);
+
+        let fullRecords = res.letters;
+        if (effectiveType !== 'ALL' || trimmedSearch !== '') {
+          const fullRes = await listLetters();
+          fullRecords = fullRes.letters;
+        }
+        setAllArchiveRecords(fullRecords);
+        const usedNumbers = fullRecords.map((item) => item.letterNumber);
+
         setFormData((prev) => {
           if (editingId) return prev;
-          if (
-            prev.letterNumber.startsWith('421.2/001/') &&
-            res.nextSequenceNumber > 1 &&
+          const prevKey = normalizeLetterNumberKey(prev.letterNumber);
+          const collides = usedNumbers.some(
+            (num) => normalizeLetterNumberKey(num) === prevKey
+          );
+          const isInitialUntouched =
             !prev.studentName &&
             !prev.customTitle &&
-            !prev.customBody
+            !prev.customBody &&
+            !prev.assigneeName &&
+            !prev.taskDescription;
+          if (
+            (collides ||
+              (prev.letterNumber.startsWith('421.2/001/') &&
+                res.nextSequenceNumber > 1)) &&
+            isInitialUntouched
           ) {
             return {
               ...prev,
               letterNumber: generateDefaultLetterNumber(
                 res.nextSequenceNumber,
                 settings.identity.schoolName,
-                prev.letterDate
+                prev.letterDate,
+                usedNumbers
               ),
             };
           }
@@ -261,16 +309,37 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           ? generateDefaultLetterNumber(
               nextSeq,
               settings.identity.schoolName,
-              prev.letterDate
+              prev.letterDate,
+              existingLetterNumbers
             )
           : prev.letterNumber,
       };
     });
-  }, [settings, editingId, nextSeq]);
+  }, [settings, editingId, nextSeq, existingLetterNumbers]);
+
+  useEffect(() => {
+    if (!teacherOptions.length) return;
+    const principalNip = (settings.principal.nip || '').replace(/\s+/g, '');
+    const principalName = (settings.principal.name || '').trim().toLowerCase();
+    const matchedPrincipal = teacherOptions.find(
+      (t) =>
+        (principalNip && (t.nip || '').replace(/\s+/g, '') === principalNip) ||
+        (principalName && t.nama.trim().toLowerCase() === principalName)
+    );
+    if (!matchedPrincipal?.pangkatGolongan) return;
+    setFormData((prev) => {
+      if (prev.signerRankGrade?.trim()) return prev;
+      return {
+        ...prev,
+        signerRankGrade: matchedPrincipal.pangkatGolongan,
+      };
+    });
+  }, [teacherOptions, settings.principal.nip, settings.principal.name]);
 
   useEffect(() => {
     if (!initialStudent) return;
     setEditingId(null);
+    setLastSavedSnapshot(null);
     setSelectedType('SUKET_PINDAH_SEKOLAH');
     setActiveTab('editor');
     setErrorMsg(null);
@@ -282,26 +351,51 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   useEffect(() => {
     if (!initialTeacher) return;
     setEditingId(null);
-    setSelectedType('SURAT_LAIN_LAIN');
+    setLastSavedSnapshot(null);
+    setSelectedType('SURAT_TUGAS');
     setActiveTab('editor');
     setSelectedTeacherId(initialTeacher.id);
     setErrorMsg(null);
     setFormData((prev) => ({
-      ...prev,
-      paperSize: 'A4',
-      customTitle: 'SURAT TUGAS',
-      customSubject: 'Surat Tugas Mengajar / Tugas Kedinasan',
-      customAttachment: '-',
-      customRecipient: initialTeacher.nama,
-      customBody: buildTeacherAssignmentBody(
-        initialTeacher,
-        settings.identity.schoolName
-      ),
+      ...applyTeacherToSuratTugasData(prev, initialTeacher),
       customUseSettingsSigner: true,
+      taskDescription:
+        prev.taskDescription?.trim() ||
+        'melaksanakan tugas mengajar / tugas kedinasan sesuai pembagian tugas',
+      taskClosingClause:
+        prev.taskClosingClause?.trim() || DEFAULT_SURAT_TUGAS_CLOSING,
     }));
-    setSuccessMsg(`Template Surat Tugas untuk "${initialTeacher.nama}" dimuat.`);
+    setSuccessMsg(`Surat Tugas untuk "${initialTeacher.nama}" siap dibuat.`);
     onClearInitialTeacher?.();
-  }, [initialTeacher, onClearInitialTeacher, settings.identity.schoolName]);
+  }, [initialTeacher, onClearInitialTeacher]);
+
+  const handleSelectTeacherForSuratTugas = async (teacherId: string) => {
+    setSelectedTeacherId(teacherId);
+    if (!teacherId) {
+      setFormData((prev) => ({
+        ...prev,
+        assigneeTeacherId: null,
+      }));
+      return;
+    }
+    const quick = teacherOptions.find((t) => t.id === teacherId);
+    if (quick) {
+      setFormData((prev) => applyTeacherToSuratTugasData(prev, quick));
+    }
+    setLoadingTeacherDetail(true);
+    setErrorMsg(null);
+    try {
+      const detail = await getTeacherDetail(teacherId);
+      setFormData((prev) => applyTeacherToSuratTugasData(prev, detail));
+      setSuccessMsg(`Data "${detail.nama}" dimuat ke Surat Tugas.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengambil data Guru/PTK.'
+      );
+    } finally {
+      setLoadingTeacherDetail(false);
+    }
+  };
 
   const handleSelectTeacherForCustomLetter = async (teacherId: string) => {
     setSelectedTeacherId(teacherId);
@@ -318,7 +412,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
         customRecipient: detail.nama,
         customBody: buildTeacherAssignmentBody(detail, settings.identity.schoolName),
       }));
-      setSuccessMsg(`Data Guru/PTK "${detail.nama}" dimasukkan ke Surat Tugas.`);
+      setSuccessMsg(`Data Guru/PTK "${detail.nama}" dimasukkan ke surat.`);
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal mengambil data Guru/PTK.'
@@ -401,12 +495,20 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const handleResetNewLetter = (targetType?: LetterTypeId) => {
     const effectiveType = targetType ?? selectedType;
     setEditingId(null);
+    setLastSavedSnapshot(null);
+    setSelectedTeacherId('');
     setErrorMsg(null);
     setSuccessMsg(null);
     setStudentSearch('');
     const base = createDefaultLetterData(settings, nextSeq);
+    base.letterNumber = generateDefaultLetterNumber(
+      nextSeq,
+      settings.identity.schoolName,
+      base.letterDate,
+      allArchiveRecords.map((item) => item.letterNumber)
+    );
     setFormData(
-      effectiveType === 'SURAT_LAIN_LAIN'
+      effectiveType === 'SURAT_LAIN_LAIN' || effectiveType === 'SURAT_TUGAS'
         ? { ...base, paperSize: 'A4' }
         : base
     );
@@ -431,7 +533,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           next.targetClass = '';
         }
         if (
-          nextType === 'SURAT_LAIN_LAIN' &&
+          (nextType === 'SURAT_LAIN_LAIN' || nextType === 'SURAT_TUGAS') &&
           next.paperSize === 'F4' &&
           !next.customTitle &&
           !next.customBody
@@ -446,12 +548,15 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   };
 
   const handleOpenArchivedLetter = (record: LetterRecord) => {
-    setEditingId(record.id);
-    setSelectedType(record.type);
-    setFormData({
+    const hydrated: StudentAcceptedLetterData = {
       ...createDefaultLetterData(settings, nextSeq),
       ...record.data,
-    });
+    };
+    setEditingId(record.id);
+    setSelectedType(record.type);
+    setSelectedTeacherId(record.data.assigneeTeacherId || '');
+    setFormData(hydrated);
+    setLastSavedSnapshot(JSON.stringify({ type: record.type, data: hydrated }));
     setActiveTab('editor');
     setErrorMsg(null);
     setSuccessMsg(`Arsip ${record.letterNumber} dibuka.`);
@@ -489,7 +594,22 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       setErrorMsg('Nomor surat wajib diisi.');
       return null;
     }
-    if (selectedType === 'SURAT_LAIN_LAIN') {
+    if (duplicateLetterRecord) {
+      setErrorMsg(
+        `Nomor surat "${formData.letterNumber}" sudah ada di arsip (${duplicateLetterRecord.title} — ${duplicateLetterRecord.recipientName}). Gunakan nomor surat berbeda agar tidak ganda.`
+      );
+      return null;
+    }
+    if (selectedType === 'SURAT_TUGAS') {
+      if (!(formData.assigneeName || '').trim()) {
+        setErrorMsg('Nama pegawai yang ditugaskan wajib diisi.');
+        return null;
+      }
+      if (!(formData.taskDescription || '').trim()) {
+        setErrorMsg('Uraian tugas wajib diisi.');
+        return null;
+      }
+    } else if (selectedType === 'SURAT_LAIN_LAIN') {
       if (!formData.customTitle.trim()) {
         setErrorMsg('Judul surat wajib diisi.');
         return null;
@@ -526,29 +646,31 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           });
 
       const saved = result.letter;
-      setEditingId(saved.id);
-      setFormData({
+      const hydrated: StudentAcceptedLetterData = {
         ...createDefaultLetterData(settings, nextSeq),
         ...saved.data,
-      });
+      };
+      setEditingId(saved.id);
+      setFormData(hydrated);
+      setLastSavedSnapshot(JSON.stringify({ type: saved.type, data: hydrated }));
 
       if (result.integration) {
         setIntegrationBanner(result.integration);
         if (result.integration.action === 'STUDENT_EXITED') {
           setSuccessMsg(
-            `Surat ${saved.letterNumber} tersimpan. "${result.integration.studentName}" berstatus Keluar dan dipindahkan ke Rekap Mutasi.`
+            `Surat ${saved.letterNumber} tersimpan ke arsip. "${result.integration.studentName}" berstatus Keluar dan dipindahkan ke Rekap Mutasi.`
           );
         } else {
           setSuccessMsg(
-            `Surat ${saved.letterNumber} tersimpan. "${result.integration.studentName}" terdaftar aktif (NIPD: ${result.integration.nipd || '—'}) di kelas ${result.integration.targetClass || '—'}.`
+            `Surat ${saved.letterNumber} tersimpan ke arsip. "${result.integration.studentName}" terdaftar aktif (NIPD: ${result.integration.nipd || '—'}) di kelas ${result.integration.targetClass || '—'}.`
           );
         }
         await refreshStudentDirectory();
       } else {
         setSuccessMsg(
           editingId
-            ? `Surat ${saved.letterNumber} diperbarui.`
-            : `Surat ${saved.letterNumber} tersimpan.`
+            ? `Surat ${saved.letterNumber} diperbarui & tersimpan di Arsip.`
+            : `Surat ${saved.letterNumber} otomatis tersimpan ke Arsip.`
         );
       }
 
@@ -564,12 +686,23 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     }
   };
 
+  const ensureLetterArchived = async (): Promise<StudentAcceptedLetterData | null> => {
+    const currentSnapshot = JSON.stringify({ type: selectedType, data: formData });
+    if (editingId && lastSavedSnapshot === currentSnapshot) {
+      return formData;
+    }
+    const saved = await handleSave();
+    return saved ? saved.data : null;
+  };
+
   const handleDownloadPdf = async () => {
     setErrorMsg(null);
     setDownloadingPdf(true);
     try {
-      await downloadLetterPdf(selectedType, formData, settings);
-      setSuccessMsg('PDF surat berhasil diunduh.');
+      const archivedData = await ensureLetterArchived();
+      if (!archivedData) return;
+      await downloadLetterPdf(selectedType, archivedData, settings);
+      setSuccessMsg('Surat tersimpan otomatis ke Arsip & PDF berhasil diunduh.');
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : 'Gagal mengunduh PDF surat.'
@@ -577,6 +710,14 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     } finally {
       setDownloadingPdf(false);
     }
+  };
+
+  const handlePrintLetter = async () => {
+    const archivedData = await ensureLetterArchived();
+    if (!archivedData) return;
+    window.requestAnimationFrame(() => {
+      window.print();
+    });
   };
 
   const handleConfirmDelete = async () => {
@@ -588,6 +729,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       await deleteLetter(deleteTarget.id);
       if (editingId === deleteTarget.id) {
         setEditingId(null);
+        setLastSavedSnapshot(null);
         setFormData(createDefaultLetterData(settings, Math.max(1, nextSeq - 1)));
       }
       setSuccessMsg(`Arsip ${deleteTarget.letterNumber} dihapus.`);
@@ -607,7 +749,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       ? formData.paperSize === 'LEGAL'
         ? 'Legal'
         : 'F4'
-      : selectedType === 'SURAT_LAIN_LAIN'
+      : selectedType === 'SURAT_LAIN_LAIN' || selectedType === 'SURAT_TUGAS'
         ? formData.paperSize === 'LEGAL'
           ? 'Legal'
           : formData.paperSize === 'F4'
@@ -616,6 +758,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
         : 'A4';
 
   const resolvedCustomSigner = resolveCustomLetterSigner(formData, settings);
+  const resolvedTugasSigner = resolveSuratTugasSigner(formData, settings);
 
   const handleShareLetterDraft = (
     type: LetterTypeId,
@@ -624,9 +767,11 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     const typeLabel =
       type === 'SUKET_PINDAH_SEKOLAH'
         ? 'Surat Keterangan Pindah Sekolah'
-        : type === 'SURAT_LAIN_LAIN'
-          ? data.customTitle?.trim() || 'Surat Sekolah'
-          : 'Surat Keterangan Siswa Diterima';
+        : type === 'SURAT_TUGAS'
+          ? 'Surat Tugas'
+          : type === 'SURAT_LAIN_LAIN'
+            ? data.customTitle?.trim() || 'Surat Sekolah'
+            : 'Surat Keterangan Siswa Diterima';
 
     const lines: string[] = [
       `Jenis Surat: ${typeLabel}`,
@@ -634,7 +779,13 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       `Tanggal Surat: ${formatIndonesianFullDate(data.letterDate) || data.letterDate || '-'}`,
     ];
 
-    if (type === 'SURAT_LAIN_LAIN') {
+    if (type === 'SURAT_TUGAS') {
+      lines.push(`Yang Ditugaskan: ${data.assigneeName || '-'}`);
+      lines.push(`NIP/NIK: ${data.assigneeNipNik || '-'}`);
+      lines.push(`Jabatan: ${data.assigneePosition || '-'}`);
+      lines.push('');
+      lines.push(buildSuratTugasParagraph(data));
+    } else if (type === 'SURAT_LAIN_LAIN') {
       lines.push(`Perihal: ${data.customSubject || '-'}`);
       lines.push(`Tujuan/Penerima: ${data.customRecipient || '-'}`);
       if (data.customBody?.trim()) {
@@ -681,8 +832,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
             'No',
             'Jenis Surat',
             'Nomor Surat',
-            'Tujuan / Nama Siswa',
-            'Kelas / Perihal',
+            'Tujuan / Nama',
+            'Kelas / Perihal / Tugas',
             'Tanggal Surat',
             'Sekolah Asal / Tujuan',
           ],
@@ -690,14 +841,18 @@ export const LettersPage: React.FC<LettersPageProps> = ({
             idx + 1,
             l.type === 'SUKET_PINDAH_SEKOLAH'
               ? 'Pindah Sekolah'
-              : l.type === 'SURAT_LAIN_LAIN'
-                ? l.data.customTitle?.trim() || l.title || 'Surat Lain-lain'
-                : 'Ket. Diterima',
+              : l.type === 'SURAT_TUGAS'
+                ? 'Surat Tugas'
+                : l.type === 'SURAT_LAIN_LAIN'
+                  ? l.data.customTitle?.trim() || l.title || 'Surat Lain-lain'
+                  : 'Ket. Diterima',
             l.letterNumber,
             l.recipientName,
-            l.type === 'SURAT_LAIN_LAIN'
-              ? l.data.customSubject || '-'
-              : l.data.targetClass || '-',
+            l.type === 'SURAT_TUGAS'
+              ? l.data.taskDescription || l.data.assigneePosition || '-'
+              : l.type === 'SURAT_LAIN_LAIN'
+                ? l.data.customSubject || '-'
+                : l.data.targetClass || '-',
             formatIndonesianFullDate(l.letterDate) || l.letterDate || '-',
             l.type === 'SUKET_PINDAH_SEKOLAH'
               ? l.data.destinationSchool || '-'
@@ -716,9 +871,11 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       const label =
         l.type === 'SUKET_PINDAH_SEKOLAH'
           ? 'Pindah'
-          : l.type === 'SURAT_LAIN_LAIN'
-            ? l.data.customTitle?.trim() || 'Surat'
-            : 'Diterima';
+          : l.type === 'SURAT_TUGAS'
+            ? 'Tugas'
+            : l.type === 'SURAT_LAIN_LAIN'
+              ? l.data.customTitle?.trim() || 'Surat'
+              : 'Diterima';
       return `${idx + 1}. [${label}] ${l.letterNumber} — ${l.recipientName} (${formatIndonesianFullDate(l.letterDate) || l.letterDate})`;
     });
     if (letters.length > 15) {
@@ -765,7 +922,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('editor')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+            className={`inline-flex items-center justify-center gap-1.5 h-9 min-w-[106px] rounded-lg px-3.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
               activeTab === 'editor'
                 ? 'bg-white text-[#2D1804] shadow-xs'
                 : 'text-[#3B2005] hover:bg-white/45'
@@ -777,7 +934,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('archive')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer tabular-nums ${
+            className={`inline-flex items-center justify-center gap-1.5 h-9 min-w-[106px] rounded-lg px-3.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer tabular-nums ${
               activeTab === 'archive'
                 ? 'bg-white text-[#2D1804] shadow-xs'
                 : 'text-[#3B2005] hover:bg-white/45'
@@ -789,7 +946,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           <button
             type="button"
             onClick={() => setDinasModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer text-[#3B2005] hover:bg-white/60 bg-white/30"
+            className="inline-flex items-center justify-center gap-1.5 h-9 min-w-[106px] rounded-lg px-3.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer text-[#3B2005] hover:bg-white/60 bg-white/30"
           >
             <ClipboardList className="w-3.5 h-3.5" />
             Laporan Dinas
@@ -824,31 +981,31 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                 Kepsek: <strong className="text-[#17325C]">{settings.principal.name}</strong>
               </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {onNavigateMutations && (
                 <button
                   type="button"
                   onClick={onNavigateMutations}
-                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-semibold text-[#1D63D8] whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-semibold text-[#1D63D8] whitespace-nowrap cursor-pointer"
                 >
-                  <ArrowRightLeft className="w-3 h-3" />
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
                   Rekap Mutasi
                 </button>
               )}
               <button
                 type="button"
                 onClick={onNavigateStudents}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
               >
-                <Users className="w-3 h-3 text-blue-600" />
-                Siswa
+                <Users className="w-3.5 h-3.5 text-blue-600" />
+                Data Siswa
               </button>
               <button
                 type="button"
                 onClick={onNavigateSettings}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
               >
-                <SettingsIcon className="w-3 h-3 text-blue-600" />
+                <SettingsIcon className="w-3.5 h-3.5 text-blue-600" />
                 Pengaturan
               </button>
             </div>
@@ -934,7 +1091,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleResetNewLetter()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 text-xs font-bold text-[#1D63D8] whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-9 min-w-[116px] rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3.5 text-xs font-bold text-[#1D63D8] whitespace-nowrap cursor-pointer"
                 >
                   <FilePlus2 className="w-3.5 h-3.5" />
                   Surat Baru
@@ -942,7 +1099,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               {LETTER_TYPE_REGISTRY.map((item) => {
                 const isSelected = selectedType === item.id;
                 return (
@@ -1101,14 +1258,15 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                         letterNumber: generateDefaultLetterNumber(
                           nextSeq,
                           settings.identity.schoolName,
-                          prev.letterDate
+                          prev.letterDate,
+                          existingLetterNumbers
                         ),
                       }))
                     }
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D63D8] hover:underline cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
-                    Otomatis
+                    Otomatis (Anti-Ganda)
                   </button>
                 </div>
                 <input
@@ -1121,9 +1279,22 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       letterNumber: e.target.value,
                     }))
                   }
-                  placeholder="421.2/389/SDN.CU04/IV/2026"
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  placeholder="421.2/001/SDN.CU04/IV/2026"
+                  className={`w-full rounded-xl border bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 ${
+                    duplicateLetterRecord
+                      ? 'border-rose-400 focus:border-rose-600 focus:ring-rose-500/20'
+                      : 'border-slate-300 focus:border-blue-600 focus:ring-blue-600/20'
+                  }`}
                 />
+                {duplicateLetterRecord ? (
+                  <p className="mt-1 text-[11px] font-semibold text-rose-600">
+                    Nomor ganda! Sudah dipakai di arsip ({duplicateLetterRecord.title} — {duplicateLetterRecord.recipientName}). Klik &quot;Otomatis&quot; untuk nomor baru.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Format default: <span className="font-mono">421.2/...../SDN.CU04/bulan/tahun</span>
+                  </p>
+                )}
               </div>
 
               <div>
@@ -1192,6 +1363,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               </div>
 
               {(selectedType === 'SUKET_PINDAH_SEKOLAH' ||
+                selectedType === 'SURAT_TUGAS' ||
                 selectedType === 'SURAT_LAIN_LAIN') && (
                 <div>
                   <label
@@ -1211,7 +1383,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                   >
-                    {selectedType === 'SURAT_LAIN_LAIN' && (
+                    {(selectedType === 'SURAT_LAIN_LAIN' ||
+                      selectedType === 'SURAT_TUGAS') && (
                       <option value="A4">A4 (210 x 297 mm)</option>
                     )}
                     <option value="F4">F4 (215 x 330 mm)</option>
@@ -1222,7 +1395,403 @@ export const LettersPage: React.FC<LettersPageProps> = ({
             </div>
 
             {/* Form Spesifik Jenis Surat */}
-            {selectedType === 'SURAT_LAIN_LAIN' ? (
+            {selectedType === 'SURAT_TUGAS' ? (
+              <div className="pt-3 border-t border-slate-100 space-y-4">
+                {/* Tarik Data Guru / Tendik */}
+                <div className="rounded-xl border border-blue-200/80 bg-blue-50/45 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="surat-tugas-teacher-picker"
+                      className="text-xs font-extrabold text-[#17325C] flex items-center gap-1.5"
+                    >
+                      <Users className="w-4 h-4 text-[#1D63D8]" />
+                      Pilih Guru / Tendik ({teacherOptions.length})
+                    </label>
+                    {selectedTeacherId && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTeacherForSuratTugas('')}
+                        className="text-[11px] font-semibold text-slate-600 hover:text-slate-900 underline cursor-pointer"
+                      >
+                        Lepas Pilihan
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    id="surat-tugas-teacher-picker"
+                    value={selectedTeacherId}
+                    disabled={loadingTeachers || loadingTeacherDetail}
+                    onChange={(e) => handleSelectTeacherForSuratTugas(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  >
+                    <option value="">
+                      {loadingTeachers
+                        ? 'Memuat daftar Guru/Tendik...'
+                        : '— Pilih Guru / Tendik atau Isi Manual —'}
+                    </option>
+                    {teacherOptions.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.nama}
+                        {t.jabatan || t.jenisPtk ? ` · ${t.jabatan || t.jenisPtk}` : ''}
+                        {t.nip ? ` (${t.nip})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Blok 1: Pemberi Tugas (Yang bertanda tangan dibawah ini) */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                      Pemberi Tugas (Yang bertanda tangan)
+                    </h3>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#17325C] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={formData.customUseSettingsSigner !== false}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            customUseSettingsSigner: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 rounded border-slate-300 text-[#1D63D8] focus:ring-blue-600"
+                      />
+                      Otomatis dari Pengaturan Kepala Sekolah
+                    </label>
+                  </div>
+
+                  {formData.customUseSettingsSigner !== false ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 space-y-0.5">
+                        <p>
+                          <span className="text-slate-500">Nama:</span>{' '}
+                          <strong className="text-[#17325C]">
+                            {resolvedTugasSigner.name}
+                          </strong>
+                        </p>
+                        <p>
+                          <span className="text-slate-500">NIP:</span>{' '}
+                          {resolvedTugasSigner.nip || '—'} ·{' '}
+                          <span className="text-slate-500">Jabatan:</span>{' '}
+                          {resolvedTugasSigner.positionLine}
+                        </p>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="tugas-signer-rank"
+                          className="block text-xs font-bold text-slate-700 mb-1"
+                        >
+                          Pangkat / Golongan
+                        </label>
+                        <input
+                          id="tugas-signer-rank"
+                          type="text"
+                          value={formData.signerRankGrade || ''}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              signerRankGrade: e.target.value,
+                            }))
+                          }
+                          placeholder="Pembina Utama Muda/IV/C"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="tugas-signer-name"
+                          className="block text-xs font-bold text-slate-700 mb-1"
+                        >
+                          Nama Pemberi Tugas
+                        </label>
+                        <input
+                          id="tugas-signer-name"
+                          type="text"
+                          value={formData.customSignerName}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              customSignerName: e.target.value,
+                            }))
+                          }
+                          placeholder={settings.principal.name || 'Nama & gelar'}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="tugas-signer-nip"
+                          className="block text-xs font-bold text-slate-700 mb-1"
+                        >
+                          NIP
+                        </label>
+                        <input
+                          id="tugas-signer-nip"
+                          type="text"
+                          value={formData.customSignerNip}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              customSignerNip: e.target.value,
+                            }))
+                          }
+                          placeholder={settings.principal.nip || 'NIP'}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="tugas-signer-rank"
+                          className="block text-xs font-bold text-slate-700 mb-1"
+                        >
+                          Pangkat / Golongan
+                        </label>
+                        <input
+                          id="tugas-signer-rank"
+                          type="text"
+                          value={formData.signerRankGrade || ''}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              signerRankGrade: e.target.value,
+                            }))
+                          }
+                          placeholder="Pembina Utama Muda/IV/C"
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="tugas-signer-position"
+                          className="block text-xs font-bold text-slate-700 mb-1"
+                        >
+                          Jabatan
+                        </label>
+                        <input
+                          id="tugas-signer-position"
+                          type="text"
+                          value={formData.customSignerPosition}
+                          onChange={(e) =>
+                            setFormData((prev) => ({
+                              ...prev,
+                              customSignerPosition: e.target.value,
+                            }))
+                          }
+                          placeholder={settings.principal.position || 'Kepala Sekolah'}
+                          className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Blok 2: Menugaskan Kepada */}
+                <div className="space-y-3">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                    Menugaskan Kepada
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label
+                        htmlFor="tugas-assignee-name"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        Nama Pegawai *
+                      </label>
+                      <input
+                        id="tugas-assignee-name"
+                        type="text"
+                        value={formData.assigneeName || ''}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            assigneeName: e.target.value,
+                          }))
+                        }
+                        placeholder="PUJI RIANTI, M.Pd"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="tugas-assignee-nip"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        NIP / NIK
+                      </label>
+                      <input
+                        id="tugas-assignee-nip"
+                        type="text"
+                        value={formData.assigneeNipNik || ''}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            assigneeNipNik: e.target.value,
+                          }))
+                        }
+                        placeholder="19851030 202321 2 021"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="tugas-assignee-position"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        Jabatan
+                      </label>
+                      <input
+                        id="tugas-assignee-position"
+                        type="text"
+                        value={formData.assigneePosition || ''}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            assigneePosition: e.target.value,
+                          }))
+                        }
+                        placeholder="Guru Kelas"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Blok 3: Uraian Tugas & Tanggal */}
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="tugas-description"
+                      className="block text-xs font-bold text-slate-700"
+                    >
+                      Untuk (Uraian Tugas) *
+                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            taskDescription:
+                              'menjadi bendahara pengeluaran/Bendahara BOSP tahun anggaran 2026',
+                          }))
+                        }
+                        className="h-8 rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 px-2.5 text-[11px] font-bold text-indigo-800 whitespace-nowrap cursor-pointer"
+                      >
+                        Bendahara BOSP
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            taskDescription:
+                              'melaksanakan tugas sebagai Guru Kelas dan kegiatan belajar mengajar',
+                          }))
+                        }
+                        className="h-8 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 text-[11px] font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
+                      >
+                        Wali Kelas / Mengajar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            taskDescription:
+                              'melaksanakan tugas sebagai Panitia Kegiatan Sekolah',
+                          }))
+                        }
+                        className="h-8 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 text-[11px] font-bold text-blue-800 whitespace-nowrap cursor-pointer"
+                      >
+                        Panitia Kegiatan
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    id="tugas-description"
+                    rows={2}
+                    value={formData.taskDescription || ''}
+                    onChange={(e) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        taskDescription: e.target.value,
+                      }))
+                    }
+                    placeholder="menjadi bendahara pengeluaran/Bendahara BOSP tahun anggaran 2026"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="tugas-start-date"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        Tanggal Mulai Berlaku
+                      </label>
+                      <input
+                        id="tugas-start-date"
+                        type="date"
+                        value={formData.taskStartDate || ''}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            taskStartDate: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="tugas-end-date"
+                        className="block text-xs font-bold text-slate-700 mb-1"
+                      >
+                        Tanggal Selesai Berlaku
+                      </label>
+                      <input
+                        id="tugas-end-date"
+                        type="date"
+                        value={formData.taskEndDate || ''}
+                        onChange={(e) =>
+                          setFormData((prev) => ({
+                            ...prev,
+                            taskEndDate: e.target.value,
+                          }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="tugas-closing"
+                      className="block text-xs font-bold text-slate-700 mb-1"
+                    >
+                      Kalimat Penutup
+                    </label>
+                    <textarea
+                      id="tugas-closing"
+                      rows={2}
+                      value={formData.taskClosingClause ?? DEFAULT_SURAT_TUGAS_CLOSING}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          taskClosingClause: e.target.value,
+                        }))
+                      }
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : selectedType === 'SURAT_LAIN_LAIN' ? (
               <div className="pt-3 border-t border-slate-100 space-y-4">
                 {/* Banner Sinkronisasi Pengaturan */}
                 <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -2255,28 +2824,32 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               </label>
             </div>
 
-            {/* Tombol Aksi Singkat & Berfungsi */}
+            {/* Tombol Aksi Singkat & Auto-Arsip */}
             <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
               <div className="text-xs text-slate-500">
-                {editingId ? 'Mode Edit' : 'Draft Baru'}
+                {editingId
+                  ? 'Mode Edit Arsip · Perubahan tersimpan otomatis saat Cetak/PDF.'
+                  : 'Draft Baru · Setiap surat otomatis diarsipkan saat Simpan, Cetak, atau Unduh PDF.'}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || Boolean(duplicateLetterRecord)}
                   onClick={() => {
                     void handleSave();
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 text-xs sm:text-sm font-bold text-white shadow-xs whitespace-nowrap cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
                   {saving ? 'Menyimpan...' : 'Simpan'}
                 </button>
                 <button
                   type="button"
-                  disabled={downloadingPdf}
-                  onClick={handleDownloadPdf}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
+                  disabled={downloadingPdf || saving || Boolean(duplicateLetterRecord)}
+                  onClick={() => {
+                    void handleDownloadPdf();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[126px] rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
                   {downloadingPdf ? 'Mengunduh...' : 'Download PDF'}
@@ -2284,15 +2857,18 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                 <button
                   type="button"
                   onClick={() => handleShareLetterDraft(selectedType, formData)}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
                 >
                   <MessageCircle className="w-4 h-4" />
                   Bagikan WA
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap cursor-pointer"
+                  disabled={saving || Boolean(duplicateLetterRecord)}
+                  onClick={() => {
+                    void handlePrintLetter();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[116px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 px-3.5 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   Cetak
@@ -2310,8 +2886,10 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  disabled={downloadingPdf}
-                  onClick={handleDownloadPdf}
+                  disabled={downloadingPdf || saving || Boolean(duplicateLetterRecord)}
+                  onClick={() => {
+                    void handleDownloadPdf();
+                  }}
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D63D8] hover:underline cursor-pointer disabled:opacity-50"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -2327,8 +2905,11 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:underline cursor-pointer"
+                  disabled={saving || Boolean(duplicateLetterRecord)}
+                  onClick={() => {
+                    void handlePrintLetter();
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:underline cursor-pointer disabled:opacity-50"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Cetak
@@ -2339,6 +2920,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
             <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
               {selectedType === 'SUKET_PINDAH_SEKOLAH' ? (
                 <SuratPindahSekolahPreview data={formData} settings={settings} />
+              ) : selectedType === 'SURAT_TUGAS' ? (
+                <SuratTugasPreview data={formData} settings={settings} />
               ) : selectedType === 'SURAT_LAIN_LAIN' ? (
                 <SuratLainLainPreview data={formData} settings={settings} />
               ) : (
@@ -2360,7 +2943,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                 type="search"
                 value={archiveSearch}
                 onChange={(e) => setArchiveSearch(e.target.value)}
-                placeholder="Cari nomor surat, judul, perihal, tujuan, atau nama siswa..."
+                placeholder="Cari nomor surat, judul, perihal, tugas, tujuan, atau nama..."
                 className="w-full rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
@@ -2370,11 +2953,12 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               onChange={(e) =>
                 setArchiveTypeFilter(e.target.value as 'ALL' | LetterTypeId)
               }
-              className="rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              className="h-10 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             >
               <option value="ALL">Semua Jenis</option>
               <option value="SUKET_SISWA_DITERIMA">Ket. Diterima</option>
               <option value="SUKET_PINDAH_SEKOLAH">Pindah Sekolah</option>
+              <option value="SURAT_TUGAS">Surat Tugas</option>
               <option value="SURAT_LAIN_LAIN">Surat Lain-lain</option>
             </select>
             <div className="flex flex-wrap items-center gap-2">
@@ -2382,15 +2966,15 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                 type="button"
                 onClick={handleDownloadArchiveXlsx}
                 disabled={letters.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-4 h-4 text-blue-600" />
-                Unduh Rekap (.xlsx)
+                Unduh Rekap
               </button>
               <button
                 type="button"
                 onClick={handleShareArchiveSummary}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
               >
                 <MessageCircle className="w-4 h-4" />
                 Bagikan WA
@@ -2401,7 +2985,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                   handleResetNewLetter();
                   setActiveTab('editor');
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-3.5 py-2 text-xs sm:text-sm font-bold text-white whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-3.5 text-xs sm:text-sm font-bold text-white whitespace-nowrap cursor-pointer"
               >
                 <FilePlus2 className="w-4 h-4" />
                 Surat Baru
@@ -2431,7 +3015,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                         <th className="px-4 py-3">Jenis</th>
                         <th className="px-4 py-3">Nomor Surat</th>
-                        <th className="px-4 py-3">Tujuan / Nama Siswa</th>
+                        <th className="px-4 py-3">Tujuan / Nama</th>
                         <th className="px-4 py-3">Keterangan / Kelas</th>
                         <th className="px-4 py-3">Tanggal</th>
                         <th className="px-4 py-3 text-right">Aksi</th>
@@ -2446,11 +3030,13 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                           <td className="px-4 py-3 text-xs font-semibold text-slate-700">
                             {l.type === 'SUKET_PINDAH_SEKOLAH'
                               ? 'Pindah Sekolah'
-                              : l.type === 'SURAT_LAIN_LAIN'
-                                ? l.data.customTitle?.trim() ||
-                                  l.title ||
-                                  'Surat Lain-lain'
-                                : 'Ket. Diterima'}
+                              : l.type === 'SURAT_TUGAS'
+                                ? 'Surat Tugas'
+                                : l.type === 'SURAT_LAIN_LAIN'
+                                  ? l.data.customTitle?.trim() ||
+                                    l.title ||
+                                    'Surat Lain-lain'
+                                  : 'Ket. Diterima'}
                           </td>
                           <td className="px-4 py-3 font-mono text-xs font-semibold text-[#17325C]">
                             {l.letterNumber}
@@ -2458,10 +3044,12 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                           <td className="px-4 py-3 font-bold text-slate-900">
                             {l.recipientName}
                           </td>
-                          <td className="px-4 py-3 font-semibold text-slate-800">
-                            {l.type === 'SURAT_LAIN_LAIN'
-                              ? l.data.customSubject || '—'
-                              : l.data.targetClass || '—'}
+                          <td className="px-4 py-3 font-semibold text-slate-800 max-w-[260px] truncate">
+                            {l.type === 'SURAT_TUGAS'
+                              ? l.data.taskDescription || l.data.assigneePosition || '—'
+                              : l.type === 'SURAT_LAIN_LAIN'
+                                ? l.data.customSubject || '—'
+                                : l.data.targetClass || '—'}
                           </td>
                           <td className="px-4 py-3 text-slate-700">
                             {formatIndonesianFullDate(l.letterDate) || '—'}
@@ -2471,7 +3059,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleOpenArchivedLetter(l)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 text-xs font-semibold text-blue-700 whitespace-nowrap cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 h-9 min-w-[74px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 text-xs font-semibold text-blue-700 whitespace-nowrap cursor-pointer"
                               >
                                 <Printer className="w-3.5 h-3.5" />
                                 Buka
@@ -2481,7 +3069,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                                 onClick={() =>
                                   handleShareLetterDraft(l.type, l.data)
                                 }
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 h-9 w-9 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 cursor-pointer"
                                 aria-label={`Bagikan WA ${l.letterNumber}`}
                                 title="Bagikan info surat ke WhatsApp"
                               >
@@ -2490,7 +3078,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setDeleteTarget(l)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 text-xs font-semibold text-rose-700 cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 h-9 w-9 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 cursor-pointer"
                                 aria-label={`Hapus surat ${l.letterNumber}`}
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2519,11 +3107,13 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                         <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                           {l.type === 'SUKET_PINDAH_SEKOLAH'
                             ? 'Pindah Sekolah'
-                            : l.type === 'SURAT_LAIN_LAIN'
-                              ? l.data.customTitle?.trim() ||
-                                l.title ||
-                                'Surat Lain-lain'
-                              : 'Ket. Diterima'}
+                            : l.type === 'SURAT_TUGAS'
+                              ? 'Surat Tugas'
+                              : l.type === 'SURAT_LAIN_LAIN'
+                                ? l.data.customTitle?.trim() ||
+                                  l.title ||
+                                  'Surat Lain-lain'
+                                : 'Ket. Diterima'}
                         </span>
                       </div>
                       <h3 className="text-sm font-bold text-slate-900 mt-1">
@@ -2534,12 +3124,18 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                     <div className="grid grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-100">
                       <div>
                         <span className="text-slate-500 block">
-                          {l.type === 'SURAT_LAIN_LAIN' ? 'Perihal' : 'Kelas'}
+                          {l.type === 'SURAT_TUGAS'
+                            ? 'Tugas / Jabatan'
+                            : l.type === 'SURAT_LAIN_LAIN'
+                              ? 'Perihal'
+                              : 'Kelas'}
                         </span>
-                        <span className="font-semibold text-slate-800">
-                          {l.type === 'SURAT_LAIN_LAIN'
-                            ? l.data.customSubject || '—'
-                            : l.data.targetClass || '—'}
+                        <span className="font-semibold text-slate-800 line-clamp-2">
+                          {l.type === 'SURAT_TUGAS'
+                            ? l.data.taskDescription || l.data.assigneePosition || '—'
+                            : l.type === 'SURAT_LAIN_LAIN'
+                              ? l.data.customSubject || '—'
+                              : l.data.targetClass || '—'}
                         </span>
                       </div>
                       <div>
@@ -2554,7 +3150,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenArchivedLetter(l)}
-                        className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 text-xs font-semibold text-blue-700 cursor-pointer"
+                        className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-semibold text-blue-700 cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         Buka
@@ -2562,7 +3158,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       <button
                         type="button"
                         onClick={() => handleShareLetterDraft(l.type, l.data)}
-                        className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-700 cursor-pointer"
+                        className="h-9 min-w-[74px] inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs font-semibold text-emerald-700 cursor-pointer"
                         aria-label={`Bagikan WA ${l.letterNumber}`}
                       >
                         <MessageCircle className="w-3.5 h-3.5" />
@@ -2571,7 +3167,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(l)}
-                        className="min-h-[38px] inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 text-xs font-semibold text-rose-700 cursor-pointer"
+                        className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-semibold text-rose-700 cursor-pointer"
                         aria-label={`Hapus surat ${l.letterNumber}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />

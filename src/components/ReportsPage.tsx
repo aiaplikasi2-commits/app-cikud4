@@ -36,6 +36,7 @@ import {
   unlockAudioOutput,
 } from '../lib/dinasVoiceReminder';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
@@ -240,24 +241,34 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
   const [isTestingVoice, setIsTestingVoice] = useState(false);
   const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
-  const loadReports = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  const loadReports = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setErrorMsg(null);
+    }
     try {
       const data = await listDinasReports();
       setReports(data);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat daftar laporan.'
-      );
+      if (!silent) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Gagal memuat daftar laporan.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadReports();
+    void loadReports(false);
+    const unsubscribe = subscribeAppDataUpdated(() => void loadReports(true), {
+      intervalMs: 25_000,
+    });
     return () => {
+      unsubscribe();
       stopDinasVoiceReminder();
     };
   }, [loadReports]);
@@ -605,42 +616,42 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleDownloadExcel}
-            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer"
+            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4 text-[#17325C]" />
-            <span>Unduh (.xlsx)</span>
+            <Download className="w-3.5 h-3.5 text-[#17325C] shrink-0" />
+            <span>Unduh</span>
           </button>
 
           <button
             type="button"
             onClick={handleShareWhatsApp}
-            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs sm:text-sm font-bold text-emerald-800 shadow-xs transition-colors cursor-pointer"
+            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 text-xs font-bold text-emerald-800 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
-            <MessageCircle className="w-4 h-4 text-emerald-700" />
-            <span>Bagikan WA</span>
+            <MessageCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span>Kirim WA</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleTestVoiceReminder()}
             disabled={isTestingVoice}
-            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer"
+            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Volume2 className="w-4 h-4 text-[#1D63D8]" />
-            <span>{isTestingVoice ? 'Memutar...' : 'Uji Suara'}</span>
+            <Volume2 className="w-3.5 h-3.5 text-[#1D63D8] shrink-0" />
+            <span>{isTestingVoice ? 'Putar...' : 'Uji Suara'}</span>
           </button>
 
           <button
             type="button"
             onClick={openCreateModal}
-            className="min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition-colors cursor-pointer"
+            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-2.5 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Laporan</span>
+            <Plus className="w-3.5 h-3.5 shrink-0" />
+            <span>Tambah</span>
           </button>
         </div>
       </div>

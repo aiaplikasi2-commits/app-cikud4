@@ -2,9 +2,12 @@ import { jsPDF } from 'jspdf';
 import type { SchoolSettings } from '../types/settings';
 import type { LetterTypeId, StudentAcceptedLetterData } from '../types/letter';
 import {
+  buildSuratTugasParagraph,
+  DEFAULT_SURAT_TUGAS_CLOSING,
   formatCityTitleCase,
   formatIndonesianFullDate,
   resolveCustomLetterSigner,
+  resolveSuratTugasSigner,
 } from './letterHelpers';
 import { resolveAssetUrl } from './authApi';
 
@@ -188,13 +191,14 @@ export async function downloadLetterPdf(
   settings: SchoolSettings
 ): Promise<void> {
   const isPindah = type === 'SUKET_PINDAH_SEKOLAH';
+  const isTugas = type === 'SURAT_TUGAS';
   const isCustom = type === 'SURAT_LAIN_LAIN';
 
   const formatOption: 'a4' | [number, number] = isPindah
     ? data.paperSize === 'LEGAL'
       ? [215.9, 355.6]
       : [215, 330]
-    : isCustom
+    : isCustom || isTugas
       ? data.paperSize === 'LEGAL'
         ? [215.9, 355.6]
         : data.paperSize === 'F4'
@@ -250,7 +254,7 @@ export async function downloadLetterPdf(
       drawH
     );
     y += drawH + 3;
-  } else if (isCustom && data.showKop) {
+  } else if ((isCustom || isTugas) && data.showKop) {
     const headerStartY = y - 2;
     if (logoImg) {
       const logoH = 18;
@@ -467,6 +471,137 @@ export async function downloadLetterPdf(
       doc.setFont('times', 'normal');
       doc.text(ccLines, marginX, y);
     }
+  } else if (isTugas) {
+    drawCenteredUnderlinedTitle(doc, 'SURAT TUGAS', pageWidth / 2, y, 13.5);
+    y += 6;
+    doc.setFont('times', 'normal');
+    doc.setFontSize(11.5);
+    doc.text(
+      `Nomor : ${data.letterNumber?.trim() || '—'}`,
+      pageWidth / 2,
+      y,
+      { align: 'center' }
+    );
+    y += 10;
+
+    doc.text('Yang bertanda tangan dibawah ini,', marginX, y);
+    y += 8;
+
+    const signer = resolveSuratTugasSigner(data, settings);
+    const labelX = marginX;
+    const colonX = labelX + 42;
+    const valueX = colonX + 4;
+    const maxValW = pageWidth - marginX - valueX;
+
+    y = drawKeyValueRow(doc, {
+      label: 'Nama',
+      value: signer.name || '—',
+      labelX,
+      colonX,
+      valueX,
+      maxValueWidth: maxValW,
+      y,
+      lineHeight: 6,
+    });
+    y = drawKeyValueRow(doc, {
+      label: 'NIP',
+      value: signer.nip || '—',
+      labelX,
+      colonX,
+      valueX,
+      maxValueWidth: maxValW,
+      y,
+      lineHeight: 6,
+    });
+    y = drawKeyValueRow(doc, {
+      label: 'Pangkat/ Golongan',
+      value: signer.rankGrade || '—',
+      labelX,
+      colonX,
+      valueX,
+      maxValueWidth: maxValW,
+      y,
+      lineHeight: 6,
+    });
+    y = drawKeyValueRow(doc, {
+      label: 'Jabatan',
+      value: signer.positionLine || '—',
+      labelX,
+      colonX,
+      valueX,
+      maxValueWidth: maxValW,
+      y,
+      lineHeight: 6,
+    });
+
+    y += 5;
+    doc.text('Menugaskan Kepada:', marginX, y);
+    y += 6;
+
+    y = drawKeyValueRow(doc, {
+      label: 'Nama',
+      value: data.assigneeName?.trim() || '—',
+      labelX,
+      colonX,
+      valueX,
+      maxValueWidth: maxValW,
+      y,
+      lineHeight: 6,
+      boldValue: true,
+    });
+    y = drawKeyValueRow(doc, {
+      label: 'NIP/NIK',
+      value: data.assigneeNipNik?.trim() || '—',
+      labelX,
+      colonX,
+      valueX,
+      maxValueWidth: maxValW,
+      y,
+      lineHeight: 6,
+    });
+    y = drawKeyValueRow(doc, {
+      label: 'Jabatan',
+      value: data.assigneePosition?.trim() || '—',
+      labelX,
+      colonX,
+      valueX,
+      maxValueWidth: maxValW,
+      y,
+      lineHeight: 6,
+    });
+
+    y += 5;
+    const taskLines = doc.splitTextToSize(
+      buildSuratTugasParagraph(data),
+      contentWidth
+    ) as string[];
+    doc.text(taskLines, marginX, y);
+    y += taskLines.length * 6 + 4;
+
+    const closingText =
+      data.taskClosingClause?.trim() || DEFAULT_SURAT_TUGAS_CLOSING;
+    const closingLines = doc.splitTextToSize(closingText, contentWidth) as string[];
+    doc.text(closingLines, marginX, y);
+    y += closingLines.length * 6 + 9;
+
+    if (y > pageHeight - 58) {
+      doc.addPage();
+      y = 22;
+    }
+
+    const signX = pageWidth - marginX - 66;
+    await drawSignatureBlock(doc, {
+      cityAndDate,
+      position: signer.signatureTitle,
+      principalName: signer.name,
+      principalNip: signer.nip,
+      showNipLine: data.customUseSettingsSigner !== false || Boolean(signer.nip),
+      x: signX,
+      startY: y,
+      showAssets: data.showSignatureAssets,
+      ttdImg,
+      stempelImg,
+    });
   } else if (isPindah) {
     drawCenteredUnderlinedTitle(
       doc,
@@ -784,7 +919,9 @@ export async function downloadLetterPdf(
 
   const slugSource = isCustom
     ? data.customTitle || data.customSubject || 'surat-lain-lain'
-    : data.studentName || 'siswa';
+    : isTugas
+      ? data.assigneeName || 'pegawai'
+      : data.studentName || 'siswa';
   const safeSlug = slugSource
     .trim()
     .toLowerCase()
@@ -792,8 +929,10 @@ export async function downloadLetterPdf(
     .replace(/^-+|-+$/g, '');
   const prefix = isPindah
     ? 'surat-keterangan-pindah-sekolah'
-    : isCustom
-      ? 'surat-resmi'
-      : 'surat-mutasi-keluar';
+    : isTugas
+      ? 'surat-tugas'
+      : isCustom
+        ? 'surat-resmi'
+        : 'surat-mutasi-keluar';
   doc.save(`${prefix}-${safeSlug || 'dokumen'}.pdf`);
 }

@@ -1,5 +1,6 @@
 import type { SchoolSettings } from '../types/settings';
 import type { StudentRecord } from '../types/student';
+import type { TeacherRecord } from '../types/teacher';
 import type { StudentAcceptedLetterData } from '../types/letter';
 
 const INDONESIAN_MONTHS = [
@@ -80,9 +81,17 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+export function normalizeLetterNumberKey(letterNumber: string): string {
+  return (letterNumber || '')
+    .trim()
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
+}
+
 export function buildSchoolCodeAbbrev(schoolName: string): string {
   const clean = (schoolName || '').trim().toUpperCase();
-  if (!clean) return 'SEKOLAH';
+  if (!clean) return 'SDN.CU04';
 
   // Detect SDN / SD NEGERI pattern like "SD NEGERI CIKETING UDIK 4" -> SDN.CU04
   const sdnMatch = /^(?:SDN|SD\s+NEGERI)\s+(.+)$/.exec(clean);
@@ -105,18 +114,20 @@ export function buildSchoolCodeAbbrev(schoolName: string): string {
 
   // Generic school acronym
   const words = clean.split(/\s+/).filter(Boolean);
-  return words
-    .map((w) => (/^\d+$/.test(w) ? w.padStart(2, '0') : w[0]))
-    .join('')
-    .slice(0, 12);
+  return (
+    words
+      .map((w) => (/^\d+$/.test(w) ? w.padStart(2, '0') : w[0]))
+      .join('')
+      .slice(0, 12) || 'SDN.CU04'
+  );
 }
 
 export function generateDefaultLetterNumber(
   sequenceNumber: number,
   schoolName: string,
-  letterDateIso?: string
+  letterDateIso?: string,
+  existingNumbers: string[] = []
 ): string {
-  const seq = String(Math.max(1, sequenceNumber)).padStart(3, '0');
   const dateObj =
     letterDateIso && /^\d{4}-\d{2}-\d{2}$/.test(letterDateIso)
       ? new Date(`${letterDateIso}T00:00:00`)
@@ -124,7 +135,18 @@ export function generateDefaultLetterNumber(
   const romanMonth = ROMAN_MONTHS[dateObj.getMonth()] || 'I';
   const year = dateObj.getFullYear();
   const schoolCode = buildSchoolCodeAbbrev(schoolName);
-  return `421.2/${seq}/${schoolCode}/${romanMonth}/${year}`;
+
+  const usedKeys = new Set(existingNumbers.map(normalizeLetterNumberKey));
+  let seqNum = Math.max(1, sequenceNumber || 1);
+  while (seqNum < 99999) {
+    const seq = String(seqNum).padStart(3, '0');
+    const candidate = `421.2/${seq}/${schoolCode}/${romanMonth}/${year}`;
+    if (!usedKeys.has(normalizeLetterNumberKey(candidate))) {
+      return candidate;
+    }
+    seqNum += 1;
+  }
+  return `421.2/${String(seqNum).padStart(3, '0')}/${schoolCode}/${romanMonth}/${year}`;
 }
 
 export function mapGenderForLetter(jk: string): string {
@@ -241,11 +263,96 @@ export function createDefaultLetterData(
     customSignerPosition: '',
     customSignerName: '',
     customSignerNip: '',
+    signerRankGrade: '',
+    assigneeTeacherId: null,
+    assigneeName: '',
+    assigneeNipNik: '',
+    assigneePosition: '',
+    taskDescription: '',
+    taskStartDate: today,
+    taskEndDate: today,
+    taskClosingClause:
+      'Demikian surat tugas ini saya buat dengan sebenarnya dengan harapan dapat melaksanakan tugas tersebut dengan sebaik – baiknya dan penuh rasa tanggung jawab.',
     nisn: '',
     nipd: '',
     autoGenerateNipd: true,
     mutationDate: today,
     syncedStudentId: null,
+  };
+}
+
+export const DEFAULT_SURAT_TUGAS_CLOSING =
+  'Demikian surat tugas ini saya buat dengan sebenarnya dengan harapan dapat melaksanakan tugas tersebut dengan sebaik – baiknya dan penuh rasa tanggung jawab.';
+
+export function resolveSuratTugasSigner(
+  data: StudentAcceptedLetterData,
+  settings: SchoolSettings
+): {
+  name: string;
+  nip: string;
+  rankGrade: string;
+  positionLine: string;
+  signatureTitle: string;
+} {
+  const base = resolveCustomLetterSigner(data, settings);
+  const schoolName = settings.identity.schoolName?.trim() || '';
+  const rawPos = base.position.trim() || 'Kepala Sekolah';
+  const hasSchoolInPos =
+    schoolName && rawPos.toLowerCase().includes(schoolName.toLowerCase());
+  const positionLine = hasSchoolInPos
+    ? rawPos
+    : schoolName
+      ? `${rawPos.replace(/\s+sekolah$/i, '')} ${schoolName}`.trim()
+      : rawPos;
+  return {
+    name: base.name,
+    nip: base.nip,
+    rankGrade: data.signerRankGrade?.trim() || '-',
+    positionLine,
+    signatureTitle: rawPos,
+  };
+}
+
+export function buildSuratTugasParagraph(data: StudentAcceptedLetterData): string {
+  const rawTask = (data.taskDescription || '').trim().replace(/[.\s]+$/, '');
+  const taskClause = rawTask
+    ? /^untuk\b/i.test(rawTask)
+      ? rawTask
+      : `Untuk ${rawTask}`
+    : 'Untuk melaksanakan tugas kedinasan sesuai ketentuan yang berlaku';
+
+  const start = formatIndonesianFullDate(data.taskStartDate || '');
+  const end = formatIndonesianFullDate(data.taskEndDate || '');
+  if (start && end) {
+    return `${taskClause}, terhitung mulai tanggal ${start} – ${end}.`;
+  }
+  if (start) {
+    return `${taskClause}, terhitung mulai tanggal ${start}.`;
+  }
+  return `${taskClause}.`;
+}
+
+export function applyTeacherToSuratTugasData(
+  current: StudentAcceptedLetterData,
+  teacher: Partial<TeacherRecord>
+): StudentAcceptedLetterData {
+  const nipNik =
+    teacher.nip?.trim() ||
+    teacher.nik?.trim() ||
+    teacher.nuptk?.trim() ||
+    '';
+  const position =
+    teacher.jabatan?.trim() ||
+    teacher.jenisPtk?.trim() ||
+    'Guru Kelas';
+
+  return {
+    ...current,
+    paperSize: 'A4',
+    assigneeTeacherId: teacher.id || null,
+    assigneeName: teacher.nama?.trim() || '',
+    assigneeNipNik: nipNik,
+    assigneePosition: position,
   };
 }
 

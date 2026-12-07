@@ -1050,15 +1050,15 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <button
                 type="button"
                 onClick={handleDownloadExcel}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4" />
-                Unduh (.xlsx)
+                Unduh Excel
               </button>
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs sm:text-sm font-bold text-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs sm:text-sm font-bold text-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <MessageCircle className="w-4 h-4" />
                 Bagikan WA
@@ -1066,7 +1066,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <button
                 type="button"
                 onClick={() => setShowList((prev) => !prev)}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 text-xs sm:text-sm font-semibold text-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <ListChecks className="w-4 h-4" />
                 {showList ? 'Tutup Daftar' : 'Daftar Akun'}
@@ -1074,7 +1074,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <button
                 type="button"
                 onClick={openGenerateModal}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#1D63D8] transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs sm:text-sm font-bold text-[#1D63D8] transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Sparkles className="w-4 h-4" />
                 Generate Akun
@@ -1082,7 +1082,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-3.5 text-xs sm:text-sm font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 Tambah Akun
@@ -1123,15 +1123,15 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <button
                 type="button"
                 onClick={handleDownloadExcel}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4" />
-                Unduh (.xlsx)
+                Unduh Excel
               </button>
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 border border-emerald-300/40 px-3 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 border border-emerald-300/40 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <MessageCircle className="w-4 h-4" />
                 Bagikan WA
@@ -1139,7 +1139,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <button
                 type="button"
                 onClick={openGenerateModal}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-indigo-50 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#3246B5] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-indigo-50 px-3 text-xs sm:text-sm font-bold text-[#3246B5] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Sparkles className="w-4 h-4" />
                 Generate Akun
@@ -1147,7 +1147,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#102547] hover:bg-[#17325C] border border-white/20 px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#102547] hover:bg-[#17325C] border border-white/20 px-3.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 Tambah Akun

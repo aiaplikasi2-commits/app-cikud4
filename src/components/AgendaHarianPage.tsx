@@ -534,48 +534,54 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
   };
 
   const handleDownloadAgendaExcel = () => {
-    const rows = filteredAgendas.map((item, idx) => ({
-      No: idx + 1,
-      Tanggal: item.date,
-      Waktu: formatAgendaTimeRange(item.startTime, item.endTime),
-      'Judul Agenda': item.title,
-      Kategori: item.category,
-      Status: AGENDA_STATUS_META[item.status]?.label || item.status,
-      Visibilitas: item.visibility === 'PERSONAL' ? 'Pribadi' : 'Sekolah',
-      'Penanggung Jawab': item.picName || '-',
-      Lokasi: item.location || '-',
-      Peserta: [
-        ...(item.participantNames || []),
-        ...(item.extraParticipants ? [item.extraParticipants] : []),
-      ].join(', ') || '-',
-      Deskripsi: item.description || '-',
-      Catatan: item.notes || '-',
-    }));
+    const headers = [
+      'No',
+      'Tanggal',
+      'Waktu',
+      'Judul Agenda',
+      'Kategori',
+      'Status',
+      'Visibilitas',
+      'Penanggung Jawab',
+      'Lokasi',
+      'Peserta',
+      'Deskripsi',
+      'Catatan',
+    ];
+    const rows =
+      filteredAgendas.length > 0
+        ? filteredAgendas.map((item, idx) => [
+            idx + 1,
+            item.date,
+            formatAgendaTimeRange(item.startTime, item.endTime),
+            item.title,
+            item.category,
+            AGENDA_STATUS_META[item.status]?.label || item.status,
+            item.visibility === 'PERSONAL' ? 'Pribadi' : 'Sekolah',
+            item.picName || '-',
+            item.location || '-',
+            [
+              ...(item.participantNames || []),
+              ...(item.extraParticipants ? [item.extraParticipants] : []),
+            ].join(', ') || '-',
+            item.description || '-',
+            item.notes || '-',
+          ])
+        : [
+            ['', todayIso, '-', 'Tidak ada agenda pada filter ini', '-', '-', '-', '-', '-', '-', '-', '-'],
+          ];
 
-    downloadWorkbookXlsx(`agenda-harian-${todayIso}.xlsx`, [
-      {
-        name: 'Agenda Harian',
-        rows:
-          rows.length > 0
-            ? rows
-            : [
-                {
-                  No: '',
-                  Tanggal: todayIso,
-                  Waktu: '-',
-                  'Judul Agenda': 'Tidak ada agenda pada filter ini',
-                  Kategori: '-',
-                  Status: '-',
-                  Visibilitas: '-',
-                  'Penanggung Jawab': '-',
-                  Lokasi: '-',
-                  Peserta: '-',
-                  Deskripsi: '-',
-                  Catatan: '-',
-                },
-              ],
-      },
-    ]);
+    downloadWorkbookXlsx({
+      filename: `agenda-harian-${todayIso}.xlsx`,
+      sheets: [
+        {
+          name: 'Agenda Harian',
+          title: 'AGENDA HARIAN SEKOLAH',
+          headers,
+          rows,
+        },
+      ],
+    });
     setSuccessMsg('File Excel Agenda Harian berhasil diunduh.');
   };
 
@@ -805,7 +811,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
             <button
               type="button"
               onClick={toggleReminders}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[42px] ${
+              className={`h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 remindersEnabled
                   ? 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
                   : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
@@ -826,7 +832,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               onClick={loadData}
               disabled={loading}
               aria-label="Muat ulang agenda"
-              className="inline-flex items-center justify-center w-11 h-[42px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
             >
               <RefreshCw
                 className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
@@ -837,17 +843,17 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               type="button"
               onClick={handleDownloadAgendaExcel}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[42px] disabled:opacity-50"
+              className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
             >
               <Download className="w-4 h-4 text-emerald-700" />
-              <span>Unduh (.xlsx)</span>
+              <span>Unduh Excel</span>
             </button>
 
             <button
               type="button"
               onClick={handleShareAgendaListWa}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[42px] disabled:opacity-50"
+              className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50"
             >
               <MessageCircle className="w-4 h-4" />
               <span>Bagikan WA</span>
@@ -857,7 +863,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               <button
                 type="button"
                 onClick={openOperatorSettings}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 px-3 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[42px]"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Settings2 className="w-4 h-4 text-slate-600" />
                 <span>Pengaturan</span>
@@ -868,7 +874,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               <button
                 type="button"
                 onClick={() => openCreateModal()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-b from-teal-500 to-teal-700 hover:brightness-105 text-white px-4 py-2 text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap min-h-[42px]"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-teal-500 to-teal-700 hover:brightness-105 text-white px-3.5 text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 <span>Tambah Agenda</span>
@@ -2458,6 +2464,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
       </ModalShell>
 
       <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
         payload={sharePayload}
         onClose={() => setSharePayload(null)}
       />

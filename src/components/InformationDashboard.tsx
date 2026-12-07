@@ -39,6 +39,7 @@ import {
   type AgendaSpeechReminderInput,
 } from '../lib/dinasVoiceReminder';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { AutoScrollContainer } from './AutoScrollContainer';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
@@ -285,21 +286,12 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
 
   useEffect(() => {
     void loadDashboard(true);
-    const pollTimer = window.setInterval(() => {
-      void loadDashboard(false);
-    }, POLL_INTERVAL_MS);
-
-    const onFocusOrOnline = () => {
-      void loadDashboard(false);
-    };
-    window.addEventListener('focus', onFocusOrOnline);
-    window.addEventListener('online', onFocusOrOnline);
-
-    return () => {
-      window.clearInterval(pollTimer);
-      window.removeEventListener('focus', onFocusOrOnline);
-      window.removeEventListener('online', onFocusOrOnline);
-    };
+    return subscribeAppDataUpdated(
+      () => {
+        void loadDashboard(false);
+      },
+      { intervalMs: POLL_INTERVAL_MS }
+    );
   }, [loadDashboard]);
 
   // Live 1-second digital signage clock
@@ -699,10 +691,10 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
         ? 'fixed top-1/2 left-1/2 w-dvh h-dvw -translate-x-1/2 -translate-y-1/2 -rotate-90 overflow-hidden'
         : rotationDeg === 180
           ? 'fixed inset-0 w-dvw h-dvh rotate-180 overflow-x-hidden overflow-y-auto lg:overflow-hidden'
-          : 'min-h-dvh lg:h-dvh lg:w-screen lg:overflow-hidden';
+          : 'min-h-dvh lg:h-dvh lg:w-full lg:overflow-hidden';
 
   return (
-    <div className="min-h-dvh w-screen bg-[#EEF3F9]">
+    <div className="min-h-dvh w-full overflow-x-hidden bg-[#EEF3F9]">
     <div
       className={`${containerRotationClass} bg-[#EEF3F9] text-slate-900 flex flex-col select-none`}
     >
@@ -760,7 +752,7 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => void handleToggleVoice()}

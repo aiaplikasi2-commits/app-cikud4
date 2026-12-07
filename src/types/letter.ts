@@ -1,6 +1,7 @@
 export type LetterTypeId =
   | 'SUKET_SISWA_DITERIMA'
   | 'SUKET_PINDAH_SEKOLAH'
+  | 'SURAT_TUGAS'
   | 'SURAT_LAIN_LAIN';
 
 export type LetterPaperSize = 'A4' | 'F4' | 'LEGAL';
@@ -18,16 +19,24 @@ export const LETTER_TYPE_REGISTRY: LetterTypeDefinition[] = [
   {
     id: 'SUKET_SISWA_DITERIMA',
     title: 'Surat Ket. Diterima',
-    shortTitle: 'Surat Ket. Diterima',
+    shortTitle: 'Ket. Diterima',
     description: 'Surat keterangan bersedia menerima siswa pindahan.',
     defaultNumberCode: '421.2',
     available: true,
   },
   {
     id: 'SUKET_PINDAH_SEKOLAH',
-    title: 'Surat Keterangan Pindah Sekolah',
-    shortTitle: 'Suket. Pindah Sekolah',
+    title: 'Surat Keterangan Pindah',
+    shortTitle: 'Pindah Sekolah',
     description: 'Surat keterangan pindah sekolah (F4 / Legal).',
+    defaultNumberCode: '421.2',
+    available: true,
+  },
+  {
+    id: 'SURAT_TUGAS',
+    title: 'Surat Tugas',
+    shortTitle: 'Surat Tugas',
+    description: 'Surat tugas resmi Kepala Sekolah untuk Guru & Tendik.',
     defaultNumberCode: '421.2',
     available: true,
   },
@@ -35,7 +44,7 @@ export const LETTER_TYPE_REGISTRY: LetterTypeDefinition[] = [
     id: 'SURAT_LAIN_LAIN',
     title: 'Surat Lain-lain',
     shortTitle: 'Surat Lain-lain',
-    description: 'Surat resmi bebas/custom yang otomatis sinkron dengan Pengaturan sekolah.',
+    description: 'Surat resmi bebas/custom yang otomatis sinkron dengan Pengaturan.',
     defaultNumberCode: '421.2',
     available: true,
   },
@@ -75,6 +84,15 @@ export interface StudentAcceptedLetterData {
   customSignerPosition: string;
   customSignerName: string;
   customSignerNip: string;
+  signerRankGrade?: string;
+  assigneeTeacherId?: string | null;
+  assigneeName?: string;
+  assigneeNipNik?: string;
+  assigneePosition?: string;
+  taskDescription?: string;
+  taskStartDate?: string;
+  taskEndDate?: string;
+  taskClosingClause?: string;
   nisn?: string;
   nipd?: string;
   autoGenerateNipd?: boolean;

@@ -646,16 +646,16 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
             type="button"
             disabled={filteredTeachers.length === 0}
             onClick={handleDownloadCareerRecapXlsx}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <Download className="w-4 h-4 text-[#1D63D8]" />
-            Download Rekap
+            Unduh Rekap
           </button>
           <button
             type="button"
             disabled={filteredTeachers.length === 0}
             onClick={handleShareListWhatsApp}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <MessageCircle className="w-4 h-4" />
             Bagikan WA
@@ -665,7 +665,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 px-3 py-2 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
                 Import Excel
@@ -674,7 +674,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                 type="button"
                 disabled={downloadingTemplate}
                 onClick={handleDownloadTemplate}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-60 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-60 px-3 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <FileDown className="w-4 h-4 text-emerald-700" />
                 {downloadingTemplate ? 'Mengunduh...' : 'Template Excel'}
@@ -683,7 +683,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                 type="button"
                 disabled={exportingExcel || totalAll === 0}
                 onClick={handleExportExcel}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-4 h-4 text-[#1D63D8]" />
                 {exportingExcel ? 'Mengekspor...' : 'Export Dapodik'}
@@ -694,7 +694,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                   setEditingTeacher(null);
                   setFormOpen(true);
                 }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3.5 py-2 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 Tambah

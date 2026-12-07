@@ -15,6 +15,7 @@ import {
   syncServerSnapshotIfOperator,
   type ServerSyncSnapshot,
 } from './firestoreSync';
+import { notifyAppDataUpdated } from './liveSync';
 
 const SESSION_TOKEN_STORAGE_KEY = 'school_admin_session_token';
 const CUSTOM_API_BASE_URL_STORAGE_KEY = 'school_admin_api_base_url';
@@ -143,7 +144,18 @@ export async function apiFetch(
   }
   const target = typeof input === 'string' ? resolveApiUrl(input) : input;
   try {
-    return await fetch(target, init);
+    const response = await fetch(target, init);
+    const method = (init?.method || 'GET').toUpperCase();
+    const rawPath = typeof input === 'string' ? input : '';
+    if (
+      response.ok &&
+      method !== 'GET' &&
+      method !== 'HEAD' &&
+      !rawPath.includes('/api/auth/logout')
+    ) {
+      notifyAppDataUpdated(rawPath || method);
+    }
+    return response;
   } catch {
     throw new Error(OFFLINE_SYNC_ERROR);
   }

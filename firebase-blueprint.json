@@ -1075,6 +1075,63 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Dokumen proposal sekolah yang disusun dengan AI dan editor terstruktur",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "proposalNumber": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 240 },
+        "proposalType": {
+          "type": "string",
+          "enum": [
+            "KEGIATAN_SEKOLAH",
+            "BANTUAN_DANA_SARPRAS",
+            "PERINGATAN_HARI_BESAR",
+            "PENGADAAN_BARANG",
+            "KEGIATAN_SISWA",
+            "PELATIHAN_GURU",
+            "LAINNYA"
+          ],
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "FINAL", "SIAP_CETAK", "DIAJUKAN"],
+          "maxLength": 30
+        },
+        "createdDate": { "type": "string", "maxLength": 30 },
+        "recipient": { "type": "string", "maxLength": 240 },
+        "targetBudget": { "type": "number" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "promptJson": { "type": "string", "maxLength": 16000 },
+        "documentJson": { "type": "string", "maxLength": 450000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "proposalNumber",
+        "title",
+        "proposalType",
+        "status",
+        "createdDate",
+        "recipient",
+        "targetBudget",
+        "createdByName",
+        "promptJson",
+        "documentJson",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1173,6 +1230,10 @@
     "/schools/{schoolId}/nipdHistory/{entryId}": {
       "schema": { "$ref": "#/entities/NipdHistory" },
       "description": "Koleksi ledger permanen penomoran NIPD dan audit validasi data siswa"
+    },
+    "/schools/{schoolId}/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Koleksi riwayat proposal sekolah otomatis berbasis AI beserta isi terstruktur dan pengaturan tata letak"
     }
   }
 }

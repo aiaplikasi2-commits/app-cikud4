@@ -30,6 +30,7 @@ import {
   type StudentPortalMeResponse,
 } from '../lib/studentApi';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface StudentDashboardProps {
@@ -241,25 +242,41 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const [passError, setPassError] = useState<string | null>(null);
   const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
-  const loadPortal = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  const loadPortal = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setErrorMsg(null);
+    }
     try {
       const res = await fetchStudentPortalMe();
       setData(res);
-      setForm(buildPayloadFromStudent(res.student));
+      if (!editing) {
+        setForm(buildPayloadFromStudent(res.student));
+      }
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat data siswa.'
-      );
+      if (!silent) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Gagal memuat data siswa.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [editing]);
 
   useEffect(() => {
-    void loadPortal();
-  }, [loadPortal]);
+    void loadPortal(false);
+    return subscribeAppDataUpdated(
+      () => {
+        if (!editing) {
+          void loadPortal(true);
+        }
+      },
+      { intervalMs: 30_000 }
+    );
+  }, [loadPortal, editing]);
 
   const setField = <K extends keyof StudentInputPayload>(
     key: K,
@@ -517,42 +534,42 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+          <div className="w-full sm:w-auto grid grid-cols-2 sm:grid-cols-4 gap-2 self-end sm:self-center shrink-0">
             <button
               type="button"
               disabled={loading || !student}
               onClick={handleDownloadBiodata}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 py-2 text-xs font-bold text-white cursor-pointer"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-2.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5" />
-              Unduh (.xlsx)
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>Unduh</span>
             </button>
             <button
               type="button"
               disabled={loading || !student}
               onClick={handleShareWhatsApp}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/40 px-3 py-2 text-xs font-bold text-white cursor-pointer"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/40 px-2.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              <MessageCircle className="w-3.5 h-3.5" />
-              Bagikan WA
+              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+              <span>Kirim WA</span>
             </button>
             <button
               type="button"
               disabled={loading || savingProfile}
-              onClick={loadPortal}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs font-bold text-white cursor-pointer"
+              onClick={() => void loadPortal(false)}
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Muat Ulang
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
+              <span>Segarkan</span>
             </button>
             <button
               type="button"
               disabled={loggingOut}
               onClick={onLogout}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 shadow-xs cursor-pointer"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-rose-50 px-2.5 text-xs font-bold text-rose-700 shadow-xs cursor-pointer whitespace-nowrap"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              {loggingOut ? 'Keluar...' : 'Keluar'}
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>{loggingOut ? 'Keluar...' : 'Keluar'}</span>
             </button>
           </div>
         </header>

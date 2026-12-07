@@ -17,6 +17,7 @@ import {
   PengumumanIcon,
   LinkTerkaitIcon,
   NipdValidasiIcon,
+  ProposalIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -210,6 +211,17 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
     descClass: 'text-blue-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <NipdValidasiIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'proposal',
+    title: 'Proposal',
+    description: 'Proposal Otomatis AI',
+    cardClass:
+      'bg-gradient-to-br from-[#34D399] via-[#059669] to-[#065F46] border-[#6EE7B7]/80 shadow-[0_10px_24px_-6px_rgba(5,150,105,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(5,150,105,0.6)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(2,44,34,0.45)]',
+    descClass: 'text-emerald-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <ProposalIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
     id: 'manajemen-akun-guru',

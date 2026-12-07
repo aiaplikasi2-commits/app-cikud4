@@ -35,6 +35,32 @@ function normalizeNumberKey(sppdNumber: string): string {
   return sppdNumber.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+const ID_MONTHS = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+function formatIsoDateToIndonesian(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((isoDate || '').trim());
+  if (!m) return (isoDate || '').trim();
+  const year = Number(m[1]);
+  const monthIdx = Number(m[2]) - 1;
+  const day = Number(m[3]);
+  const monthName = ID_MONTHS[monthIdx];
+  if (!monthName) return isoDate;
+  return `${day} ${monthName} ${year}`;
+}
+
 function sanitizeFollower(raw: unknown, idx: number): SppdFollower | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Partial<SppdFollower>;
@@ -122,6 +148,38 @@ export function sanitizeSppdPayload(
         .slice(0, 20)
     : [];
 
+  const departurePlace = cleanStr(input?.departurePlace).slice(0, 200);
+  const destinationPlace = cleanStr(input?.destinationPlace).slice(0, 200);
+  const departureDate = cleanStr(input?.departureDate).slice(0, 40);
+  const returnDate = cleanStr(input?.returnDate).slice(0, 40);
+  const authorizingOfficer = cleanStr(input?.authorizingOfficer).slice(0, 240);
+  const issuedPlace = cleanStr(input?.issuedPlace).slice(0, 120);
+  const signerName = cleanStr(input?.signerName).slice(0, 160);
+  const signerNip = cleanStr(input?.signerNip).slice(0, 80);
+  const backPage = sanitizeBackPage(input?.backPage);
+
+  if (departurePlace) {
+    backPage.stage1.departFrom = departurePlace;
+  }
+  if (destinationPlace) {
+    backPage.stage1.destination = destinationPlace;
+  }
+  if (departureDate) {
+    backPage.stage1.departDate = formatIsoDateToIndonesian(departureDate);
+  }
+  if (!backPage.stage1.domicile && issuedPlace) {
+    backPage.stage1.domicile = issuedPlace;
+  }
+  if (authorizingOfficer) {
+    backPage.stage1.signerTitle = authorizingOfficer;
+  }
+  if (signerName) {
+    backPage.stage1.signerName = signerName;
+  }
+  if (signerNip) {
+    backPage.stage1.signerNip = signerNip;
+  }
+
   return {
     sheetNumber: (cleanStr(input?.sheetNumber) || '01').slice(0, 30),
     codeNumber: cleanStr(input?.codeNumber).slice(0, 60),
@@ -130,7 +188,7 @@ export function sanitizeSppdPayload(
       typeof input?.teacherId === 'string' && input.teacherId.trim()
         ? input.teacherId.trim().slice(0, 100)
         : null,
-    authorizingOfficer: cleanStr(input?.authorizingOfficer).slice(0, 240),
+    authorizingOfficer,
     employeeName: cleanStr(input?.employeeName).slice(0, 180),
     employeeNip: cleanStr(input?.employeeNip).slice(0, 80),
     rankGrade: (cleanStr(input?.rankGrade) || '-').slice(0, 160),
@@ -138,24 +196,24 @@ export function sanitizeSppdPayload(
     travelCostLevel: cleanStr(input?.travelCostLevel).slice(0, 160),
     purpose: cleanStr(input?.purpose).slice(0, 600),
     transportMode: cleanStr(input?.transportMode).slice(0, 160),
-    departurePlace: cleanStr(input?.departurePlace).slice(0, 200),
-    destinationPlace: cleanStr(input?.destinationPlace).slice(0, 200),
-    departureDate: cleanStr(input?.departureDate).slice(0, 40),
-    returnDate: cleanStr(input?.returnDate).slice(0, 40),
+    departurePlace,
+    destinationPlace,
+    departureDate,
+    returnDate,
     durationDays,
     durationText: (cleanStr(input?.durationText) || `${durationDays} Hari`).slice(0, 60),
     followers,
     budgetSkpd: cleanStr(input?.budgetSkpd).slice(0, 200),
     budgetAccountCode: cleanStr(input?.budgetAccountCode).slice(0, 120),
     otherNotes: cleanStr(input?.otherNotes).slice(0, 500),
-    issuedPlace: cleanStr(input?.issuedPlace).slice(0, 120),
+    issuedPlace,
     issuedDate: cleanStr(input?.issuedDate).slice(0, 40),
     signerPosition: cleanStr(input?.signerPosition).slice(0, 180),
-    signerName: cleanStr(input?.signerName).slice(0, 160),
-    signerNip: cleanStr(input?.signerNip).slice(0, 80),
+    signerName,
+    signerNip,
     showKop: input?.showKop !== false,
     showSignatureAssets: input?.showSignatureAssets !== false,
-    backPage: sanitizeBackPage(input?.backPage),
+    backPage,
   };
 }
 
@@ -276,17 +334,32 @@ export function createSppdStore(storageDir: string) {
         'Nama pegawai yang melaksanakan perjalanan dinas wajib diisi.'
       );
     }
+    if (!data.travelCostLevel) {
+      throw new SppdStoreError(
+        400,
+        '3c. Tingkat biaya perjalanan dinas wajib diisi.'
+      );
+    }
     if (!data.purpose) {
       throw new SppdStoreError(400, 'Maksud perjalanan dinas wajib diisi.');
     }
     if (!data.destinationPlace) {
-      throw new SppdStoreError(400, 'Tempat tujuan wajib diisi.');
+      throw new SppdStoreError(400, '6b. Tempat tujuan wajib diisi.');
     }
     if (!data.departureDate) {
-      throw new SppdStoreError(400, 'Tanggal berangkat wajib diisi.');
+      throw new SppdStoreError(400, '7b. Tanggal berangkat wajib diisi.');
     }
     if (!data.returnDate) {
-      throw new SppdStoreError(400, 'Tanggal kembali wajib diisi.');
+      throw new SppdStoreError(
+        400,
+        '7c. Tanggal harus kembali / tiba di tempat baru wajib diisi.'
+      );
+    }
+    if (!data.budgetAccountCode) {
+      throw new SppdStoreError(400, '9b. Kode Rekening wajib diisi.');
+    }
+    if (!data.issuedDate) {
+      throw new SppdStoreError(400, 'Tanggal dikeluarkan wajib diisi.');
     }
     return data;
   }

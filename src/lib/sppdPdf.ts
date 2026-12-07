@@ -8,7 +8,9 @@ import {
 } from '../types/sppd';
 import {
   formatCityDisplay,
+  formatIndonesianDateOnly,
   formatIndonesianDayAndDate,
+  resolveSyncedBackPageStage1,
 } from './sppdHelpers';
 import { resolveAssetUrl } from './authApi';
 
@@ -745,7 +747,7 @@ export async function generateSppdPdf(
     doc.rect(marginX, py, colHalf, row1H);
     doc.rect(p2Mid, py, colHalf, row1H);
 
-    const bp1 = sppd.backPage.stage1;
+    const bp1 = resolveSyncedBackPageStage1(sppd, kop);
     const rNumX = p2Mid + 2.5;
     const rLabelX = p2Mid + 7;
     const rColonX = p2Mid + 34;
@@ -827,7 +829,17 @@ export async function generateSppdPdf(
   // Stage VI
   {
     const row6H = 42;
-    const bp6 = sppd.backPage.stage6;
+    const rawBp6 = sppd.backPage.stage6;
+    const bp6 = {
+      ...rawBp6,
+      arrivedAt:
+        (rawBp6.arrivedAt || '').trim() ||
+        (sppd.departurePlace || '').trim() ||
+        (kop.schoolName || '').trim(),
+      arrivedDate:
+        (rawBp6.arrivedDate || '').trim() ||
+        formatIndonesianDateOnly(sppd.returnDate),
+    };
     doc.setLineWidth(0.25);
     doc.rect(marginX, py, colHalf, row6H);
     doc.rect(p2Mid, py, colHalf, row6H);

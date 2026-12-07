@@ -709,3 +709,41 @@ export const NipdValidasiIcon: React.FC<IconProps> = ({
   );
 };
 
+export const ProposalIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-paper`} x1="14" y1="12" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#ECFDF5" />
+        </linearGradient>
+        <linearGradient id={`${uid}-badge`} x1="44" y1="36" x2="68" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FDE047" />
+          <stop offset="1" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#064E3B" fillOpacity="0.24" />
+      {/* Back sheet */}
+      <rect x="21" y="16" width="38" height="44" rx="5" fill="#A7F3D0" stroke="#065F46" strokeWidth="1.2" />
+      {/* Main proposal document */}
+      <rect x="15" y="13" width="39" height="46" rx="5" fill={`url(#${uid}-paper)`} stroke="#064E3B" strokeWidth="1.5" />
+      {/* Kop / Cover header bar */}
+      <rect x="20" y="19" width="29" height="6" rx="2" fill="#059669" />
+      {/* Formal proposal lines */}
+      <line x1="20" y1="31" x2="46" y2="31" stroke="#065F46" strokeWidth="2.3" strokeLinecap="round" />
+      <line x1="20" y1="37.5" x2="43" y2="37.5" stroke="#64748B" strokeWidth="2" strokeLinecap="round" />
+      <line x1="20" y1="44" x2="39" y2="44" stroke="#94A3B8" strokeWidth="2" strokeLinecap="round" />
+      <rect x="20" y="49" width="16" height="5" rx="1.8" fill="#D1FAE5" stroke="#10B981" strokeWidth="1" />
+      {/* AI Sparkle Star Badge */}
+      <circle cx="56" cy="50" r="12.5" fill={`url(#${uid}-badge)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path
+        d="M56 41.5L58 47.5L64 49.5L58 51.5L56 57.5L54 51.5L48 49.5L54 47.5L56 41.5Z"
+        fill="#FFFFFF"
+      />
+    </svg>
+  );
+};
+

@@ -918,6 +918,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidProposal(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'proposalNumber', 'title', 'proposalType', 'status',
+          'createdDate', 'recipient', 'targetBudget', 'createdByName',
+          'promptJson', 'documentJson', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'proposalNumber', 'title', 'proposalType', 'status',
+          'createdDate', 'recipient', 'targetBudget', 'createdByName',
+          'promptJson', 'documentJson', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.proposalNumber, 120)
+        && isValidStr(data.title, 240) && data.title.size() >= 1
+        && data.proposalType in [
+          'KEGIATAN_SEKOLAH',
+          'BANTUAN_DANA_SARPRAS',
+          'PERINGATAN_HARI_BESAR',
+          'PENGADAAN_BARANG',
+          'KEGIATAN_SISWA',
+          'PELATIHAN_GURU',
+          'LAINNYA'
+        ]
+        && data.status in ['DRAFT', 'FINAL', 'SIAP_CETAK', 'DIAJUKAN']
+        && isValidStr(data.createdDate, 30)
+        && isValidStr(data.recipient, 240)
+        && data.targetBudget is number && data.targetBudget >= 0 && data.targetBudget <= 100000000000
+        && isValidStr(data.createdByName, 120)
+        && isValidStr(data.promptJson, 16000)
+        && isValidStr(data.documentJson, 450000)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || resource == null || existing().ownerUid == request.auth.uid);
@@ -1517,6 +1556,31 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /proposals/{proposalId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(proposalId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(proposalId) && isValidProposal(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == proposalId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(proposalId) && isValidProposal(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'proposalNumber', 'title', 'proposalType', 'status', 'createdDate',
+              'recipient', 'targetBudget', 'createdByName', 'promptJson', 'documentJson',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(proposalId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

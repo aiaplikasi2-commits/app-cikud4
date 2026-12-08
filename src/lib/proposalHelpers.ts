@@ -1,4 +1,8 @@
 import { EMPTY_SCHOOL_SETTINGS, type SchoolSettings } from '../types/settings';
+import {
+  buildSchoolCodeAbbrev,
+  generateDefaultLetterNumber,
+} from './letterHelpers';
 import type {
   ProposalAiPromptInput,
   ProposalApprovalConfig,
@@ -73,21 +77,6 @@ export const PROPOSAL_FONT_OPTIONS: ProposalFontFamily[] = [
   'Arial',
 ];
 
-const ROMAN_MONTHS = [
-  'I',
-  'II',
-  'III',
-  'IV',
-  'V',
-  'VI',
-  'VII',
-  'VIII',
-  'IX',
-  'X',
-  'XI',
-  'XII',
-];
-
 export function createClientUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -151,22 +140,7 @@ export function parseBudgetNumberInput(raw: string): number {
 }
 
 export function buildSchoolAbbrevCode(schoolName: string): string {
-  const clean = (schoolName || '').trim().toUpperCase();
-  if (!clean) return 'SEKOLAH';
-  const normalized = clean
-    .replace(/SEKOLAH DASAR NEGERI/g, 'SDN')
-    .replace(/SEKOLAH DASAR/g, 'SD')
-    .replace(/[^A-Z0-9\s]/g, ' ')
-    .trim();
-  const tokens = normalized.split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return 'SEKOLAH';
-  if (tokens.length === 1) return tokens[0].slice(0, 8);
-  const first = tokens[0].slice(0, 4);
-  const rest = tokens
-    .slice(1)
-    .map((t) => (/^\d+$/.test(t) ? t.padStart(2, '0') : t[0]))
-    .join('');
-  return `${first}.${rest}`.slice(0, 14);
+  return buildSchoolCodeAbbrev(schoolName);
 }
 
 export function generateNextProposalNumber(
@@ -174,17 +148,6 @@ export function generateNextProposalNumber(
   schoolName: string,
   isoDate: string
 ): string {
-  const match = /^(\d{4})-(\d{2})-\d{2}$/.exec((isoDate || '').trim());
-  const now = new Date();
-  const year = match ? Number(match[1]) : now.getFullYear();
-  const monthIdx = match ? Math.max(0, Math.min(11, Number(match[2]) - 1)) : now.getMonth();
-  const roman = ROMAN_MONTHS[monthIdx] || 'I';
-  const schoolCode = buildSchoolAbbrevCode(schoolName);
-
-  const usedNumbers = new Set(
-    existingRecords.map((r) => (r.proposalNumber || '').trim().toLowerCase())
-  );
-
   let maxSeq = existingRecords.length;
   for (const r of existingRecords) {
     const seqMatch = /\/(\d{1,4})\//.exec(r.proposalNumber || '');
@@ -195,17 +158,12 @@ export function generateNextProposalNumber(
       }
     }
   }
-
-  let seq = maxSeq + 1;
-  while (seq < 10000) {
-    const padded = String(seq).padStart(3, '0');
-    const candidate = `421.2/${padded}/PRP-${schoolCode}/${roman}/${year}`;
-    if (!usedNumbers.has(candidate.toLowerCase())) {
-      return candidate;
-    }
-    seq += 1;
-  }
-  return `421.2/${Date.now().toString().slice(-4)}/PRP/${roman}/${year}`;
+  return generateDefaultLetterNumber(
+    maxSeq + 1,
+    schoolName,
+    isoDate,
+    existingRecords.map((r) => r.proposalNumber)
+  );
 }
 
 export function extractBaseIdentityFromSettings(

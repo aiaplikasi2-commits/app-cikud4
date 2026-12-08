@@ -50,6 +50,7 @@ import {
   normalizeLetterNumberKey,
   resolveCustomLetterSigner,
   resolveSuratTugasSigner,
+  syncStandardLetterNumberDate,
 } from '../lib/letterHelpers';
 import { downloadLetterPdf } from '../lib/letterPdf';
 import { SuratKeteranganDiterimaPreview } from './SuratKeteranganDiterimaPreview';
@@ -61,6 +62,11 @@ import { DinasReportModal } from './DinasReportModal';
 import { SuratIcon } from './MenuIcons';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
+import {
+  canonicalNipdKeyClient,
+  classifyNipdIssueClient,
+} from '../types/nipdValidation';
 
 interface LettersPageProps {
   settings: SchoolSettings;
@@ -72,6 +78,8 @@ interface LettersPageProps {
   onNavigateSettings: () => void;
   onNavigateStudents: () => void;
   onNavigateMutations?: () => void;
+  onNavigateNipdValidation?: () => void;
+  onNavigateNoNipd?: () => void;
 }
 
 type LettersTab = 'editor' | 'archive';
@@ -101,6 +109,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   onNavigateSettings,
   onNavigateStudents,
   onNavigateMutations,
+  onNavigateNipdValidation,
+  onNavigateNoNipd,
 }) => {
   const [activeTab, setActiveTab] = useState<LettersTab>('editor');
   const [selectedType, setSelectedType] = useState<LetterTypeId>(
@@ -140,6 +150,22 @@ export const LettersPage: React.FC<LettersPageProps> = ({
         (s.rombelSaatIni && s.rombelSaatIni.toLowerCase().includes(q))
     );
   }, [studentOptions, studentSearch]);
+
+  const studentNipdDuplicates = useMemo(() => {
+    const map = new Map<string, StudentListItem[]>();
+    for (const s of studentOptions) {
+      const key = canonicalNipdKeyClient(s.nipd || '');
+      if (!key) continue;
+      const arr = map.get(key) || [];
+      arr.push(s);
+      map.set(key, arr);
+    }
+    const keys = new Set<string>();
+    for (const [k, arr] of map.entries()) {
+      if (arr.length > 1) keys.add(k);
+    }
+    return { map, keys };
+  }, [studentOptions]);
 
   // Active editor state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -185,8 +211,10 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   if (!settings.principal.name?.trim()) missingSettingsFields.push('Kepala Sekolah');
 
   const fetchArchive = useCallback(
-    async (searchValue?: string, typeValue?: 'ALL' | LetterTypeId) => {
-      setLoadingArchive(true);
+    async (searchValue?: string, typeValue?: 'ALL' | LetterTypeId, silent = false) => {
+      if (!silent) {
+        setLoadingArchive(true);
+      }
       const effectiveType = typeValue ?? archiveTypeFilter;
       const trimmedSearch = (searchValue ?? '').trim();
       try {
@@ -237,18 +265,22 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           return prev;
         });
       } catch (err) {
-        setErrorMsg(
-          err instanceof Error ? err.message : 'Gagal memuat arsip surat.'
-        );
+        if (!silent) {
+          setErrorMsg(
+            err instanceof Error ? err.message : 'Gagal memuat arsip surat.'
+          );
+        }
       } finally {
-        setLoadingArchive(false);
+        if (!silent) {
+          setLoadingArchive(false);
+        }
       }
     },
     [archiveTypeFilter, editingId, settings.identity.schoolName]
   );
 
   useEffect(() => {
-    fetchArchive('', archiveTypeFilter);
+    void fetchArchive('', archiveTypeFilter);
   }, [fetchArchive, archiveTypeFilter]);
 
   const refreshStudentDirectory = useCallback(async () => {
@@ -264,30 +296,43 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     }
   }, []);
 
+  const refreshTeacherDirectory = useCallback(async () => {
+    setLoadingTeachers(true);
+    try {
+      const res = await listTeachers();
+      setTeacherOptions(res.teachers);
+    } catch {
+      // Non-fatal if teacher directory is empty
+    } finally {
+      setLoadingTeachers(false);
+    }
+  }, []);
+
   useEffect(() => {
     void refreshStudentDirectory();
+    void refreshTeacherDirectory();
+  }, [refreshStudentDirectory, refreshTeacherDirectory]);
 
-    let active = true;
-    setLoadingTeachers(true);
-    listTeachers()
-      .then((res) => {
-        if (active) setTeacherOptions(res.teachers);
-      })
-      .catch(() => {
-        // Non-fatal if teacher directory is empty
-      })
-      .finally(() => {
-        if (active) setLoadingTeachers(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [refreshStudentDirectory]);
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        void fetchArchive(archiveSearch, archiveTypeFilter, true);
+        void refreshStudentDirectory();
+        void refreshTeacherDirectory();
+      },
+      { intervalMs: 25_000 }
+    );
+  }, [
+    archiveSearch,
+    archiveTypeFilter,
+    fetchArchive,
+    refreshStudentDirectory,
+    refreshTeacherDirectory,
+  ]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      fetchArchive(archiveSearch, archiveTypeFilter);
+      void fetchArchive(archiveSearch, archiveTypeFilter);
     }, 180);
     return () => window.clearTimeout(timer);
   }, [archiveSearch, archiveTypeFilter, fetchArchive]);
@@ -567,7 +612,17 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     setGeneratingNipd(true);
     setErrorMsg(null);
     try {
-      const res = await previewNextNipd();
+      const res = await previewNextNipd({
+        targetClass: formData.targetClass || 'Kelas 1',
+        academicYear: settings.identity.academicYear || '',
+        entryDate: formData.letterDate,
+      });
+      if (res.limitReached) {
+        setErrorMsg(
+          res.warning || 'Nomor urut NIPD pada kombinasi tahun dan kelas ini sudah mencapai batas maksimal 999.'
+        );
+        return;
+      }
       setFormData((prev) => {
         const cleanNisn = (prev.nisn || '').trim();
         return {
@@ -982,6 +1037,26 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onNavigateNoNipd && (
+                <button
+                  type="button"
+                  onClick={onNavigateNoNipd}
+                  className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 px-3 text-xs font-semibold text-amber-900 whitespace-nowrap cursor-pointer"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-700" />
+                  Tanpa NIPD
+                </button>
+              )}
+              {onNavigateNipdValidation && (
+                <button
+                  type="button"
+                  onClick={onNavigateNipdValidation}
+                  className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-semibold text-[#1D63D8] whitespace-nowrap cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Cek NIPD
+                </button>
+              )}
               {onNavigateMutations && (
                 <button
                   type="button"
@@ -1279,7 +1354,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       letterNumber: e.target.value,
                     }))
                   }
-                  placeholder="421.2/001/SDN.CU04/IV/2026"
+                  placeholder="421.2/001/SDN.CU04/XII/2026"
                   className={`w-full rounded-xl border bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:outline-none focus:ring-2 ${
                     duplicateLetterRecord
                       ? 'border-rose-400 focus:border-rose-600 focus:ring-rose-500/20'
@@ -1292,7 +1367,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                   </p>
                 ) : (
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Format default: <span className="font-mono">421.2/...../SDN.CU04/bulan/tahun</span>
+                    Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
                   </p>
                 )}
               </div>
@@ -1308,12 +1383,20 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                   id="letter-date"
                   type="date"
                   value={formData.letterDate}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
                     setFormData((prev) => ({
                       ...prev,
-                      letterDate: e.target.value,
-                    }))
-                  }
+                      letterDate: nextDate,
+                      letterNumber: editingId
+                        ? prev.letterNumber
+                        : syncStandardLetterNumberDate(
+                            prev.letterNumber,
+                            nextDate,
+                            settings.identity.schoolName
+                          ),
+                    }));
+                  }}
                   className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                 />
               </div>
@@ -2501,6 +2584,50 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                         />
                         Buat NIPD otomatis sesuai format jika dikosongkan
                       </label>
+                      {(() => {
+                        const rawNipd = (formData.nipd || '').trim();
+                        if (!rawNipd) return null;
+                        const canon = canonicalNipdKeyClient(rawNipd);
+                        const conflicts = (studentNipdDuplicates.map.get(canon) || []).filter(
+                          (s) => s.id !== formData.syncedStudentId
+                        );
+                        const conflictKeys = new Set(conflicts.length > 0 ? [canon] : []);
+                        const issue = classifyNipdIssueClient(rawNipd, conflictKeys);
+                        if (!issue.isInvalidYearPrefix && !issue.isInvalidFormat && !issue.isDuplicate) {
+                          return null;
+                        }
+                        return (
+                          <div className="mt-1.5 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] text-rose-800 space-y-1">
+                            <p className="font-bold">
+                              {issue.isDuplicate
+                                ? `NIPD ganda dengan: ${conflicts.map((c) => c.nama).join(', ')}.`
+                                : issue.isInvalidYearPrefix
+                                  ? 'NIPD tidak berawalan tahun ajaran (contoh valid: 212201030 atau 2627-01-001).'
+                                  : 'Format NIPD harus 9 digit berawalan tahun ajaran (TTTT-KK-NNN).'}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2">
+                              {onNavigateNoNipd && (
+                                <button
+                                  type="button"
+                                  onClick={onNavigateNoNipd}
+                                  className="font-bold underline text-amber-800 cursor-pointer"
+                                >
+                                  Buka Tanpa NIPD
+                                </button>
+                              )}
+                              {onNavigateNipdValidation && (
+                                <button
+                                  type="button"
+                                  onClick={onNavigateNipdValidation}
+                                  className="font-bold underline text-[#1D63D8] cursor-pointer"
+                                >
+                                  Cek NIPD
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div>

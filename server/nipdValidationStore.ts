@@ -6,6 +6,7 @@ import type { StudentMutationRecord } from '../src/types/mutation.ts';
 import {
   deriveEntryClassCode,
   formatStandardNipd,
+  isValidNipdAcademicYearPrefix,
   parseAcademicYearCode,
   parseStandardNipd,
   type NipdAuditAction,
@@ -42,14 +43,14 @@ function normalizeIdValue(val: string): string {
   return val.trim().toUpperCase();
 }
 
-function canonicalNipdKey(val: string): string {
+export function canonicalNipdKey(val: string): string {
   const clean = cleanStr(val, 40);
   if (!clean) return '';
   const parsed = parseStandardNipd(clean);
   if (parsed.valid) {
     return `${parsed.yearCode}${parsed.classCode}${String(parsed.sequenceNumber).padStart(3, '0')}`;
   }
-  return normalizeIdValue(clean);
+  return clean.replace(/[\s-]+/g, '').toUpperCase();
 }
 
 export function createNipdValidationStore(storageDir: string) {
@@ -115,7 +116,7 @@ export function createNipdValidationStore(storageDir: string) {
     defaultAcademicYear: string
   ): boolean {
     const knownNipds = new Set(
-      data.ledger.map((l) => normalizeIdValue(l.nipd)).filter(Boolean)
+      data.ledger.map((l) => canonicalNipdKey(l.nipd)).filter(Boolean)
     );
     let dirty = false;
     const nowIso = new Date().toISOString();
@@ -123,8 +124,8 @@ export function createNipdValidationStore(storageDir: string) {
     for (const s of students) {
       const nipd = cleanStr(s.nipd, 40);
       if (!nipd) continue;
-      const key = normalizeIdValue(nipd);
-      if (knownNipds.has(key)) continue;
+      const key = canonicalNipdKey(nipd);
+      if (!key || knownNipds.has(key)) continue;
 
       const parsed = parseStandardNipd(nipd);
       const yearCode = parsed.valid
@@ -160,8 +161,8 @@ export function createNipdValidationStore(storageDir: string) {
     for (const m of mutations) {
       const nipd = cleanStr(m.nipd, 40);
       if (!nipd) continue;
-      const key = normalizeIdValue(nipd);
-      if (knownNipds.has(key)) continue;
+      const key = canonicalNipdKey(nipd);
+      if (!key || knownNipds.has(key)) continue;
 
       const parsed = parseStandardNipd(nipd);
       const yearCode = parsed.valid
@@ -207,21 +208,30 @@ export function createNipdValidationStore(storageDir: string) {
     if (!clean) return null;
 
     const studentMatch = students.find(
-      (s) => cleanStr(s.nisn, 40) === clean && Boolean(cleanStr(s.nipd, 40))
+      (s) =>
+        cleanStr(s.nisn, 40) === clean &&
+        Boolean(cleanStr(s.nipd, 40)) &&
+        parseStandardNipd(s.nipd).valid
     );
     if (studentMatch) {
       return { nipd: cleanStr(studentMatch.nipd, 40), source: 'STUDENT', student: studentMatch };
     }
 
     const ledgerMatch = ledger.find(
-      (l) => cleanStr(l.nisn, 40) === clean && Boolean(cleanStr(l.nipd, 40))
+      (l) =>
+        cleanStr(l.nisn, 40) === clean &&
+        Boolean(cleanStr(l.nipd, 40)) &&
+        parseStandardNipd(l.nipd).valid
     );
     if (ledgerMatch) {
       return { nipd: cleanStr(ledgerMatch.nipd, 40), source: 'LEDGER' };
     }
 
     const mutMatch = mutations.find(
-      (m) => cleanStr(m.nisn, 40) === clean && Boolean(cleanStr(m.nipd, 40))
+      (m) =>
+        cleanStr(m.nisn, 40) === clean &&
+        Boolean(cleanStr(m.nipd, 40)) &&
+        parseStandardNipd(m.nipd).valid
     );
     if (mutMatch) {
       return { nipd: cleanStr(mutMatch.nipd, 40), source: 'MUTATION' };
@@ -367,8 +377,9 @@ export function createNipdValidationStore(storageDir: string) {
       : deriveEntryClassCode(params.targetClass);
     const nowIso = new Date().toISOString();
 
+    const cleanKey = canonicalNipdKey(cleanNipd);
     const existingIdx = data.ledger.findIndex(
-      (l) => normalizeIdValue(l.nipd) === normalizeIdValue(cleanNipd)
+      (l) => canonicalNipdKey(l.nipd) === cleanKey
     );
 
     const ledgerEntry: NipdLedgerEntry = {
@@ -568,13 +579,19 @@ export function createNipdValidationStore(storageDir: string) {
           let formatDesc = `NIPD "${nipdClean}" tidak sesuai format 9 digit yang valid (contoh: 212201030 atau ${defaultYearCode}-01-001).`;
 
           if (hasInvalidChars) {
-            formatDesc = `NIPD "${nipdClean}" mengandung karakter selain angka. NIPD valid harus berjumlah tepat 9 digit angka (contoh: 212201030 atau ${defaultYearCode}-01-001).`;
+            formatDesc = `NIPD "${nipdClean}" mengandung karakter selain angka. NIPD valid harus berjumlah tepat 9 digit angka dengan awalan tahun ajaran (contoh: 212201030 atau ${defaultYearCode}-01-001).`;
           } else if (digitsOnly.length < 9) {
             formatTitle = 'NIPD Kurang dari 9 Digit';
-            formatDesc = `NIPD "${nipdClean}" hanya ${digitsOnly.length} digit (kurang dari 9 digit). NIPD valid harus berjumlah 9 digit.`;
+            formatDesc = `NIPD "${nipdClean}" hanya ${digitsOnly.length} digit (kurang dari 9 digit). NIPD valid harus berjumlah 9 digit dengan awalan tahun ajaran.`;
           } else if (digitsOnly.length > 9) {
             formatTitle = 'NIPD Lebih dari 9 Digit';
-            formatDesc = `NIPD "${nipdClean}" berjumlah ${digitsOnly.length} digit (lebih dari 9 digit). NIPD valid harus berjumlah 9 digit.`;
+            formatDesc = `NIPD "${nipdClean}" berjumlah ${digitsOnly.length} digit (lebih dari 9 digit). NIPD valid harus berjumlah 9 digit dengan awalan tahun ajaran.`;
+          } else if (parsedNipd.invalidReason === 'INVALID_ACADEMIC_YEAR_PREFIX') {
+            formatTitle = 'NIPD Tidak Berawalan Tahun Ajaran';
+            formatDesc = `NIPD "${nipdClean}" tidak diawali kode tahun ajaran 4 digit yang valid (awalan ditemukan: "${parsedNipd.yearCode}"; contoh yang valid: 2122, 2223, 2324, 2425, 2526, ${defaultYearCode}).`;
+          } else if (parsedNipd.invalidReason === 'INVALID_SEQUENCE') {
+            formatTitle = 'Nomor Urut NIPD Tidak Valid';
+            formatDesc = `NIPD "${nipdClean}" memiliki nomor urut 000 di luar rentang 001–999.`;
           }
 
           issues.push({
@@ -585,7 +602,7 @@ export function createNipdValidationStore(storageDir: string) {
             conflictingStudentIds: [],
             conflictingNames: [],
             suggestedAction:
-              'Perbaiki agar NIPD tepat 9 digit atau terbitkan NIPD baru format TTTT-KK-NNN.',
+              'Terbitkan NIPD baru atau perbaiki di Menu Tanpa NIPD agar tepat 9 digit berawalan tahun ajaran (TTTT-KK-NNN).',
           });
           summary.invalidFormatCount++;
         } else {
@@ -722,7 +739,14 @@ export function createNipdValidationStore(storageDir: string) {
 
     const comboMap = new Map<string, NipdComboStats>();
     for (const entry of data.ledger) {
-      if (!entry.yearCode || !entry.classCode) continue;
+      if (
+        !entry.yearCode ||
+        !entry.classCode ||
+        !isValidNipdAcademicYearPrefix(entry.yearCode) ||
+        entry.sequenceNumber <= 0
+      ) {
+        continue;
+      }
       const key = `${entry.yearCode}-${entry.classCode}`;
       const existing = comboMap.get(key) || {
         comboKey: key,
@@ -809,7 +833,8 @@ export function createNipdValidationStore(storageDir: string) {
     const ledgerByNipd = new Set<string>();
     data.ledger.forEach((l, i) => {
       ledgerById.set(l.id, i);
-      if (l.nipd) ledgerByNipd.add(normalizeIdValue(l.nipd));
+      const k = canonicalNipdKey(l.nipd);
+      if (k) ledgerByNipd.add(k);
     });
     const auditById = new Set(data.audits.map((a) => a.id));
 
@@ -819,10 +844,11 @@ export function createNipdValidationStore(storageDir: string) {
     for (const item of incoming.ledger || []) {
       if (!item || !item.id || !item.nipd) continue;
       const idx = ledgerById.get(item.id);
+      const itemKey = canonicalNipdKey(item.nipd);
       if (idx === undefined) {
-        if (ledgerByNipd.has(normalizeIdValue(item.nipd))) continue;
+        if (!itemKey || ledgerByNipd.has(itemKey)) continue;
         ledgerById.set(item.id, data.ledger.length);
-        ledgerByNipd.add(normalizeIdValue(item.nipd));
+        ledgerByNipd.add(itemKey);
         data.ledger.push(item);
         restored++;
       }

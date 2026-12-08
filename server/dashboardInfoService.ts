@@ -12,6 +12,7 @@ import type {
 } from '../src/types/dashboardInfo.ts';
 import type { KgbReminderItem } from '../src/types/kgb.ts';
 import type { LetterRecord } from '../src/types/letter.ts';
+import type { StudentMutationRecord } from '../src/types/mutation.ts';
 import type { StudentRecord } from '../src/types/student.ts';
 import type { StaffAttendanceSheet } from '../src/types/schoolOps.ts';
 import { diffDaysIso, getTodayJakartaIso } from './kgbStore.ts';
@@ -236,6 +237,7 @@ export function buildDashboardInfoPayload(deps: {
   announcements?: DashboardAnnouncementItem[];
   letters: LetterRecord[];
   students: StudentRecord[];
+  mutations?: StudentMutationRecord[];
   dinasManualReports: DinasReportRecord[];
   kgbReminders: KgbReminderItem[];
   todayStaffSheet?: StaffAttendanceSheet | null;
@@ -281,7 +283,7 @@ export function buildDashboardInfoPayload(deps: {
     }
   }
 
-  const mutasiStudents: DashboardMutasiItem[] = deps.letters
+  const mutasiFromLetters: DashboardMutasiItem[] = deps.letters
     .filter(
       (l) =>
         l.type === 'SUKET_SISWA_DITERIMA' ||
@@ -337,12 +339,60 @@ export function buildDashboardInfoPayload(deps: {
         letterNumber: letter.letterNumber || '',
         updatedAt: latestUpdatedAt || letter.createdAt,
       };
-    })
-    .sort((a, b) => {
-      const dateCmp = (b.mutationDate || '').localeCompare(a.mutationDate || '');
-      if (dateCmp !== 0) return dateCmp;
-      return Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || '');
     });
+
+  const seenLetterIds = new Set<string>(mutasiFromLetters.map((m) => m.id));
+  const seenMutasiCompositeKeys = new Set<string>(
+    mutasiFromLetters.map(
+      (m) =>
+        `${m.mutationType}|${m.studentId || normalizeNameKey(m.studentName)}|${m.mutationDate}`
+    )
+  );
+
+  const mutasiFromStore: DashboardMutasiItem[] = [];
+  for (const mut of deps.mutations || []) {
+    if (mut.letterId && seenLetterIds.has(mut.letterId)) continue;
+    const linkedStudent =
+      (mut.studentId ? studentById.get(mut.studentId) : undefined) ||
+      studentByName.get(normalizeNameKey(mut.studentName));
+    const studentName = linkedStudent?.nama?.trim() || mut.studentName?.trim() || '-';
+    const mutationDate = mut.mutationDate?.trim() || mut.createdAt.slice(0, 10);
+    const compositeKey = `${mut.mutationType}|${linkedStudent?.id || mut.studentId || normalizeNameKey(studentName)}|${mutationDate}`;
+    if (seenMutasiCompositeKeys.has(compositeKey)) continue;
+    seenMutasiCompositeKeys.add(compositeKey);
+
+    const latestUpdatedAt =
+      linkedStudent &&
+      Date.parse(linkedStudent.updatedAt || '') >
+        Date.parse(mut.updatedAt || mut.createdAt || '')
+        ? linkedStudent.updatedAt
+        : mut.updatedAt || mut.createdAt;
+
+    mutasiFromStore.push({
+      id: mut.id,
+      studentId: linkedStudent?.id ?? mut.studentId ?? null,
+      studentName,
+      className: linkedStudent?.rombelSaatIni?.trim() || mut.targetClass?.trim() || '',
+      mutationType: mut.mutationType,
+      mutationDate,
+      originOrDestinationSchool:
+        mut.mutationType === 'MASUK'
+          ? mut.originSchool?.trim() || ''
+          : mut.destinationSchool?.trim() || '',
+      reasonOrNote: mut.reasonOrNote?.trim() || (mut.mutationType === 'MASUK' ? 'Mutasi Masuk' : 'Mutasi Keluar'),
+      letterNumber: mut.letterNumber || '',
+      updatedAt: latestUpdatedAt,
+    });
+  }
+
+  const mutasiStudents: DashboardMutasiItem[] = [
+    ...mutasiFromLetters,
+    ...mutasiFromStore,
+  ].sort((a, b) => {
+    const dateCmp = (b.mutationDate || '').localeCompare(a.mutationDate || '');
+    if (dateCmp !== 0) return dateCmp;
+    return Date.parse(b.updatedAt || '') - Date.parse(a.updatedAt || '');
+  });
 
   const mutasiMasukCount = mutasiStudents.filter(
     (m) => m.mutationType === 'MASUK'

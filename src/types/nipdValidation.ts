@@ -69,6 +69,7 @@ export interface ParsedStandardNipd {
   comboKey: string;
   digitCount?: number;
   formatKind?: 'STANDARD_DASHED' | 'COMPACT_9_DIGIT' | 'INVALID';
+  invalidReason?: 'FORMAT_OR_LENGTH' | 'INVALID_ACADEMIC_YEAR_PREFIX' | 'INVALID_SEQUENCE';
 }
 
 export interface NipdDuplicateStudentRef {
@@ -227,6 +228,14 @@ export function deriveEntryClassCode(rombelOrClass?: string): string {
   return '01';
 }
 
+export function isValidNipdAcademicYearPrefix(yearCode: string): boolean {
+  const clean = String(yearCode ?? '').trim();
+  if (!/^\d{4}$/.test(clean)) return false;
+  const y1 = Number.parseInt(clean.slice(0, 2), 10);
+  const y2 = Number.parseInt(clean.slice(2, 4), 10);
+  return y1 >= 10 && y1 <= 50 && y2 === (y1 + 1) % 100;
+}
+
 export function parseStandardNipd(nipd: string): ParsedStandardNipd {
   const trimmed = String(nipd ?? '').trim();
   const digitsOnly = trimmed.replace(/\D/g, '');
@@ -242,31 +251,110 @@ export function parseStandardNipd(nipd: string): ParsedStandardNipd {
       comboKey: '',
       digitCount: digitsOnly.length,
       formatKind: 'INVALID',
+      invalidReason: 'FORMAT_OR_LENGTH',
     };
   }
+  const yearCode = match[1];
+  const classCode = match[2];
   const sequenceNumber = Number.parseInt(match[3], 10);
   const formatKind: ParsedStandardNipd['formatKind'] = dashedMatch
     ? 'STANDARD_DASHED'
     : 'COMPACT_9_DIGIT';
+  if (!isValidNipdAcademicYearPrefix(yearCode)) {
+    return {
+      valid: false,
+      yearCode,
+      classCode,
+      sequenceNumber,
+      comboKey: `${yearCode}-${classCode}`,
+      digitCount: digitsOnly.length,
+      formatKind: 'INVALID',
+      invalidReason: 'INVALID_ACADEMIC_YEAR_PREFIX',
+    };
+  }
   if (sequenceNumber < 1 || sequenceNumber > 999) {
     return {
       valid: false,
-      yearCode: match[1],
-      classCode: match[2],
+      yearCode,
+      classCode,
       sequenceNumber,
-      comboKey: `${match[1]}-${match[2]}`,
+      comboKey: `${yearCode}-${classCode}`,
       digitCount: digitsOnly.length,
       formatKind: 'INVALID',
+      invalidReason: 'INVALID_SEQUENCE',
     };
   }
   return {
     valid: true,
-    yearCode: match[1],
-    classCode: match[2],
+    yearCode,
+    classCode,
     sequenceNumber,
-    comboKey: `${match[1]}-${match[2]}`,
+    comboKey: `${yearCode}-${classCode}`,
     digitCount: 9,
     formatKind,
+  };
+}
+
+export function canonicalNipdKeyClient(nipd: string): string {
+  const clean = String(nipd ?? '').trim();
+  if (!clean) return '';
+  const parsed = parseStandardNipd(clean);
+  if (parsed.valid) {
+    return `${parsed.yearCode}${parsed.classCode}${String(parsed.sequenceNumber).padStart(3, '0')}`;
+  }
+  return clean.replace(/[\s-]+/g, '').toUpperCase();
+}
+
+export interface NipdQuickIssueSummary {
+  isProblematic: boolean;
+  isEmpty: boolean;
+  isInvalidYearPrefix: boolean;
+  isInvalidFormat: boolean;
+  isDuplicate: boolean;
+  shortLabel: string;
+}
+
+export function classifyNipdIssueClient(
+  nipd: string,
+  duplicateCanonicalKeys?: ReadonlySet<string>
+): NipdQuickIssueSummary {
+  const clean = String(nipd ?? '').trim();
+  if (!clean) {
+    return {
+      isProblematic: true,
+      isEmpty: true,
+      isInvalidYearPrefix: false,
+      isInvalidFormat: false,
+      isDuplicate: false,
+      shortLabel: 'Tanpa NIPD',
+    };
+  }
+  const key = canonicalNipdKeyClient(clean);
+  const isDuplicate = Boolean(key && duplicateCanonicalKeys?.has(key));
+  const parsed = parseStandardNipd(clean);
+  const isInvalidYearPrefix =
+    !parsed.valid && parsed.invalidReason === 'INVALID_ACADEMIC_YEAR_PREFIX';
+  const isInvalidFormat = !parsed.valid && !isInvalidYearPrefix;
+
+  let shortLabel = '';
+  if (isDuplicate && !parsed.valid) {
+    shortLabel = isInvalidYearPrefix ? 'Ganda & Non-TA' : 'Ganda & Format Invalid';
+  } else if (isDuplicate) {
+    shortLabel = 'NIPD Ganda';
+  } else if (isInvalidYearPrefix) {
+    shortLabel = 'Bukan Awalan TA';
+  } else if (isInvalidFormat) {
+    shortLabel =
+      (parsed.digitCount ?? 0) !== 9 ? 'Bukan 9 Digit' : 'Format Invalid';
+  }
+
+  return {
+    isProblematic: isDuplicate || !parsed.valid,
+    isEmpty: false,
+    isInvalidYearPrefix,
+    isInvalidFormat,
+    isDuplicate,
+    shortLabel,
   };
 }
 

@@ -17,7 +17,9 @@ import {
   PengumumanIcon,
   LinkTerkaitIcon,
   NipdValidasiIcon,
+  TanpaNipdIcon,
   ProposalIcon,
+  NotulenIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -213,6 +215,17 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
     icon: <NipdValidasiIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
+    id: 'tanpa-nipd',
+    title: 'Tanpa NIPD',
+    description: 'Kosong, Invalid & Ganda',
+    cardClass:
+      'bg-gradient-to-br from-[#FBBF24] via-[#EA580C] to-[#9A3412] border-[#FDE68A]/85 shadow-[0_10px_24px_-6px_rgba(154,52,18,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(154,52,18,0.6)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(67,20,7,0.45)]',
+    descClass: 'text-amber-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <TanpaNipdIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
     id: 'proposal',
     title: 'Proposal',
     description: 'Proposal Otomatis AI',
@@ -222,6 +235,17 @@ export const OPERATOR_MENU_ITEMS: MenuItem[] = [
     descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <ProposalIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'notulen-rapat',
+    title: 'Notulen Rapat',
+    description: 'Catatan & Arsip Rapat',
+    cardClass:
+      'bg-gradient-to-br from-[#67E8F9] via-[#0EA5E9] to-[#1D4ED8] border-[#BAE6FD]/85 shadow-[0_10px_24px_-6px_rgba(14,165,233,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(14,165,233,0.6)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.42)]',
+    descClass: 'text-sky-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.25)',
+    icon: <NotulenIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
     id: 'manajemen-akun-guru',

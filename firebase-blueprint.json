@@ -1132,6 +1132,73 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Notulen": {
+      "title": "Notulen",
+      "description": "Arsip notulen rapat resmi sekolah lengkap dengan peserta, pembahasan, keputusan, dan tindak lanjut",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notulenNumber": { "type": "string", "maxLength": 120 },
+        "meetingDate": { "type": "string", "maxLength": 30 },
+        "meetingDay": { "type": "string", "maxLength": 40 },
+        "meetingTime": { "type": "string", "maxLength": 80 },
+        "location": { "type": "string", "maxLength": 240 },
+        "leaderTeacherId": { "type": "string", "maxLength": 128 },
+        "leaderName": { "type": "string", "maxLength": 160 },
+        "leaderNip": { "type": "string", "maxLength": 60 },
+        "leaderRole": { "type": "string", "maxLength": 120 },
+        "notulisTeacherId": { "type": "string", "maxLength": 128 },
+        "notulisName": { "type": "string", "maxLength": 160 },
+        "notulisNip": { "type": "string", "maxLength": 60 },
+        "notulisRole": { "type": "string", "maxLength": 120 },
+        "participantsJson": { "type": "string", "maxLength": 30000 },
+        "title": { "type": "string", "maxLength": 240 },
+        "discussion": { "type": "string", "maxLength": 30000 },
+        "decisions": { "type": "string", "maxLength": 12000 },
+        "followUp": { "type": "string", "maxLength": 12000 },
+        "notes": { "type": "string", "maxLength": 6000 },
+        "paperSize": { "type": "string", "enum": ["A4", "F4"], "maxLength": 10 },
+        "showKop": { "type": "boolean" },
+        "showSignatureAssets": { "type": "boolean" },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "notulenNumber",
+        "meetingDate",
+        "meetingDay",
+        "meetingTime",
+        "location",
+        "leaderTeacherId",
+        "leaderName",
+        "leaderNip",
+        "leaderRole",
+        "notulisTeacherId",
+        "notulisName",
+        "notulisNip",
+        "notulisRole",
+        "participantsJson",
+        "title",
+        "discussion",
+        "decisions",
+        "followUp",
+        "notes",
+        "paperSize",
+        "showKop",
+        "showSignatureAssets",
+        "createdByName",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1234,6 +1301,10 @@
     "/schools/{schoolId}/proposals/{proposalId}": {
       "schema": { "$ref": "#/entities/Proposal" },
       "description": "Koleksi riwayat proposal sekolah otomatis berbasis AI beserta isi terstruktur dan pengaturan tata letak"
+    },
+    "/schools/{schoolId}/notulen/{notulenId}": {
+      "schema": { "$ref": "#/entities/Notulen" },
+      "description": "Koleksi arsip digital notulen rapat resmi sekolah"
     }
   }
 }

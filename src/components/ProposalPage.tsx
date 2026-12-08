@@ -20,6 +20,7 @@ import {
   Table2,
   Trash2,
 } from 'lucide-react';
+import { syncStandardLetterNumberDate } from '../lib/letterHelpers';
 import type { SchoolSettings } from '../types/settings';
 import type {
   ProposalBudgetItem,
@@ -1334,8 +1335,12 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                                 proposalNumber: e.target.value,
                               }))
                             }
+                            placeholder="421.2/001/SDN.CU04/XII/2026"
                             className="h-10 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-indigo-500 focus:outline-none"
                           />
+                          <p className="mt-1 text-[11px] text-slate-500">
+                            Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
+                          </p>
                         </div>
 
                         <div>
@@ -1409,12 +1414,20 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                             <input
                               type="date"
                               value={draft.createdDate}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const nextDate = e.target.value;
                                 updateDraft((prev) => ({
                                   ...prev,
-                                  createdDate: e.target.value,
-                                }))
-                              }
+                                  createdDate: nextDate,
+                                  proposalNumber: prev.id
+                                    ? prev.proposalNumber
+                                    : syncStandardLetterNumberDate(
+                                        prev.proposalNumber,
+                                        nextDate,
+                                        effectiveIdentity.schoolName
+                                      ),
+                                }));
+                              }}
                               className="h-10 w-full rounded-xl border border-slate-300 px-3 text-sm focus:border-indigo-500 focus:outline-none"
                             />
                           </div>

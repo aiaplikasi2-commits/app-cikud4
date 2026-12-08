@@ -1832,7 +1832,8 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                 onChange={(e) =>
                   setDocForm((p) => ({ ...p, documentNumber: e.target.value }))
                 }
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 text-sm"
+                placeholder="421.2/001/SDN.CU04/XII/2026"
+                className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 text-sm font-mono"
               />
             </div>
           </div>

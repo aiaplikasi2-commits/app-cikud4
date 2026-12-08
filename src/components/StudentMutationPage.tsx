@@ -27,7 +27,6 @@ import type { SchoolSettings } from '../types/settings';
 import {
   DEFAULT_NIPD_CONFIG,
   type NipdConfig,
-  type NipdYearFormat,
   type StudentMutationInputPayload,
   type StudentMutationRecord,
   type StudentMutationSummary,
@@ -43,8 +42,15 @@ import {
   saveNipdConfig,
   updateMutationRecord,
 } from '../lib/mutationApi';
+import { fetchValidationReport, previewStandardNipd } from '../lib/nipdValidationApi';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { generateMutationPdf } from '../lib/mutationPdf';
-import { formatCityTitleCase, formatIndonesianFullDate, getTodayIsoDate } from '../lib/letterHelpers';
+import {
+  formatCityTitleCase,
+  formatIndonesianFullDate,
+  generateDefaultLetterNumber,
+  getTodayIsoDate,
+} from '../lib/letterHelpers';
 import { resolveAssetUrl } from '../lib/authApi';
 import { formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
@@ -56,6 +62,8 @@ interface StudentMutationPageProps {
   onBack: () => void;
   onNavigateStudents?: () => void;
   onNavigateLetters?: () => void;
+  onNavigateNipdValidation?: () => void;
+  onNavigateNoNipd?: () => void;
 }
 
 type MutationTab = 'ALL' | 'MASUK' | 'KELUAR' | 'NIPD';
@@ -114,6 +122,8 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
   onBack,
   onNavigateStudents,
   onNavigateLetters,
+  onNavigateNipdValidation,
+  onNavigateNoNipd,
 }) => {
   const isOperator = userRole === 'OPERATOR';
 
@@ -134,6 +144,16 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
   // NIPD Config state
   const [nipdConfig, setNipdConfig] = useState<NipdConfig>(DEFAULT_NIPD_CONFIG);
   const [nipdPreview, setNipdPreview] = useState('');
+  const [nipdPreviewLimitReached, setNipdPreviewLimitReached] = useState(false);
+  const [nipdValidationStats, setNipdValidationStats] = useState<{
+    totalStudents: number;
+    validCount: number;
+    emptyNipdCount: number;
+    invalidFormatCount: number;
+    duplicateNipdCount: number;
+    invalidCount: number;
+    noNipdMenuCount: number;
+  } | null>(null);
   const [savingNipd, setSavingNipd] = useState(false);
 
   // Feedback
@@ -164,75 +184,107 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
     useState<StudentMutationRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadList = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const effectiveType =
-        activeTab === 'MASUK' || activeTab === 'KELUAR' ? activeTab : 'ALL';
-      const res = await fetchMutations({
-        type: effectiveType,
-        startDate,
-        endDate,
-        academicYear: academicYearFilter,
-        targetClass: classFilter,
-        search: searchQuery,
+  const loadList = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg(null);
+      }
+      try {
+        const effectiveType =
+          activeTab === 'MASUK' || activeTab === 'KELUAR' ? activeTab : 'ALL';
+        const res = await fetchMutations({
+          type: effectiveType,
+          startDate,
+          endDate,
+          academicYear: academicYearFilter,
+          targetClass: classFilter,
+          search: searchQuery,
+        });
+        setItems(res.items);
+        setSummary(res.summary);
+        setAcademicYears(res.academicYears);
+        setClasses(res.classes);
+        setNipdConfig(res.config);
+      } catch (err) {
+        if (!silent) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat data Rekap Siswa Keluar Masuk.'
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [activeTab, startDate, endDate, academicYearFilter, classFilter, searchQuery]
+  );
+
+  const loadNipdStatus = useCallback(() => {
+    if (!isOperator) return;
+    previewStandardNipd({
+      academicYear: settings.identity.academicYear || '',
+      targetClass: 'Kelas 1',
+    })
+      .then((res) => {
+        setNipdPreview(res.nipd);
+        setNipdPreviewLimitReached(res.limitReached);
+      })
+      .catch(() => {
+        // Ignore transient preview error
       });
-      setItems(res.items);
-      setSummary(res.summary);
-      setAcademicYears(res.academicYears);
-      setClasses(res.classes);
-      setNipdConfig(res.config);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Gagal memuat data Rekap Siswa Keluar Masuk.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [activeTab, startDate, endDate, academicYearFilter, classFilter, searchQuery]);
+
+    fetchValidationReport()
+      .then((rep) => {
+        const noNipdMenuCount = rep.rows.filter(
+          (r) =>
+            !r.nipd.trim() ||
+            r.issues.some(
+              (i) =>
+                i.category === 'NIPD_KOSONG' ||
+                i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
+                i.category === 'NIPD_GANDA' ||
+                i.category === 'NOMOR_URUT_BENTROK'
+            )
+        ).length;
+        setNipdValidationStats({
+          totalStudents: rep.totalStudents,
+          validCount: rep.summary.validCount,
+          emptyNipdCount: rep.summary.emptyNipdCount,
+          invalidFormatCount: rep.summary.invalidFormatCount,
+          duplicateNipdCount: rep.summary.duplicateNipdCount,
+          invalidCount: rep.summary.invalidCount,
+          noNipdMenuCount,
+        });
+      })
+      .catch(() => {
+        // Ignore transient validation status error
+      });
+  }, [isOperator, settings.identity.academicYear]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadList();
+      void loadList(false);
     }, 150);
     return () => window.clearTimeout(timer);
   }, [loadList]);
 
-  // Live preview NIPD when Operator adjusts NIPD settings
   useEffect(() => {
-    if (!isOperator || activeTab !== 'NIPD') return;
-    let active = true;
-    const timer = window.setTimeout(() => {
-      previewNextNipd({
-        prefix: nipdConfig.prefix,
-        separator: nipdConfig.separator,
-        yearFormat: nipdConfig.yearFormat,
-        digits: nipdConfig.digits,
-        nextSequence: nipdConfig.nextSequence,
-      })
-        .then((res) => {
-          if (active) setNipdPreview(res.nipd);
-        })
-        .catch(() => {
-          // Ignore transient preview error
-        });
-    }, 180);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [
-    isOperator,
-    activeTab,
-    nipdConfig.prefix,
-    nipdConfig.separator,
-    nipdConfig.yearFormat,
-    nipdConfig.digits,
-    nipdConfig.nextSequence,
-  ]);
+    loadNipdStatus();
+  }, [loadNipdStatus, activeTab]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        void loadList(true);
+        loadNipdStatus();
+      },
+      { intervalMs: 25_000 }
+    );
+  }, [loadList, loadNipdStatus]);
 
   const masukItems = useMemo(
     () => items.filter((i) => i.mutationType === 'MASUK'),
@@ -307,8 +359,19 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
 
   const handlePreviewModalNipd = async () => {
     setGeneratingModalNipd(true);
+    setErrorMsg(null);
     try {
-      const res = await previewNextNipd();
+      const res = await previewNextNipd({
+        targetClass: formState.targetClass || 'Kelas 1',
+        academicYear: formState.academicYear || settings.identity.academicYear || '',
+        entryDate: formState.mutationDate,
+      });
+      if (res.limitReached) {
+        setErrorMsg(
+          res.warning || 'Nomor urut NIPD pada kombinasi tahun dan kelas ini telah mencapai batas 999.'
+        );
+        return;
+      }
       setFormState((prev) => ({ ...prev, nipd: res.nipd }));
     } catch (err) {
       setErrorMsg(
@@ -526,17 +589,44 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
             <button
               type="button"
               onClick={onNavigateStudents}
-              className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
             >
               <Users className="w-4 h-4" />
               Data Siswa
+            </button>
+          )}
+          {isOperator && onNavigateNoNipd && (
+            <button
+              type="button"
+              onClick={onNavigateNoNipd}
+              className={`h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap ${
+                (nipdValidationStats?.emptyNipdCount || 0) > 0
+                  ? 'bg-amber-500 hover:bg-amber-600 border-amber-200/60'
+                  : 'bg-white/15 hover:bg-white/25 border-white/30'
+              }`}
+            >
+              <AlertCircle className="w-4 h-4" />
+              Tanpa NIPD
+              {(nipdValidationStats?.emptyNipdCount || 0) > 0
+                ? ` (${nipdValidationStats?.emptyNipdCount})`
+                : ''}
+            </button>
+          )}
+          {isOperator && onNavigateNipdValidation && (
+            <button
+              type="button"
+              onClick={onNavigateNipdValidation}
+              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
+            >
+              <SettingsIcon className="w-4 h-4" />
+              Cek NIPD
             </button>
           )}
           {isOperator && onNavigateLetters && (
             <button
               type="button"
               onClick={onNavigateLetters}
-              className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
             >
               <FileText className="w-4 h-4" />
               Buat Surat
@@ -548,7 +638,7 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
               onClick={() =>
                 handleOpenAddModal(activeTab === 'KELUAR' ? 'KELUAR' : 'MASUK')
               }
-              className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-teal-50 px-3.5 text-xs sm:text-sm font-bold text-[#0B3B60] shadow-xs cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-teal-50 px-3.5 text-xs sm:text-sm font-bold text-[#0B3B60] shadow-xs cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Tambah Mutasi
@@ -708,123 +798,116 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
       </div>
 
       {activeTab === 'NIPD' && isOperator ? (
-        /* Tab Pengaturan Penomoran NIPD */
+        /* Tab Integrasi Penomoran NIPD Standar TTTT-KK-NNN */
         <section className="print-hidden bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-6 shadow-xs space-y-5">
-          <div>
-            <h2 className="text-base font-extrabold text-[#17325C]">
-              Pengaturan Format &amp; Penomoran NIPD Otomatis
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Nomor Induk Peserta Didik (NIPD) dibuat unik dan tidak dapat dipakai ganda oleh dua siswa.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-extrabold text-[#17325C]">
+                Integrasi Penomoran NIPD Otomatis (Format Standar TTTT-KK-NNN)
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Seluruh penerbitan NIPD di Mutasi Siswa, Surat Keterangan Diterima, Menu Tanpa NIPD, dan Validasi Dapodik kini terhubung ke satu standar permanen 9 digit.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {onNavigateNoNipd && (
+                <button
+                  type="button"
+                  onClick={onNavigateNoNipd}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <AlertCircle className="w-4 h-4" />
+                  Buka Tanpa NIPD
+                  {nipdValidationStats ? ` (${nipdValidationStats.noNipdMenuCount})` : ''}
+                </button>
+              )}
+              {onNavigateNipdValidation && (
+                <button
+                  type="button"
+                  onClick={onNavigateNipdValidation}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3.5 text-xs font-bold text-[#1D63D8] cursor-pointer whitespace-nowrap"
+                >
+                  <SettingsIcon className="w-4 h-4" />
+                  NIPD &amp; Validasi
+                </button>
+              )}
+            </div>
+          </div>
+
+          {nipdValidationStats && (
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                <p className="text-[11px] font-bold uppercase text-slate-500">Total Siswa</p>
+                <p className="mt-1 text-xl font-extrabold text-[#17325C] tabular-nums">
+                  {nipdValidationStats.totalStudents}
+                </p>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                <p className="text-[11px] font-bold uppercase text-emerald-700">NIPD Valid</p>
+                <p className="mt-1 text-xl font-extrabold text-emerald-800 tabular-nums">
+                  {nipdValidationStats.validCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50/75 p-3">
+                <p className="text-[11px] font-bold uppercase text-amber-800">Tanpa NIPD</p>
+                <p className="mt-1 text-xl font-extrabold text-amber-900 tabular-nums">
+                  {nipdValidationStats.emptyNipdCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50/75 p-3">
+                <p className="text-[11px] font-bold uppercase text-rose-700">Non-TA / Format</p>
+                <p className="mt-1 text-xl font-extrabold text-rose-800 tabular-nums">
+                  {nipdValidationStats.invalidFormatCount}
+                </p>
+              </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50/75 p-3">
+                <p className="text-[11px] font-bold uppercase text-rose-700">NIPD Ganda</p>
+                <p className="mt-1 text-xl font-extrabold text-rose-800 tabular-nums">
+                  {nipdValidationStats.duplicateNipdCount}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <span className="block text-[11px] font-bold text-blue-800 uppercase tracking-wide">
+                Pratinjau Nomor NIPD Kelas Awal Berikutnya (TA {settings.identity.academicYear || 'Berjalan'})
+              </span>
+              <span className="font-mono text-2xl font-extrabold text-[#17325C] tabular-nums">
+                {nipdPreviewLimitReached
+                  ? 'BATAS 999 TERCAPAI'
+                  : nipdPreview || '2627-01-001'}
+              </span>
+              <p className="text-[11px] text-slate-600">
+                Format <span className="font-mono font-bold">TTTT-KK-NNN</span>: 4 digit tahun pelajaran masuk + 2 digit kelas masuk + 3 digit nomor urut permanen (001–999).
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {onNavigateStudents && (
+                <button
+                  type="button"
+                  onClick={onNavigateStudents}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
+                >
+                  <Users className="w-4 h-4" />
+                  Data Siswa
+                </button>
+              )}
+              {onNavigateLetters && (
+                <button
+                  type="button"
+                  onClick={onNavigateLetters}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
+                >
+                  <FileText className="w-4 h-4" />
+                  Surat Diterima
+                </button>
+              )}
+            </div>
           </div>
 
           <form onSubmit={handleSaveNipdSettings} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Awalan (Prefix)
-                </label>
-                <input
-                  type="text"
-                  maxLength={20}
-                  value={nipdConfig.prefix}
-                  onChange={(e) =>
-                    setNipdConfig((p) => ({ ...p, prefix: e.target.value }))
-                  }
-                  placeholder="Kosongkan atau mis. SDN"
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Format Tahun
-                </label>
-                <select
-                  value={nipdConfig.yearFormat}
-                  onChange={(e) =>
-                    setNipdConfig((p) => ({
-                      ...p,
-                      yearFormat: e.target.value as NipdYearFormat,
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                >
-                  <option value="YY">2 Digit Tahun (mis. 26)</option>
-                  <option value="YYYY">4 Digit Tahun (mis. 2026)</option>
-                  <option value="NONE">Tanpa Tahun</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Pemisah (Separator)
-                </label>
-                <input
-                  type="text"
-                  maxLength={5}
-                  value={nipdConfig.separator}
-                  onChange={(e) =>
-                    setNipdConfig((p) => ({ ...p, separator: e.target.value }))
-                  }
-                  placeholder="Kosongkan, - , atau ."
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Jumlah Digit Nomor Urut
-                </label>
-                <select
-                  value={nipdConfig.digits}
-                  onChange={(e) =>
-                    setNipdConfig((p) => ({
-                      ...p,
-                      digits: Number(e.target.value),
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                >
-                  <option value={3}>3 Digit (001)</option>
-                  <option value={4}>4 Digit (0001)</option>
-                  <option value={5}>5 Digit (00001)</option>
-                  <option value={6}>6 Digit (000001)</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Nomor Urut Berikutnya
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={999999}
-                  value={nipdConfig.nextSequence}
-                  onChange={(e) =>
-                    setNipdConfig((p) => ({
-                      ...p,
-                      nextSequence: Math.max(1, Number(e.target.value) || 1),
-                    }))
-                  }
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-              </div>
-
-              <div className="flex items-end">
-                <div className="w-full rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5">
-                  <span className="block text-[11px] font-bold text-blue-800 uppercase tracking-wide">
-                    Pratinjau NIPD Berikutnya
-                  </span>
-                  <span className="font-mono text-lg font-extrabold text-[#17325C] tabular-nums">
-                    {nipdPreview || '—'}
-                  </span>
-                </div>
-              </div>
-            </div>
-
             <label className="inline-flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer pt-1">
               <input
                 type="checkbox"
@@ -837,14 +920,14 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
                 }
                 className="w-4 h-4 rounded border-slate-300 text-[#1D63D8]"
               />
-              Otomatis buat NIPD unik saat membuat Surat Keterangan Diterima Siswa
+              Otomatis buat NIPD permanen (TTTT-KK-NNN) saat membuat Surat Keterangan Diterima atau Mutasi Masuk
             </label>
 
             <div className="flex justify-end pt-2 border-t border-slate-100">
               <button
                 type="submit"
                 disabled={savingNipd}
-                className="min-h-[44px] w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-white cursor-pointer"
+                className="h-10 w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-5 text-xs sm:text-sm font-bold text-white cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 {savingNipd ? 'Menyimpan...' : 'Simpan Pengaturan NIPD'}
@@ -1595,17 +1678,43 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Nomor Surat Mutasi
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Nomor Surat Mutasi
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const usedNumbers = items
+                    .filter((item) => item.id !== editingRecord?.id)
+                    .map((item) => item.letterNumber)
+                    .filter(Boolean);
+                  const generated = generateDefaultLetterNumber(
+                    items.length + 1,
+                    settings.identity.schoolName,
+                    formState.mutationDate || getTodayIsoDate(),
+                    usedNumbers
+                  );
+                  setFormState((p) => ({ ...p, letterNumber: generated }));
+                }}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1D63D8] hover:underline cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Otomatis
+              </button>
+            </div>
             <input
               type="text"
               value={formState.letterNumber || ''}
               onChange={(e) =>
                 setFormState((p) => ({ ...p, letterNumber: e.target.value }))
               }
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
+              placeholder="421.2/001/SDN.CU04/XII/2026"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
             />
+            <p className="mt-1 text-[11px] text-slate-500">
+              Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
+            </p>
           </div>
 
           <div>

@@ -3,10 +3,12 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  ArrowRightLeft,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Download,
+  FileText,
   FileWarning,
   History,
   Info,
@@ -19,11 +21,13 @@ import {
   ShieldAlert,
   Sparkles,
   Users,
+  UserX,
   Wrench,
   X,
 } from 'lucide-react';
 import {
   deriveEntryClassCode,
+  isValidNipdAcademicYearPrefix,
   parseAcademicYearCode,
   type IdentifierConflictResult,
   type NipdEntryMode,
@@ -45,17 +49,20 @@ import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShar
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { AppGuideContent } from './AppGuidePanel';
 import { ModalShell } from './ModalShell';
-import { NipdValidasiIcon } from './MenuIcons';
+import { NipdValidasiIcon, TanpaNipdIcon } from './MenuIcons';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface NipdValidationPageProps {
   academicYear?: string;
   schoolName?: string;
+  initialTab?: MainTab;
   onBack: () => void;
   onNavigateStudents?: () => void;
+  onNavigateMutations?: () => void;
+  onNavigateLetters?: () => void;
 }
 
-type MainTab = 'VALIDASI' | 'LEDGER_AUDIT' | 'PANDUAN';
+type MainTab = 'VALIDASI' | 'TANPA_NIPD' | 'LEDGER_AUDIT' | 'PANDUAN';
 type StatusFilter = 'SEMUA' | NipdValidationStatus | 'NIPD_GANDA';
 type GeneratorTab = 'SISWA_BARU' | 'SISWA_PINDAHAN' | 'MASSAL';
 type RepairMode = 'AUTO_NEW_NIPD' | 'MANUAL_NIPD' | 'UPDATE_NISN';
@@ -105,8 +112,11 @@ function StatusBadge({ status }: { status: NipdValidationStatus }) {
 export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
   academicYear = '',
   schoolName = '',
+  initialTab = 'VALIDASI',
   onBack,
   onNavigateStudents,
+  onNavigateMutations,
+  onNavigateLetters,
 }) => {
   const [report, setReport] = useState<NipdValidationReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -114,9 +124,26 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<MainTab>('VALIDASI');
+  const [activeTab, setActiveTab] = useState<MainTab>(initialTab);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('SEMUA');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Tanpa NIPD dedicated workspace states
+  const [noNipdStatusFilter, setNoNipdStatusFilter] = useState<'AKTIF' | 'NON_AKTIF' | 'SEMUA'>('AKTIF');
+  const [noNipdCategoryFilter, setNoNipdCategoryFilter] = useState<
+    'SEMUA' | 'KOSONG' | 'FORMAT_TAHUN' | 'GANDA'
+  >('SEMUA');
+  const [noNipdRombelFilter, setNoNipdRombelFilter] = useState('ALL');
+  const [noNipdSearch, setNoNipdSearch] = useState('');
+  const [noNipdDefaultYearCode, setNoNipdDefaultYearCode] = useState(() =>
+    parseAcademicYearCode(academicYear)
+  );
+  const [noNipdOverrides, setNoNipdOverrides] = useState<
+    Record<string, { yearCode?: string; classCode?: string }>
+  >({});
+  const [selectedNoNipdIds, setSelectedNoNipdIds] = useState<Set<string>>(() => new Set());
+  const [issuingStudentId, setIssuingStudentId] = useState<string | null>(null);
+  const [issuingSelected, setIssuingSelected] = useState(false);
 
   // Detail modal
   const [detailRow, setDetailRow] = useState<NipdStudentValidationRow | null>(null);
@@ -181,6 +208,10 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
   }, []);
 
   useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
     void loadReport(false);
     return subscribeAppDataUpdated(() => void loadReport(true), {
       intervalMs: 25_000,
@@ -193,6 +224,12 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
       setGenYearCode(parseAcademicYearCode(academicYear));
     }
   }, [academicYear, genAcademicYear]);
+
+  useEffect(() => {
+    if (report?.defaultYearCode && !noNipdDefaultYearCode) {
+      setNoNipdDefaultYearCode(report.defaultYearCode);
+    }
+  }, [report?.defaultYearCode, noNipdDefaultYearCode]);
 
   const handleRunScan = async () => {
     setScanning(true);
@@ -518,12 +555,390 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
     return map;
   }, [report]);
 
-  const activeWithoutNipd = useMemo(() => {
+  const allWithoutNipd = useMemo(() => {
     if (!report) return [];
-    return report.rows.filter(
-      (r) => !r.nipd.trim() && r.statusMutasi === 'AKTIF'
-    );
+    return report.rows.filter((r) => {
+      if (!r.nipd.trim()) return true;
+      return r.issues.some(
+        (i) =>
+          i.category === 'NIPD_KOSONG' ||
+          i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
+          i.category === 'NIPD_GANDA' ||
+          i.category === 'NOMOR_URUT_BENTROK'
+      );
+    });
   }, [report]);
+
+  const noNipdBreakdown = useMemo(() => {
+    let emptyCount = 0;
+    let invalidFormatCount = 0;
+    let duplicateCount = 0;
+    for (const r of allWithoutNipd) {
+      if (!r.nipd.trim()) {
+        emptyCount++;
+      }
+      if (r.issues.some((i) => i.category === 'FORMAT_NIPD_TIDAK_VALID')) {
+        invalidFormatCount++;
+      }
+      if (
+        r.issues.some(
+          (i) => i.category === 'NIPD_GANDA' || i.category === 'NOMOR_URUT_BENTROK'
+        )
+      ) {
+        duplicateCount++;
+      }
+    }
+    return { emptyCount, invalidFormatCount, duplicateCount };
+  }, [allWithoutNipd]);
+
+  const activeWithoutNipd = useMemo(
+    () => allWithoutNipd.filter((r) => r.statusMutasi === 'AKTIF'),
+    [allWithoutNipd]
+  );
+
+  const nonActiveWithoutNipd = useMemo(
+    () => allWithoutNipd.filter((r) => r.statusMutasi !== 'AKTIF'),
+    [allWithoutNipd]
+  );
+
+  const noNipdRombelOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const r of allWithoutNipd) {
+      set.add(r.rombelSaatIni || '(Tanpa Rombel)');
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'id'));
+  }, [allWithoutNipd]);
+
+  const noNipdFilteredRows = useMemo(() => {
+    const q = noNipdSearch.trim().toLowerCase();
+    return allWithoutNipd.filter((row) => {
+      if (noNipdStatusFilter === 'AKTIF' && row.statusMutasi !== 'AKTIF') {
+        return false;
+      }
+      if (noNipdStatusFilter === 'NON_AKTIF' && row.statusMutasi === 'AKTIF') {
+        return false;
+      }
+      if (noNipdCategoryFilter === 'KOSONG' && row.nipd.trim()) {
+        return false;
+      }
+      if (
+        noNipdCategoryFilter === 'FORMAT_TAHUN' &&
+        !row.issues.some((i) => i.category === 'FORMAT_NIPD_TIDAK_VALID')
+      ) {
+        return false;
+      }
+      if (
+        noNipdCategoryFilter === 'GANDA' &&
+        !row.issues.some(
+          (i) => i.category === 'NIPD_GANDA' || i.category === 'NOMOR_URUT_BENTROK'
+        )
+      ) {
+        return false;
+      }
+      if (
+        noNipdRombelFilter !== 'ALL' &&
+        (row.rombelSaatIni || '(Tanpa Rombel)') !== noNipdRombelFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        row.nama.toLowerCase().includes(q) ||
+        row.nisn.toLowerCase().includes(q) ||
+        row.nipd.toLowerCase().includes(q) ||
+        row.rombelSaatIni.toLowerCase().includes(q)
+      );
+    });
+  }, [
+    allWithoutNipd,
+    noNipdStatusFilter,
+    noNipdCategoryFilter,
+    noNipdRombelFilter,
+    noNipdSearch,
+  ]);
+
+  const predictedNipdByStudentId = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        yearCode: string;
+        classCode: string;
+        predictedNipd: string;
+        limitReached: boolean;
+        invalidYearCode: boolean;
+      }
+    >();
+    if (!report) return map;
+
+    const comboHighest = new Map<string, number>();
+    for (const stat of report.comboStats) {
+      if (isValidNipdAcademicYearPrefix(stat.yearCode)) {
+        comboHighest.set(stat.comboKey, stat.highestSequence);
+      }
+    }
+    for (const r of report.rows) {
+      if (r.parsedNipd?.valid) {
+        const key = `${r.parsedNipd.yearCode}-${r.parsedNipd.classCode}`;
+        const prev = comboHighest.get(key) || 0;
+        if (r.parsedNipd.sequenceNumber > prev) {
+          comboHighest.set(key, r.parsedNipd.sequenceNumber);
+        }
+      }
+    }
+    for (const entry of report.ledger) {
+      if (
+        isValidNipdAcademicYearPrefix(entry.yearCode) &&
+        entry.sequenceNumber > 0
+      ) {
+        const key = `${entry.yearCode}-${entry.classCode}`;
+        const prev = comboHighest.get(key) || 0;
+        if (entry.sequenceNumber > prev) {
+          comboHighest.set(key, entry.sequenceNumber);
+        }
+      }
+    }
+
+    const fallbackYear =
+      noNipdDefaultYearCode.replace(/\D/g, '').slice(0, 4) ||
+      report.defaultYearCode ||
+      parseAcademicYearCode(academicYear);
+    const baseYear = fallbackYear.padStart(4, '0').slice(0, 4);
+
+    for (const row of noNipdFilteredRows) {
+      const ov = noNipdOverrides[row.studentId];
+      const rawYear = (ov?.yearCode ?? baseYear).replace(/\D/g, '').slice(0, 4);
+      const yc = (rawYear || baseYear).padStart(4, '0').slice(0, 4);
+      const fallbackClass = deriveEntryClassCode(row.rombelSaatIni);
+      const rawClass = (ov?.classCode ?? fallbackClass).replace(/\D/g, '').slice(0, 2);
+      const cc = (rawClass || fallbackClass).padStart(2, '0').slice(0, 2);
+      const invalidYearCode = !isValidNipdAcademicYearPrefix(yc);
+      const comboKey = `${yc}-${cc}`;
+      let nextSeq = (comboHighest.get(comboKey) || 0) + 1;
+      const limitReached = nextSeq > 999;
+      if (!limitReached && !invalidYearCode) {
+        comboHighest.set(comboKey, nextSeq);
+      }
+      if (invalidYearCode) {
+        nextSeq = 1;
+      }
+      map.set(row.studentId, {
+        yearCode: yc,
+        classCode: cc,
+        predictedNipd: invalidYearCode
+          ? 'KODE TA INVALID'
+          : limitReached
+            ? 'PENUH (999)'
+            : `${yc}-${cc}-${String(nextSeq).padStart(3, '0')}`,
+        limitReached,
+        invalidYearCode,
+      });
+    }
+
+    return map;
+  }, [report, noNipdFilteredRows, noNipdOverrides, noNipdDefaultYearCode, academicYear]);
+
+  const handleToggleSelectNoNipd = (studentId: string) => {
+    setSelectedNoNipdIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(studentId)) {
+        next.delete(studentId);
+      } else {
+        next.add(studentId);
+      }
+      return next;
+    });
+  };
+
+  const handleToggleSelectAllFilteredNoNipd = () => {
+    const activeIds = noNipdFilteredRows
+      .filter((r) => r.statusMutasi === 'AKTIF')
+      .map((r) => r.studentId);
+    if (activeIds.length === 0) return;
+    const allSelected = activeIds.every((id) => selectedNoNipdIds.has(id));
+    setSelectedNoNipdIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        for (const id of activeIds) next.delete(id);
+      } else {
+        for (const id of activeIds) next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const handleIssueSingleExistingNipd = async (row: NipdStudentValidationRow) => {
+    const predicted = predictedNipdByStudentId.get(row.studentId);
+    if (predicted?.invalidYearCode) {
+      setErrorMsg(
+        `Kode tahun "${predicted.yearCode}" bukan kode tahun ajaran yang valid. Gunakan 4 digit tahun ajaran seperti 2122, 2223, ..., 2627.`
+      );
+      return;
+    }
+    if (predicted?.limitReached) {
+      setErrorMsg(
+        `Nomor urut NIPD untuk kombinasi ${predicted.yearCode}-${predicted.classCode} sudah mencapai batas 999.`
+      );
+      return;
+    }
+    setIssuingStudentId(row.studentId);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await generateSingleNipd({
+        mode: 'LENGKAPI_EKSISTING',
+        studentId: row.studentId,
+        targetClass: row.rombelSaatIni,
+        academicYear: report?.defaultAcademicYear || academicYear,
+        yearCode: predicted?.yearCode,
+        classCode: predicted?.classCode,
+      });
+      setSelectedNoNipdIds((prev) => {
+        const next = new Set(prev);
+        next.delete(row.studentId);
+        return next;
+      });
+      setSuccessMsg(res.message);
+      await loadReport(false);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : `Gagal membuat NIPD untuk ${row.nama}.`
+      );
+    } finally {
+      setIssuingStudentId(null);
+    }
+  };
+
+  const handleIssueBatchFromNoNipd = async (ids?: string[]) => {
+    const cleanYear = noNipdDefaultYearCode.replace(/\D/g, '').slice(0, 4);
+    if (cleanYear && !isValidNipdAcademicYearPrefix(cleanYear)) {
+      setErrorMsg(
+        `Kode tahun default "${cleanYear}" tidak valid. Gunakan 4 digit awalan tahun ajaran (contoh: 2526, 2627).`
+      );
+      return;
+    }
+    if (ids && ids.length === 0) {
+      setErrorMsg('Pilih minimal satu siswa aktif terlebih dahulu.');
+      return;
+    }
+    if (!ids && activeWithoutNipd.length === 0) {
+      setErrorMsg('Tidak ada siswa aktif dengan NIPD kosong, invalid, atau ganda.');
+      return;
+    }
+    setIssuingSelected(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await generateBatchNipd({
+        academicYear: report?.defaultAcademicYear || academicYear,
+        yearCode: cleanYear.length === 4 ? cleanYear : report?.defaultYearCode,
+        studentIds: ids && ids.length > 0 ? ids : undefined,
+      });
+      setSelectedNoNipdIds((prev) => {
+        const next = new Set(prev);
+        for (const g of res.generated) next.delete(g.studentId);
+        return next;
+      });
+      setSuccessMsg(
+        `Berhasil menertibkan ${res.generatedCount} NIPD baru secara otomatis${
+          res.skippedCount > 0 ? `, ${res.skippedCount} dilewati` : ''
+        }.`
+      );
+      await loadReport(false);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menerbitkan NIPD secara massal.'
+      );
+    } finally {
+      setIssuingSelected(false);
+    }
+  };
+
+  const handleDownloadNoNipdExcel = () => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    downloadWorkbookXlsx({
+      filename: `siswa-tanpa-nipd-bermasalah-${todayIso}.xlsx`,
+      sheets: [
+        {
+          name: 'Tanpa NIPD & Invalid',
+          title: 'DAFTAR SISWA TANPA NIPD / NIPD INVALID / NIPD GANDA',
+          subtitle: `${schoolName || 'Sekolah'} · TA ${report?.defaultAcademicYear || academicYear || '-'} · ${noNipdFilteredRows.length} siswa`,
+          headers: [
+            'No',
+            'Nama Siswa',
+            'NISN',
+            'NIPD Saat Ini',
+            'Kendala NIPD',
+            'Rombel / Kelas',
+            'Status Mutasi',
+            'Kode Tahun (TTTT)',
+            'Kode Kelas (KK)',
+            'Pratinjau NIPD Baru',
+          ],
+          rows: noNipdFilteredRows.map((row, idx) => {
+            const pred = predictedNipdByStudentId.get(row.studentId);
+            const issueText =
+              row.issues
+                .filter(
+                  (i) =>
+                    i.category === 'NIPD_KOSONG' ||
+                    i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
+                    i.category === 'NIPD_GANDA' ||
+                    i.category === 'NOMOR_URUT_BENTROK'
+                )
+                .map((i) => i.title)
+                .join(', ') || 'Tidak Punya NIPD';
+            return [
+              idx + 1,
+              row.nama,
+              row.nisn || '-',
+              row.nipd || 'KOSONG',
+              issueText,
+              row.rombelSaatIni || '-',
+              row.statusMutasi,
+              pred?.yearCode || '-',
+              pred?.classCode || '-',
+              pred?.predictedNipd || '-',
+            ];
+          }),
+        },
+      ],
+    });
+    setSuccessMsg(`Daftar ${noNipdFilteredRows.length} siswa tanpa/bermasalah NIPD berhasil diunduh (.xlsx).`);
+  };
+
+  const handleShareNoNipdWa = () => {
+    const sampleLines = noNipdFilteredRows.slice(0, 15).map((row, idx) => {
+      const pred = predictedNipdByStudentId.get(row.studentId);
+      const issueTitle =
+        row.issues.find(
+          (i) =>
+            i.category === 'NIPD_KOSONG' ||
+            i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
+            i.category === 'NIPD_GANDA'
+        )?.title || 'Tanpa NIPD';
+      return `${idx + 1}. ${row.nama} (${row.rombelSaatIni || '-'}) | NIPD: ${row.nipd || 'KOSONG'} [${issueTitle}] -> Baru: ${pred?.predictedNipd || '-'}`;
+    });
+    const message = formatWhatsAppReport({
+      title: 'DAFTAR SISWA TANPA NIPD, INVALID & GANDA',
+      schoolName,
+      subtitle: `TA ${report?.defaultAcademicYear || academicYear || '-'} · Total: ${allWithoutNipd.length} (Aktif: ${activeWithoutNipd.length})`,
+      lines: [
+        `Kosong: ${noNipdBreakdown.emptyCount} | Non-TA/Format Invalid: ${noNipdBreakdown.invalidFormatCount} | Ganda: ${noNipdBreakdown.duplicateCount}`,
+        sampleLines.length > 0 ? '\n*Daftar Siswa:*' : 'Semua siswa memiliki NIPD valid dan tunggal.',
+        ...sampleLines,
+        noNipdFilteredRows.length > 15
+          ? `... dan ${noNipdFilteredRows.length - 15} siswa lainnya.`
+          : '',
+      ],
+      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
+    });
+    setSharePayload({
+      title: 'Bagikan Daftar Tanpa & Penertiban NIPD ke WhatsApp',
+      subtitle: `${noNipdFilteredRows.length} siswa sesuai filter`,
+      message,
+      downloadFilename: `siswa-tanpa-nipd-${new Date().toISOString().slice(0, 10)}`,
+    });
+  };
 
   const handleDownloadExcel = () => {
     if (!report) {
@@ -680,7 +1095,9 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
       {/* Header Print Only */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-3 mb-4">
         <h1 className="text-lg font-extrabold text-slate-900">
-          LAPORAN VALIDASI NIPD & DATA PESERTA DIDIK
+          {activeTab === 'TANPA_NIPD'
+            ? 'DAFTAR SISWA BELUM MEMILIKI NIPD'
+            : 'LAPORAN VALIDASI NIPD & DATA PESERTA DIDIK'}
         </h1>
         <p className="text-xs text-slate-700 mt-0.5">
           {schoolName || 'Sekolah'} • Tahun Pelajaran:{' '}
@@ -689,14 +1106,21 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
         </p>
         {report && (
           <p className="text-xs font-semibold text-slate-800 mt-1">
-            Total Siswa: {report.totalStudents} | VALID: {report.summary.validCount} |
-            WARNING: {report.summary.warningCount} | INVALID: {report.summary.invalidCount}
+            Total Siswa: {report.totalStudents} | Tanpa NIPD: {allWithoutNipd.length} | VALID:{' '}
+            {report.summary.validCount} | WARNING: {report.summary.warningCount} | INVALID:{' '}
+            {report.summary.invalidCount}
           </p>
         )}
       </div>
 
       {/* Header Layar */}
-      <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#60A5FA] via-[#2563EB] to-[#1E3A8A] border border-[#93C5FD]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(30,58,138,0.42)] flex flex-col gap-3">
+      <div
+        className={`print-hidden relative overflow-hidden rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3 ${
+          activeTab === 'TANPA_NIPD'
+            ? 'bg-gradient-to-br from-[#FBBF24] via-[#EA580C] to-[#9A3412] border-[#FDE68A]/80 shadow-[0_10px_24px_-6px_rgba(154,52,18,0.42)]'
+            : 'bg-gradient-to-br from-[#60A5FA] via-[#2563EB] to-[#1E3A8A] border-[#93C5FD]/80 shadow-[0_10px_24px_-6px_rgba(30,58,138,0.42)]'
+        }`}
+      >
         <div className="relative z-10 flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -706,22 +1130,26 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <NipdValidasiIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+          {activeTab === 'TANPA_NIPD' ? (
+            <TanpaNipdIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+          ) : (
+            <NipdValidasiIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+          )}
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.35)] leading-tight truncate">
-              NIPD & Validasi Data Siswa
+              {activeTab === 'TANPA_NIPD'
+                ? 'Menu Tanpa NIPD & Penertiban NIPD'
+                : 'NIPD & Validasi Data Siswa'}
             </h1>
             <p className="text-xs text-blue-50 mt-0.5 font-medium truncate">
-              Diperiksa: {formatDateTimeId(report?.lastValidatedAt)}
+              {activeTab === 'TANPA_NIPD'
+                ? `Kosong: ${noNipdBreakdown.emptyCount} • Non-TA/Format Invalid: ${noNipdBreakdown.invalidFormatCount} • Ganda: ${noNipdBreakdown.duplicateCount}`
+                : `Diperiksa: ${formatDateTimeId(report?.lastValidatedAt)}`}
             </p>
           </div>
         </div>
 
-        <div
-          className={`relative z-10 grid grid-cols-2 sm:grid-cols-3 ${
-            onNavigateStudents ? 'lg:grid-cols-6' : 'lg:grid-cols-5'
-          } gap-2 w-full`}
-        >
+        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 w-full">
           {onNavigateStudents && (
             <button
               type="button"
@@ -730,6 +1158,26 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
             >
               <Users className="w-3.5 h-3.5 shrink-0" />
               Siswa
+            </button>
+          )}
+          {onNavigateMutations && (
+            <button
+              type="button"
+              onClick={onNavigateMutations}
+              className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+              Mutasi
+            </button>
+          )}
+          {onNavigateLetters && (
+            <button
+              type="button"
+              onClick={onNavigateLetters}
+              className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              Surat
             </button>
           )}
           <button
@@ -752,7 +1200,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           <button
             type="button"
             disabled={!report}
-            onClick={handleDownloadExcel}
+            onClick={activeTab === 'TANPA_NIPD' ? handleDownloadNoNipdExcel : handleDownloadExcel}
             className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5 shrink-0" />
@@ -761,7 +1209,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           <button
             type="button"
             disabled={!report}
-            onClick={handleShareWhatsApp}
+            onClick={activeTab === 'TANPA_NIPD' ? handleShareNoNipdWa : handleShareWhatsApp}
             className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/40 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <MessageCircle className="w-3.5 h-3.5 shrink-0" />
@@ -874,31 +1322,31 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           </div>
           <div
             className={`rounded-2xl border p-3.5 ${
-              report.summary.emptyNipdCount > 0
+              allWithoutNipd.length > 0
                 ? 'border-rose-200 bg-rose-50/50'
                 : 'border-slate-200 bg-white'
             }`}
           >
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Tanpa NIPD (Invalid)
+              Bermasalah NIPD
             </p>
             <p
               className={`mt-1 text-2xl font-extrabold tabular-nums ${
-                report.summary.emptyNipdCount > 0 ? 'text-rose-700' : 'text-emerald-700'
+                allWithoutNipd.length > 0 ? 'text-rose-700' : 'text-emerald-700'
               }`}
             >
-              {report.summary.emptyNipdCount}
+              {allWithoutNipd.length}
             </p>
             {activeWithoutNipd.length > 0 ? (
               <button
                 type="button"
-                onClick={() => openGeneratorModal('MASSAL')}
+                onClick={() => setActiveTab('TANPA_NIPD')}
                 className="text-[11px] font-bold text-[#1D63D8] hover:underline mt-0.5 cursor-pointer"
               >
-                Buat Massal ({activeWithoutNipd.length})
+                Kelola Tanpa NIPD ({activeWithoutNipd.length})
               </button>
             ) : (
-              <p className="text-[11px] text-emerald-700 mt-0.5">Semua Terisi</p>
+              <p className="text-[11px] text-emerald-700 mt-0.5">Semua Valid</p>
             )}
           </div>
         </div>
@@ -918,6 +1366,20 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           >
             <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
             Validasi
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('TANPA_NIPD')}
+            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+              activeTab === 'TANPA_NIPD'
+                ? 'bg-amber-600 text-white'
+                : allWithoutNipd.length > 0
+                  ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                  : 'text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <UserX className="w-3.5 h-3.5 shrink-0" />
+            Tanpa NIPD ({allWithoutNipd.length})
           </button>
           <button
             type="button"
@@ -958,6 +1420,513 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
       ) : !report ? (
         <div className="bg-white rounded-2xl border border-rose-200 p-8 text-center text-sm text-rose-700">
           Laporan validasi tidak dapat dimuat.
+        </div>
+      ) : activeTab === 'TANPA_NIPD' ? (
+        <div className="space-y-4">
+          {/* Ringkasan Khusus Tanpa NIPD, Non-Tahun Ajaran & Ganda */}
+          <div className="print-hidden grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/75 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                Total Perlu Penertiban
+              </p>
+              <p className="mt-1 text-2xl font-extrabold text-amber-950 tabular-nums">
+                {allWithoutNipd.length}
+              </p>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Aktif: {activeWithoutNipd.length} • Non-Aktif: {nonActiveWithoutNipd.length}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/75 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-rose-700">
+                NIPD Kosong
+              </p>
+              <p className="mt-1 text-2xl font-extrabold text-rose-800 tabular-nums">
+                {noNipdBreakdown.emptyCount}
+              </p>
+              <p className="text-[11px] text-rose-700 mt-0.5">
+                Belum punya nomor induk
+              </p>
+            </div>
+            <div className="rounded-2xl border border-orange-200 bg-orange-50/75 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-orange-800">
+                Non-TA / Format Invalid
+              </p>
+              <p className="mt-1 text-2xl font-extrabold text-orange-900 tabular-nums">
+                {noNipdBreakdown.invalidFormatCount}
+              </p>
+              <p className="text-[11px] text-orange-800 mt-0.5">
+                Bukan awalan TA / bukan 9 digit
+              </p>
+            </div>
+            <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-rose-800">
+                NIPD Ganda
+              </p>
+              <p className="mt-1 text-2xl font-extrabold text-rose-900 tabular-nums">
+                {noNipdBreakdown.duplicateCount}
+              </p>
+              <p className="text-[11px] text-rose-800 mt-0.5">
+                Terpilih: {selectedNoNipdIds.size} siswa
+              </p>
+            </div>
+          </div>
+
+          {/* Kontrol Filter & Penerbitan Massal Tanpa NIPD */}
+          <div className="print-hidden bg-white rounded-2xl border border-slate-200/90 p-3.5 sm:p-4 shadow-[0_2px_10px_rgba(15,23,42,0.03)] space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-100">
+              {(
+                [
+                  { id: 'SEMUA', label: 'Semua Bermasalah', count: allWithoutNipd.length },
+                  { id: 'KOSONG', label: 'NIPD Kosong', count: noNipdBreakdown.emptyCount },
+                  {
+                    id: 'FORMAT_TAHUN',
+                    label: 'Non-TA / Format Invalid',
+                    count: noNipdBreakdown.invalidFormatCount,
+                  },
+                  { id: 'GANDA', label: 'NIPD Ganda', count: noNipdBreakdown.duplicateCount },
+                ] as const
+              ).map((cat) => {
+                const active = noNipdCategoryFilter === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setNoNipdCategoryFilter(cat.id)}
+                    className={`h-9 rounded-xl border px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#17325C] border-[#17325C] text-white'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat.label} ({cat.count})
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+              <div className="relative sm:col-span-2 lg:col-span-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={noNipdSearch}
+                  onChange={(e) => setNoNipdSearch(e.target.value)}
+                  placeholder="Cari nama, NISN, NIPD, rombel..."
+                  className="w-full h-10 rounded-xl border border-slate-300 bg-slate-50/70 focus:bg-white pl-10 pr-3 text-xs sm:text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                />
+              </div>
+
+              <select
+                value={noNipdStatusFilter}
+                onChange={(e) =>
+                  setNoNipdStatusFilter(e.target.value as 'AKTIF' | 'NON_AKTIF' | 'SEMUA')
+                }
+                aria-label="Filter Status Mutasi"
+                className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700"
+              >
+                <option value="AKTIF">Siswa Aktif ({activeWithoutNipd.length})</option>
+                <option value="NON_AKTIF">Non-Aktif / Keluar / Lulus ({nonActiveWithoutNipd.length})</option>
+                <option value="SEMUA">Semua Status ({allWithoutNipd.length})</option>
+              </select>
+
+              <select
+                value={noNipdRombelFilter}
+                onChange={(e) => setNoNipdRombelFilter(e.target.value)}
+                aria-label="Filter Rombel"
+                className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700"
+              >
+                <option value="ALL">Semua Rombel / Kelas</option>
+                {noNipdRombelOptions.map((rb) => (
+                  <option key={rb} value={rb}>
+                    {rb}
+                  </option>
+                ))}
+              </select>
+
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="no-nipd-default-year"
+                  className="text-xs font-bold text-slate-600 whitespace-nowrap"
+                >
+                  Tahun (TTTT):
+                </label>
+                <input
+                  id="no-nipd-default-year"
+                  type="text"
+                  maxLength={4}
+                  value={noNipdDefaultYearCode}
+                  onChange={(e) =>
+                    setNoNipdDefaultYearCode(e.target.value.replace(/\D/g, ''))
+                  }
+                  placeholder="2627"
+                  className={`w-full h-10 rounded-xl border px-3 font-mono text-sm font-bold ${
+                    noNipdDefaultYearCode.length === 4 &&
+                    !isValidNipdAcademicYearPrefix(noNipdDefaultYearCode)
+                      ? 'border-rose-400 bg-rose-50 text-rose-700'
+                      : 'border-slate-300 bg-white text-[#17325C]'
+                  }`}
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <p className="text-xs text-slate-600">
+                Ubah <strong>TTTT</strong> (contoh: <span className="font-mono">2122</span>, <span className="font-mono">2627</span>) atau <strong>KK</strong> jika perlu sebelum klik <strong>Terbit NIPD</strong>. Untuk NIPD ganda, 1 siswa tertua dapat dipertahankan dan pasangannya diterbitkan nomor baru.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={issuingSelected || selectedNoNipdIds.size === 0}
+                  onClick={() => handleIssueBatchFromNoNipd(Array.from(selectedNoNipdIds))}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 px-3.5 text-xs font-bold text-[#1D63D8] cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  Terbitkan Terpilih ({selectedNoNipdIds.size})
+                </button>
+                <button
+                  type="button"
+                  disabled={issuingSelected || activeWithoutNipd.length === 0}
+                  onClick={() => handleIssueBatchFromNoNipd()}
+                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  {issuingSelected
+                    ? 'Memproses...'
+                    : `Terbitkan Semua Aktif (${activeWithoutNipd.length})`}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {noNipdFilteredRows.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-emerald-200 p-8 text-center space-y-1.5">
+              <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+              <p className="text-sm font-extrabold text-emerald-800">
+                {allWithoutNipd.length === 0
+                  ? 'Semua peserta didik memiliki NIPD 9 digit berawalan tahun ajaran yang valid & tunggal.'
+                  : 'Tidak ada siswa bermasalah NIPD yang cocok dengan filter saat ini.'}
+              </p>
+              <p className="text-xs text-slate-500">
+                Siswa tanpa NIPD, NIPD bukan awalan tahun ajaran, panjang selain 9 digit, dan NIPD ganda otomatis masuk ke menu ini.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Tabel Desktop & Print Tanpa NIPD */}
+              <div className="hidden md:block print:block bg-white rounded-2xl border border-slate-200/90 shadow-[0_2px_12px_rgba(15,23,42,0.04)] overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                        <th className="px-3 py-3 w-10 print-hidden">
+                          <input
+                            type="checkbox"
+                            aria-label="Pilih semua siswa aktif bermasalah NIPD"
+                            checked={
+                              noNipdFilteredRows.some((r) => r.statusMutasi === 'AKTIF') &&
+                              noNipdFilteredRows
+                                .filter((r) => r.statusMutasi === 'AKTIF')
+                                .every((r) => selectedNoNipdIds.has(r.studentId))
+                            }
+                            onChange={handleToggleSelectAllFilteredNoNipd}
+                            className="w-4 h-4 rounded border-slate-300 text-amber-600 cursor-pointer"
+                          />
+                        </th>
+                        <th className="px-3 py-3">Nama Siswa</th>
+                        <th className="px-3 py-3">Rombel / Status</th>
+                        <th className="px-3 py-3">NISN</th>
+                        <th className="px-3 py-3">NIPD Saat Ini &amp; Status</th>
+                        <th className="px-3 py-3 print-hidden">Kode TTTT</th>
+                        <th className="px-3 py-3 print-hidden">Kode KK</th>
+                        <th className="px-3 py-3">Pratinjau NIPD Baru</th>
+                        <th className="px-3 py-3 text-right print-hidden">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
+                      {noNipdFilteredRows.map((row) => {
+                        const isAktif = row.statusMutasi === 'AKTIF';
+                        const pred = predictedNipdByStudentId.get(row.studentId);
+                        const ov = noNipdOverrides[row.studentId];
+                        const yearVal = ov?.yearCode ?? (pred?.yearCode || '');
+                        const classVal = ov?.classCode ?? (pred?.classCode || '');
+                        const isBusy = issuingStudentId === row.studentId;
+                        const nipdIssues = row.issues.filter(
+                          (i) =>
+                            i.category === 'NIPD_KOSONG' ||
+                            i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
+                            i.category === 'NIPD_GANDA' ||
+                            i.category === 'NOMOR_URUT_BENTROK'
+                        );
+                        return (
+                          <tr key={row.studentId} className="hover:bg-amber-50/40">
+                            <td className="px-3 py-3 print-hidden">
+                              <input
+                                type="checkbox"
+                                disabled={!isAktif}
+                                checked={selectedNoNipdIds.has(row.studentId)}
+                                onChange={() => handleToggleSelectNoNipd(row.studentId)}
+                                aria-label={`Pilih ${row.nama}`}
+                                className="w-4 h-4 rounded border-slate-300 text-amber-600 cursor-pointer disabled:opacity-40"
+                              />
+                            </td>
+                            <td className="px-3 py-3 font-bold text-slate-900">
+                              {row.nama}
+                            </td>
+                            <td className="px-3 py-3">
+                              <span className="font-semibold text-[#17325C]">
+                                {row.rombelSaatIni || '-'}
+                              </span>
+                              <span className="block text-[11px] text-slate-500">
+                                {row.statusMutasi}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 font-mono text-xs text-slate-700">
+                              {row.nisn || <span className="text-rose-600 font-sans font-semibold">Kosong</span>}
+                            </td>
+                            <td className="px-3 py-3 space-y-1">
+                              <span className="inline-block font-mono text-xs font-bold text-rose-700">
+                                {row.nipd || 'KOSONG'}
+                              </span>
+                              <div className="flex flex-wrap gap-1">
+                                {nipdIssues.slice(0, 2).map((iss, idx) => (
+                                  <span
+                                    key={`${iss.category}-${idx}`}
+                                    title={iss.description}
+                                    className="inline-flex rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700"
+                                  >
+                                    {iss.title}
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+                            <td className="px-3 py-3 print-hidden">
+                              <input
+                                type="text"
+                                maxLength={4}
+                                value={yearVal}
+                                onChange={(e) => {
+                                  const v = e.target.value.replace(/\D/g, '');
+                                  setNoNipdOverrides((prev) => ({
+                                    ...prev,
+                                    [row.studentId]: {
+                                      ...prev[row.studentId],
+                                      yearCode: v,
+                                    },
+                                  }));
+                                }}
+                                aria-label={`Kode tahun masuk untuk ${row.nama}`}
+                                className={`w-20 rounded-lg border px-2 py-1 font-mono text-xs font-bold ${
+                                  pred?.invalidYearCode
+                                    ? 'border-rose-400 bg-rose-50 text-rose-700'
+                                    : 'border-slate-300 bg-white text-slate-800'
+                                }`}
+                              />
+                            </td>
+                            <td className="px-3 py-3 print-hidden">
+                              <input
+                                type="text"
+                                maxLength={2}
+                                value={classVal}
+                                onChange={(e) => {
+                                  const v = e.target.value.replace(/\D/g, '');
+                                  setNoNipdOverrides((prev) => ({
+                                    ...prev,
+                                    [row.studentId]: {
+                                      ...prev[row.studentId],
+                                      classCode: v,
+                                    },
+                                  }));
+                                }}
+                                aria-label={`Kode kelas awal untuk ${row.nama}`}
+                                className="w-14 rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-bold text-slate-800"
+                              />
+                            </td>
+                            <td className="px-3 py-3">
+                              <span
+                                className={`inline-block rounded-lg border px-2.5 py-1 font-mono text-xs font-extrabold tabular-nums ${
+                                  pred?.limitReached || pred?.invalidYearCode
+                                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                    : 'border-blue-200 bg-blue-50 text-[#17325C]'
+                                }`}
+                              >
+                                {pred?.predictedNipd || '-'}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 print-hidden">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    isBusy ||
+                                    Boolean(pred?.limitReached) ||
+                                    Boolean(pred?.invalidYearCode)
+                                  }
+                                  onClick={() => void handleIssueSingleExistingNipd(row)}
+                                  className="h-9 inline-flex items-center gap-1 rounded-lg bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                                >
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  {isBusy ? 'Menyimpan...' : 'Buat NIPD'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openRepairModal(row)}
+                                  className="h-9 inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                                >
+                                  <Wrench className="w-3.5 h-3.5" />
+                                  Manual
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Kartu Mobile Tanpa NIPD */}
+              <div className="md:hidden print:hidden space-y-3">
+                {noNipdFilteredRows.map((row) => {
+                  const isAktif = row.statusMutasi === 'AKTIF';
+                  const pred = predictedNipdByStudentId.get(row.studentId);
+                  const ov = noNipdOverrides[row.studentId];
+                  const yearVal = ov?.yearCode ?? (pred?.yearCode || '');
+                  const classVal = ov?.classCode ?? (pred?.classCode || '');
+                  const isBusy = issuingStudentId === row.studentId;
+                  const mainIssue = row.issues.find(
+                    (i) =>
+                      i.category === 'NIPD_KOSONG' ||
+                      i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
+                      i.category === 'NIPD_GANDA' ||
+                      i.category === 'NOMOR_URUT_BENTROK'
+                  );
+                  return (
+                    <article
+                      key={row.studentId}
+                      className="rounded-2xl border border-amber-200 bg-white p-4 shadow-[0_2px_10px_rgba(15,23,42,0.04)] space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <label className="flex items-start gap-2.5 min-w-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={!isAktif}
+                            checked={selectedNoNipdIds.has(row.studentId)}
+                            onChange={() => handleToggleSelectNoNipd(row.studentId)}
+                            className="mt-1 w-4 h-4 rounded border-slate-300 text-amber-600"
+                          />
+                          <div className="min-w-0">
+                            <h2 className="text-sm font-bold text-slate-900 truncate">
+                              {row.nama}
+                            </h2>
+                            <p className="text-xs font-semibold text-[#1D63D8]">
+                              {row.rombelSaatIni || 'Rombel belum diisi'} ({row.statusMutasi})
+                            </p>
+                          </div>
+                        </label>
+                        <span className="shrink-0 rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-700">
+                          {mainIssue?.title || 'BELUM ADA NIPD'}
+                        </span>
+                      </div>
+
+                      {row.nipd && (
+                        <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs text-rose-800 space-y-0.5">
+                          <p>
+                            NIPD saat ini: <strong className="font-mono">{row.nipd}</strong>
+                          </p>
+                          {mainIssue?.description && (
+                            <p className="text-[11px]">{mainIssue.description}</p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-3 gap-2 text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                        <div>
+                          <span className="text-slate-500 block">NISN</span>
+                          <span className="font-mono font-semibold text-slate-800">
+                            {row.nisn || '-'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Kode TTTT</span>
+                          <input
+                            type="text"
+                            maxLength={4}
+                            value={yearVal}
+                            onChange={(e) => {
+                              const v = e.target.value.replace(/\D/g, '');
+                              setNoNipdOverrides((prev) => ({
+                                ...prev,
+                                [row.studentId]: { ...prev[row.studentId], yearCode: v },
+                              }));
+                            }}
+                            className={`mt-0.5 w-full rounded-lg border px-2 py-1 font-mono text-xs font-bold ${
+                              pred?.invalidYearCode
+                                ? 'border-rose-400 bg-rose-50 text-rose-700'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          />
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Kode KK</span>
+                          <input
+                            type="text"
+                            maxLength={2}
+                            value={classVal}
+                            onChange={(e) => {
+                              const v = e.target.value.replace(/\D/g, '');
+                              setNoNipdOverrides((prev) => ({
+                                ...prev,
+                                [row.studentId]: { ...prev[row.studentId], classCode: v },
+                              }));
+                            }}
+                            className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-bold"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/75 px-3 py-2 text-xs">
+                        <span className="font-semibold text-blue-900">Pratinjau NIPD Baru:</span>
+                        <span
+                          className={`font-mono font-extrabold tabular-nums ${
+                            pred?.invalidYearCode || pred?.limitReached
+                              ? 'text-rose-700'
+                              : 'text-[#17325C]'
+                          }`}
+                        >
+                          {pred?.predictedNipd || '-'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            isBusy ||
+                            Boolean(pred?.limitReached) ||
+                            Boolean(pred?.invalidYearCode)
+                          }
+                          onClick={() => void handleIssueSingleExistingNipd(row)}
+                          className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          {isBusy ? 'Menyimpan...' : 'Buat NIPD'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openRepairModal(row)}
+                          className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                        >
+                          <Wrench className="w-3.5 h-3.5" />
+                          Manual
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       ) : activeTab === 'VALIDASI' ? (
         <>

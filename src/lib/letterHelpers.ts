@@ -93,14 +93,24 @@ export function buildSchoolCodeAbbrev(schoolName: string): string {
   const clean = (schoolName || '').trim().toUpperCase();
   if (!clean) return 'SDN.CU04';
 
+  if (/^SDN\.[A-Z0-9]+$/.test(clean)) {
+    return clean;
+  }
+
   // Detect SDN / SD NEGERI pattern like "SD NEGERI CIKETING UDIK 4" -> SDN.CU04
-  const sdnMatch = /^(?:SDN|SD\s+NEGERI)\s+(.+)$/.exec(clean);
+  const sdnMatch = /^(?:SDN|SD\s+NEGERI|SD)\s+(.+)$/.exec(
+    clean.replace(/[.,]+/g, ' ').replace(/\s+/g, ' ').trim()
+  );
   if (sdnMatch) {
     const tokens = sdnMatch[1].split(/\s+/).filter(Boolean);
     const letters: string[] = [];
     let numPart = '';
     for (const token of tokens) {
-      if (/^\d+$/.test(token)) {
+      const mixedMatch = /^([A-Z]+)(\d+)$/.exec(token);
+      if (mixedMatch) {
+        letters.push(mixedMatch[1]);
+        numPart = mixedMatch[2].padStart(2, '0');
+      } else if (/^\d+$/.test(token)) {
         numPart = token.padStart(2, '0');
       } else if (token.length > 0) {
         letters.push(token[0]);
@@ -113,7 +123,7 @@ export function buildSchoolCodeAbbrev(schoolName: string): string {
   }
 
   // Generic school acronym
-  const words = clean.split(/\s+/).filter(Boolean);
+  const words = clean.replace(/[^A-Z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
   return (
     words
       .map((w) => (/^\d+$/.test(w) ? w.padStart(2, '0') : w[0]))
@@ -147,6 +157,29 @@ export function generateDefaultLetterNumber(
     seqNum += 1;
   }
   return `421.2/${String(seqNum).padStart(3, '0')}/${schoolCode}/${romanMonth}/${year}`;
+}
+
+export function syncStandardLetterNumberDate(
+  currentNumber: string,
+  dateIso: string,
+  schoolName: string
+): string {
+  const trimmed = (currentNumber || '').trim();
+  const match = /^(421(?:\.2)?)\/(\d{1,4})\/([^/]+)\/([IVX]+)\/(\d{4})$/i.exec(
+    trimmed
+  );
+  if (!match) return currentNumber;
+  const dateObj =
+    dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso.trim())
+      ? new Date(`${dateIso.trim()}T00:00:00`)
+      : new Date();
+  const romanMonth = ROMAN_MONTHS[dateObj.getMonth()] || match[4].toUpperCase();
+  const year = dateObj.getFullYear();
+  const seq = match[2].padStart(3, '0');
+  const schoolCode = schoolName.trim()
+    ? buildSchoolCodeAbbrev(schoolName)
+    : match[3].toUpperCase();
+  return `421.2/${seq}/${schoolCode}/${romanMonth}/${year}`;
 }
 
 export function mapGenderForLetter(jk: string): string {

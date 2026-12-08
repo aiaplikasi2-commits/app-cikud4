@@ -32,6 +32,7 @@ import { createSppdStore, SppdStoreError } from './server/sppdStore.ts';
 import type { SppdKopContext, SppdRecord } from './src/types/sppd.ts';
 import { createProposalStore, ProposalStoreError } from './server/proposalStore.ts';
 import { generateProposalWithGemini, ProposalAiError } from './server/proposalAiService.ts';
+import { createNotulenStore, NotulenStoreError } from './server/notulenStore.ts';
 import {
   AttendanceStoreError,
   createAttendanceStore,
@@ -85,11 +86,13 @@ import {
   WorkLinkStoreError,
 } from './server/workLinkStore.ts';
 import {
+  canonicalNipdKey,
   createNipdValidationStore,
   NipdValidationError,
 } from './server/nipdValidationStore.ts';
 import {
   deriveEntryClassCode,
+  isValidNipdAcademicYearPrefix,
   parseAcademicYearCode,
   parseStandardNipd,
   type NipdEntryMode,
@@ -410,6 +413,7 @@ async function startServer() {
   const workLinkStore = createWorkLinkStore(STORAGE_DIR);
   const nipdValidationStore = createNipdValidationStore(STORAGE_DIR);
   const proposalStore = createProposalStore(STORAGE_DIR);
+  const notulenStore = createNotulenStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -477,6 +481,7 @@ async function startServer() {
       workLinks: workLinkStore.getSnapshot(),
       nipdHistory: nipdValidationStore.getSnapshot(),
       proposals: proposalStore.getAllRaw(),
+      notulen: notulenStore.getAllRaw(),
     };
   }
 
@@ -530,6 +535,7 @@ async function startServer() {
       workLinks?: Record<string, any>;
       nipdHistory?: Record<string, any>;
       proposals?: unknown[];
+      notulen?: unknown[];
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -736,6 +742,9 @@ async function startServer() {
     const proposalsRes = Array.isArray(body.proposals)
       ? proposalStore.restoreFromCloud(body.proposals as any[])
       : { restored: 0, updated: 0 };
+    const notulenRes = Array.isArray(body.notulen)
+      ? notulenStore.restoreFromCloud(body.notulen as any[])
+      : { restored: 0, updated: 0 };
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -775,7 +784,9 @@ async function startServer() {
       (nipdHistoryRes.restored || 0) +
       (nipdHistoryRes.updated || 0) +
       (proposalsRes.restored || 0) +
-      (proposalsRes.updated || 0);
+      (proposalsRes.updated || 0) +
+      (notulenRes.restored || 0) +
+      (notulenRes.updated || 0);
 
     return {
       settingsUpdated,
@@ -797,6 +808,7 @@ async function startServer() {
       workLinks: workLinksRes,
       nipdHistory: nipdHistoryRes,
       proposals: proposalsRes,
+      notulen: notulenRes,
       totalRestoredCount,
     };
   }
@@ -2024,13 +2036,59 @@ async function startServer() {
           return;
         }
 
+        const existingBeforeUpdate = studentStore.getStudentById(
+          req.params.id,
+          'OPERATOR'
+        );
         const student = studentStore.updateStudent(req.params.id, req.body || {});
+        mutationStore.syncStudentIdentifiers(student.id, {
+          nipd: student.nipd,
+          nisn: student.nisn,
+          studentName: student.nama,
+        });
+        letterStore.syncStudentIdentifiers(student.id, {
+          nipd: student.nipd,
+          nisn: student.nisn,
+          studentName: student.nama,
+        });
         authStore.syncStudentAccountIdentity(student.id, {
           fullName: student.nama,
           nisn: student.nisn,
           nipd: student.nipd,
           assignedClass: student.rombelSaatIni,
         });
+        const newNipdTrimmed = student.nipd.trim();
+        if (
+          newNipdTrimmed &&
+          newNipdTrimmed !== existingBeforeUpdate.nipd.trim()
+        ) {
+          const settings = readSettings();
+          const alreadyInLedger = nipdValidationStore
+            .getSnapshot()
+            .ledger.some(
+              (entry) =>
+                entry.studentId === student.id &&
+                entry.nipd.trim().toUpperCase() === newNipdTrimmed.toUpperCase()
+            );
+          if (!alreadyInLedger) {
+            nipdValidationStore.registerIssuedNipd({
+              nipd: newNipdTrimmed,
+              studentId: student.id,
+              studentName: student.nama,
+              nisn: student.nisn,
+              entryType: existingBeforeUpdate.nipd.trim() ? 'REPAIR' : 'EXISTING',
+              originSchool: student.sekolahAsal,
+              academicYear: settings.identity.academicYear || '',
+              targetClass: student.rombelSaatIni,
+              issuedBy:
+                req.authUser?.fullName || req.authUser?.username || 'Operator',
+              auditAction: existingBeforeUpdate.nipd.trim()
+                ? 'REPAIR_NIPD'
+                : 'GENERATE_NEW',
+              auditReason: 'Pembaruan NIPD melalui menu Data Siswa',
+            });
+          }
+        }
         firestoreBridge.schedulePush();
         res.json({ student });
       } catch (err) {
@@ -2115,6 +2173,16 @@ async function startServer() {
             : undefined,
           academicYear: settings.identity.academicYear,
         });
+        for (const s of studentStore.getAllRaw()) {
+          if (
+            s.rombelSaatIni.trim().toLowerCase() ===
+            result.targetRombel.trim().toLowerCase()
+          ) {
+            authStore.syncStudentAccountIdentity(s.id, {
+              assignedClass: s.rombelSaatIni,
+            });
+          }
+        }
         firestoreBridge.schedulePush();
         res.json(result);
       } catch (err) {
@@ -2242,6 +2310,12 @@ async function startServer() {
           perRowDecisions,
         });
         importPreviewCache.delete(previewId);
+        nipdValidationStore.runValidationScan({
+          students: studentStore.getAllRaw(),
+          mutations: mutationStore.getSnapshot().items,
+          defaultAcademicYear: readSettings().identity.academicYear || '',
+          persistTimestamp: true,
+        });
         firestoreBridge.schedulePush();
         res.json(result);
       } catch {
@@ -3117,9 +3191,19 @@ async function startServer() {
         academicYear,
       });
 
-      if (nipdWasNewlyGenerated && student.nipd.trim()) {
+      const trimmedStudentNipd = student.nipd.trim();
+      const nipdAlreadyRecorded = trimmedStudentNipd
+        ? nipdValidationStore
+            .getSnapshot()
+            .ledger.some(
+              (entry) =>
+                entry.studentId === student.id &&
+                entry.nipd.trim().toUpperCase() === trimmedStudentNipd.toUpperCase()
+            )
+        : true;
+      if (trimmedStudentNipd && (nipdWasNewlyGenerated || !nipdAlreadyRecorded)) {
         nipdValidationStore.registerIssuedNipd({
-          nipd: student.nipd,
+          nipd: trimmedStudentNipd,
           studentId: student.id,
           studentName: student.nama,
           nisn: student.nisn || cleanNisn,
@@ -3501,6 +3585,95 @@ async function startServer() {
           return;
         }
         res.status(500).json({ error: 'Gagal menghapus proposal.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // NOTULEN RAPAT ROUTES (OPERATOR ONLY)
+  // =========================================================================
+
+  app.get('/api/notulen', requireAuth, requireRole('OPERATOR'), (req, res) => {
+    try {
+      const search = typeof req.query.search === 'string' ? req.query.search : '';
+      const year = typeof req.query.year === 'string' ? req.query.year : '';
+      const month = typeof req.query.month === 'string' ? req.query.month : '';
+      res.json(notulenStore.listNotulen({ search, year, month }));
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat arsip notulen rapat.' });
+    }
+  });
+
+  app.get('/api/notulen/:id', requireAuth, requireRole('OPERATOR'), (req, res) => {
+    try {
+      const item = notulenStore.getNotulenById(req.params.id);
+      res.json({ item });
+    } catch (err) {
+      if (err instanceof NotulenStoreError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Gagal memuat detail notulen rapat.' });
+    }
+  });
+
+  app.post(
+    '/api/notulen',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const item = notulenStore.createNotulen(req.body || {}, actorName);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ item });
+      } catch (err) {
+        if (err instanceof NotulenStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan notulen rapat ke arsip.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/notulen/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const item = notulenStore.updateNotulen(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ item });
+      } catch (err) {
+        if (err instanceof NotulenStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui notulen rapat.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/notulen/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req, res) => {
+      try {
+        notulenStore.deleteNotulen(req.params.id);
+        void firestoreBridge.deleteNotulen(req.params.id);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof NotulenStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus notulen rapat.' });
       }
     }
   );
@@ -4450,6 +4623,7 @@ async function startServer() {
           agendaSnapshot: agendaStore.getAllRaw(),
           letters: letterStore.getAllRaw(),
           students: studentStore.getAllRaw(),
+          mutations: mutationStore.getSnapshot().items,
           dinasManualReports: dinasReportStore.listReports(),
           kgbReminders: kgbOverview.reminders,
           todayStaffSheet,
@@ -4764,6 +4938,7 @@ async function startServer() {
         workLinks: restored.workLinks,
         nipdHistory: restored.nipdHistory,
         proposals: restored.proposals,
+        notulen: restored.notulen,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -5469,9 +5644,17 @@ async function startServer() {
   app.get('/api/nipd/config', requireAuth, requireRole('OPERATOR'), (_req, res) => {
     try {
       const config = mutationStore.getConfig();
-      const usedNipds = studentStore.getAllRaw().map((s) => s.nipd);
-      const preview = mutationStore.findNextAvailableNipd(usedNipds);
-      res.json({ config, nextPreview: preview.nipd, effectiveSequence: preview.sequence });
+      const settings = readSettings();
+      const preview = nipdValidationStore.previewNextStandardNipd({
+        academicYear: settings.identity.academicYear || '',
+        students: studentStore.getAllRaw(),
+        mutations: mutationStore.getSnapshot().items,
+      });
+      res.json({
+        config,
+        nextPreview: preview.nipd,
+        effectiveSequence: preview.sequenceNumber,
+      });
     } catch {
       res.status(500).json({ error: 'Gagal memuat pengaturan NIPD.' });
     }
@@ -5485,10 +5668,18 @@ async function startServer() {
     (req, res) => {
       try {
         const config = mutationStore.updateConfig(req.body || {});
-        const usedNipds = studentStore.getAllRaw().map((s) => s.nipd);
-        const preview = mutationStore.findNextAvailableNipd(usedNipds);
+        const settings = readSettings();
+        const preview = nipdValidationStore.previewNextStandardNipd({
+          academicYear: settings.identity.academicYear || '',
+          students: studentStore.getAllRaw(),
+          mutations: mutationStore.getSnapshot().items,
+        });
         firestoreBridge.schedulePush();
-        res.json({ config, nextPreview: preview.nipd, effectiveSequence: preview.sequence });
+        res.json({
+          config,
+          nextPreview: preview.nipd,
+          effectiveSequence: preview.sequenceNumber,
+        });
       } catch (err) {
         if (err instanceof MutationStoreError) {
           res.status(err.statusCode).json({ error: err.message });
@@ -5669,15 +5860,39 @@ async function startServer() {
             if (!existing) {
               throw new NipdValidationError(404, 'Data siswa tidak ditemukan.');
             }
-            if (existing.nipd.trim()) {
+            const existingNipdTrimmed = existing.nipd.trim();
+            const existingParsed = existingNipdTrimmed
+              ? parseStandardNipd(existingNipdTrimmed)
+              : null;
+            const existingKey = canonicalNipdKey(existingNipdTrimmed);
+            const hasDuplicateWithOther = Boolean(
+              existingKey &&
+                allStudents.some(
+                  (s) =>
+                    s.id !== existing.id &&
+                    canonicalNipdKey(s.nipd) === existingKey
+                )
+            );
+            if (
+              existingNipdTrimmed &&
+              existingParsed?.valid &&
+              !hasDuplicateWithOther
+            ) {
               throw new NipdValidationError(
                 409,
-                `Siswa ${existing.nama} sudah memiliki NIPD (${existing.nipd}) dan tidak boleh dibuatkan NIPD baru.`
+                `Siswa ${existing.nama} sudah memiliki NIPD valid dan tunggal (${existing.nipd}).`
+              );
+            }
+            const rawYearCode = String(body.yearCode ?? '').trim();
+            if (rawYearCode && !isValidNipdAcademicYearPrefix(rawYearCode)) {
+              throw new NipdValidationError(
+                400,
+                `Kode tahun ajaran "${rawYearCode}" tidak valid. Gunakan 4 digit tahun ajaran seperti 2122, 2223, ..., 2627.`
               );
             }
             const yearCode =
-              body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
-                ? String(body.yearCode).trim()
+              rawYearCode && isValidNipdAcademicYearPrefix(rawYearCode)
+                ? rawYearCode
                 : parseAcademicYearCode(academicYear, entryDate);
             const classCode =
               body.classCode && /^\d{2}$/.test(String(body.classCode).trim())
@@ -5694,10 +5909,10 @@ async function startServer() {
               ledgerSnapshot
             );
 
-            const { student } = studentStore.updateStudentIdentifiersApproved(
-              existing.id,
-              { nipd: next.nipd }
-            );
+            const { student, previousNipd } =
+              studentStore.updateStudentIdentifiersApproved(existing.id, {
+                nipd: next.nipd,
+              });
             mutationStore.syncStudentIdentifiers(student.id, { nipd: student.nipd });
             letterStore.syncStudentIdentifiers(student.id, { nipd: student.nipd });
             authStore.syncStudentAccountIdentity(student.id, { nipd: student.nipd });
@@ -5707,20 +5922,25 @@ async function startServer() {
               studentId: student.id,
               studentName: student.nama,
               nisn: student.nisn,
-              entryType: 'EXISTING',
+              entryType: previousNipd.trim() ? 'REPAIR' : 'EXISTING',
               originSchool: student.sekolahAsal,
               academicYear,
               targetClass: student.rombelSaatIni,
               issuedBy: actorName,
-              auditAction: 'GENERATE_NEW',
-              auditReason: 'Melengkapi NIPD siswa aktif yang belum memiliki NIPD',
+              auditAction: previousNipd.trim() ? 'REPAIR_NIPD' : 'GENERATE_NEW',
+              previousNipd,
+              auditReason: previousNipd.trim()
+                ? `Penertiban NIPD dari Menu Tanpa NIPD (mengganti NIPD bermasalah: ${previousNipd})`
+                : 'Melengkapi NIPD siswa aktif yang belum memiliki NIPD',
             });
 
             return {
               student,
               assignedNipd: student.nipd,
               reusedExistingNipd: false,
-              message: `NIPD ${student.nipd} berhasil dibuat permanen untuk ${student.nama}.`,
+              message: previousNipd.trim()
+                ? `NIPD ${student.nipd} berhasil diterbitkan untuk ${student.nama} (mengganti NIPD bermasalah ${previousNipd}).`
+                : `NIPD ${student.nipd} berhasil dibuat permanen untuk ${student.nama}.`,
             };
           }
 
@@ -5784,9 +6004,16 @@ async function startServer() {
             }
           }
 
+          const rawGenYearCode = String(body.yearCode ?? '').trim();
+          if (rawGenYearCode && !isValidNipdAcademicYearPrefix(rawGenYearCode)) {
+            throw new NipdValidationError(
+              400,
+              `Kode tahun ajaran "${rawGenYearCode}" tidak valid. Gunakan 4 digit tahun ajaran seperti 2122, 2223, ..., 2627.`
+            );
+          }
           const yearCode =
-            body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
-              ? String(body.yearCode).trim()
+            rawGenYearCode && isValidNipdAcademicYearPrefix(rawGenYearCode)
+              ? rawGenYearCode
               : parseAcademicYearCode(academicYear, entryDate);
           const classCode =
             body.classCode && /^\d{2}$/.test(String(body.classCode).trim())
@@ -5946,9 +6173,16 @@ async function startServer() {
             String(body.academicYear ?? '').trim() ||
             settings.identity.academicYear ||
             '';
+          const rawBatchYearCode = String(body.yearCode ?? '').trim();
+          if (rawBatchYearCode && !isValidNipdAcademicYearPrefix(rawBatchYearCode)) {
+            throw new NipdValidationError(
+              400,
+              `Kode tahun ajaran "${rawBatchYearCode}" tidak valid. Gunakan 4 digit tahun ajaran seperti 2122, 2223, ..., 2627.`
+            );
+          }
           const customYearCode =
-            body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
-              ? String(body.yearCode).trim()
+            rawBatchYearCode && isValidNipdAcademicYearPrefix(rawBatchYearCode)
+              ? rawBatchYearCode
               : parseAcademicYearCode(academicYear);
 
           const filterIds =
@@ -5957,10 +6191,38 @@ async function startServer() {
               : null;
 
           const allStudents = studentStore.getAllRaw();
+          const nipdGroups = new Map<string, typeof allStudents>();
+          for (const st of allStudents) {
+            const k = canonicalNipdKey(st.nipd);
+            if (!k) continue;
+            const grp = nipdGroups.get(k) || [];
+            grp.push(st);
+            nipdGroups.set(k, grp);
+          }
+          const keeperIdForValidDuplicate = new Set<string>();
+          for (const [, grp] of nipdGroups.entries()) {
+            if (grp.length > 1) {
+              const sorted = grp
+                .slice()
+                .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || ''));
+              if (parseStandardNipd(sorted[0].nipd).valid) {
+                keeperIdForValidDuplicate.add(sorted[0].id);
+              }
+            }
+          }
+
           const targets = allStudents.filter((s) => {
             if (filterIds && !filterIds.has(s.id)) return false;
             if (s.statusMutasi === 'KELUAR' || s.statusMutasi === 'LULUS') return false;
-            return !s.nipd.trim();
+            const clean = s.nipd.trim();
+            if (!clean) return true;
+            if (!parseStandardNipd(clean).valid) return true;
+            const k = canonicalNipdKey(clean);
+            const grp = k ? nipdGroups.get(k) || [] : [];
+            if (grp.length > 1) {
+              return filterIds ? true : !keeperIdForValidDuplicate.has(s.id);
+            }
+            return false;
           });
 
           const generated: Array<{ studentId: string; nama: string; nipd: string }> = [];
@@ -5981,8 +6243,18 @@ async function startServer() {
                     latestLedger
                   )
                 : null;
+              const priorKey = prior?.nipd ? canonicalNipdKey(prior.nipd) : '';
+              const priorSafeToReuse = Boolean(
+                prior?.nipd &&
+                  parseStandardNipd(prior.nipd).valid &&
+                  priorKey &&
+                  !latestStudents.some(
+                    (st) =>
+                      st.id !== target.id && canonicalNipdKey(st.nipd) === priorKey
+                  )
+              );
 
-              const assignedNipd = prior?.nipd
+              const assignedNipd = priorSafeToReuse && prior
                 ? prior.nipd
                 : nipdValidationStore.computeNextSequenceForCombo(
                     customYearCode,
@@ -5992,10 +6264,10 @@ async function startServer() {
                     latestLedger
                   ).nipd;
 
-              const { student } = studentStore.updateStudentIdentifiersApproved(
-                target.id,
-                { nipd: assignedNipd }
-              );
+              const { student, previousNipd } =
+                studentStore.updateStudentIdentifiersApproved(target.id, {
+                  nipd: assignedNipd,
+                });
               mutationStore.syncStudentIdentifiers(student.id, {
                 nipd: student.nipd,
               });
@@ -6009,13 +6281,16 @@ async function startServer() {
                 studentId: student.id,
                 studentName: student.nama,
                 nisn: student.nisn,
-                entryType: 'EXISTING',
+                entryType: previousNipd.trim() ? 'REPAIR' : 'EXISTING',
                 originSchool: student.sekolahAsal,
                 academicYear,
                 targetClass: student.rombelSaatIni,
                 issuedBy: actorName,
-                auditAction: 'BATCH_GENERATE',
-                auditReason: 'Pembuatan NIPD massal untuk siswa aktif tanpa NIPD',
+                auditAction: previousNipd.trim() ? 'REPAIR_NIPD' : 'BATCH_GENERATE',
+                previousNipd,
+                auditReason: previousNipd.trim()
+                  ? `Penertiban massal NIPD bermasalah (${previousNipd} -> ${student.nipd})`
+                  : 'Pembuatan NIPD massal untuk siswa aktif tanpa NIPD',
               });
 
               generated.push({
@@ -6043,7 +6318,11 @@ async function startServer() {
 
         firestoreBridge.schedulePush();
         res.json(result);
-      } catch {
+      } catch (err) {
+        if (err instanceof NipdValidationError || err instanceof StudentStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
         res.status(500).json({ error: 'Gagal memproses pembuatan NIPD massal.' });
       }
     }
@@ -6124,9 +6403,16 @@ async function startServer() {
 
           let nextNipd = '';
           if (repairMode === 'AUTO_NEW_NIPD') {
+            const rawRepairYear = String(body.yearCode ?? '').trim();
+            if (rawRepairYear && !isValidNipdAcademicYearPrefix(rawRepairYear)) {
+              throw new NipdValidationError(
+                400,
+                `Kode tahun ajaran "${rawRepairYear}" tidak valid. Gunakan 4 digit tahun ajaran seperti 2122, 2223, ..., 2627.`
+              );
+            }
             const yearCode =
-              body.yearCode && /^\d{4}$/.test(String(body.yearCode).trim())
-                ? String(body.yearCode).trim()
+              rawRepairYear && isValidNipdAcademicYearPrefix(rawRepairYear)
+                ? rawRepairYear
                 : parseAcademicYearCode(academicYear, target.createdAt);
             const classCode =
               body.classCode && /^\d{2}$/.test(String(body.classCode).trim())
@@ -6145,12 +6431,13 @@ async function startServer() {
             if (!parsed.valid) {
               throw new NipdValidationError(
                 400,
-                'NIPD perbaikan harus mengikuti format standar TTTT-KK-NNN (contoh: 2627-01-001) dengan nomor urut 001–999.'
+                'NIPD perbaikan harus tepat 9 digit dengan awalan kode tahun ajaran yang valid (contoh: 212201030 atau 2627-01-001) dan nomor urut 001–999.'
               );
             }
+            const nextKey = canonicalNipdKey(nextNipd);
             const alreadyInLedger = ledger.some(
               (l) =>
-                l.nipd.trim().toUpperCase() === nextNipd.toUpperCase() &&
+                canonicalNipdKey(l.nipd) === nextKey &&
                 l.studentId !== studentId
             );
             if (alreadyInLedger) {
@@ -6448,11 +6735,78 @@ async function startServer() {
       try {
         const actorName =
           req.authUser?.fullName || req.authUser?.username || 'Operator';
-        const record = mutationStore.createManualMutation(req.body || {}, actorName);
+        const body = { ...(req.body || {}) };
+        const settings = readSettings();
+        const academicYear =
+          String(body.academicYear ?? '').trim() ||
+          settings.identity.academicYear ||
+          '';
+
+        if (
+          body.mutationType === 'MASUK' &&
+          body.autoGenerateNipd &&
+          !String(body.nipd ?? '').trim()
+        ) {
+          const allStudents = studentStore.getAllRaw();
+          const mutations = mutationStore.getSnapshot().items;
+          const cleanNisn = String(body.nisn ?? '').trim();
+          const prior = cleanNisn
+            ? nipdValidationStore.findPriorNipdByNisn(
+                cleanNisn,
+                allStudents,
+                mutations,
+                nipdValidationStore.getSnapshot().ledger
+              )
+            : null;
+          if (prior?.nipd) {
+            body.nipd = prior.nipd;
+          } else {
+            const yearCode = parseAcademicYearCode(
+              academicYear,
+              String(body.mutationDate ?? '')
+            );
+            const classCode = deriveEntryClassCode(String(body.targetClass ?? ''));
+            const next = nipdValidationStore.computeNextSequenceForCombo(
+              yearCode,
+              classCode,
+              allStudents,
+              mutations,
+              nipdValidationStore.getSnapshot().ledger
+            );
+            body.nipd = next.nipd;
+          }
+        }
+
+        const record = mutationStore.createManualMutation(body, actorName);
+        if (record.nipd.trim()) {
+          const alreadyInLedger = nipdValidationStore
+            .getSnapshot()
+            .ledger.some(
+              (entry) =>
+                entry.nipd.trim().toUpperCase() === record.nipd.trim().toUpperCase()
+            );
+          if (!alreadyInLedger) {
+            nipdValidationStore.registerIssuedNipd({
+              nipd: record.nipd.trim(),
+              studentId: record.studentId,
+              studentName: record.studentName,
+              nisn: record.nisn,
+              entryType: record.originSchool ? 'SISWA_PINDAHAN' : 'SISWA_BARU',
+              originSchool: record.originSchool,
+              academicYear: record.academicYear || academicYear,
+              targetClass: record.targetClass,
+              issuedBy: actorName,
+              auditAction: record.originSchool
+                ? 'GENERATE_TRANSFER'
+                : 'GENERATE_NEW',
+              auditReason: 'Pembuatan NIPD melalui menu Rekap Mutasi Siswa',
+            });
+          }
+        }
         firestoreBridge.schedulePush();
         res.status(201).json({ record });
       } catch (err) {
-        if (err instanceof MutationStoreError) {
+        if (err instanceof MutationStoreError || err instanceof NipdValidationError) {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
@@ -6466,12 +6820,66 @@ async function startServer() {
     requireAuth,
     requireRole('OPERATOR'),
     express.json({ limit: '512kb' }),
-    (req, res) => {
+    (req: AuthedRequest, res) => {
       try {
         const record = mutationStore.updateMutationRecord(
           req.params.id,
           req.body || {}
         );
+        if (record.studentId) {
+          const allStudents = studentStore.getAllRaw();
+          const linked = allStudents.find((s) => s.id === record.studentId);
+          if (linked) {
+            const nextNipd = record.nipd.trim();
+            const nextNisn = record.nisn.trim();
+            if (
+              (nextNipd && canonicalNipdKey(nextNipd) !== canonicalNipdKey(linked.nipd)) ||
+              (nextNisn && nextNisn !== linked.nisn.trim())
+            ) {
+              try {
+                studentStore.updateStudentIdentifiersApproved(linked.id, {
+                  nipd: nextNipd || linked.nipd,
+                  nisn: nextNisn || linked.nisn,
+                });
+              } catch {
+                // Ignore identifier conflict when editing archival mutation notes
+              }
+            }
+            letterStore.syncStudentIdentifiers(linked.id, {
+              nipd: nextNipd || linked.nipd,
+              nisn: nextNisn || linked.nisn,
+              studentName: record.studentName,
+            });
+            authStore.syncStudentAccountIdentity(linked.id, {
+              fullName: record.studentName,
+              nipd: nextNipd || linked.nipd,
+              nisn: nextNisn || linked.nisn,
+            });
+            if (nextNipd) {
+              const nextKey = canonicalNipdKey(nextNipd);
+              const alreadyInLedger = nipdValidationStore
+                .getSnapshot()
+                .ledger.some((entry) => canonicalNipdKey(entry.nipd) === nextKey);
+              if (!alreadyInLedger) {
+                const settings = readSettings();
+                nipdValidationStore.registerIssuedNipd({
+                  nipd: nextNipd,
+                  studentId: linked.id,
+                  studentName: record.studentName,
+                  nisn: nextNisn || linked.nisn,
+                  entryType: record.mutationType === 'MASUK' ? 'SISWA_PINDAHAN' : 'EXISTING',
+                  originSchool: record.originSchool,
+                  academicYear: record.academicYear || settings.identity.academicYear || '',
+                  targetClass: record.targetClass,
+                  issuedBy: req.authUser?.fullName || req.authUser?.username || 'Operator',
+                  auditAction: 'REPAIR_NIPD',
+                  previousNipd: linked.nipd,
+                  auditReason: 'Pembaruan data melalui Rekap Mutasi Siswa',
+                });
+              }
+            }
+          }
+        }
         firestoreBridge.schedulePush();
         res.json({ record });
       } catch (err) {
@@ -6813,16 +7221,54 @@ async function startServer() {
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
-    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    const hmrEnabled =
+      process.env.ENABLE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: !hmrDisabled,
-        ws: { server: httpServer },
-        watch: hmrDisabled ? null : {},
+        hmr: hmrEnabled ? { server: httpServer } : false,
+        ws: hmrEnabled ? undefined : false,
+        watch: hmrEnabled ? {} : null,
       },
       appType: 'spa',
     });
+    if (!hmrEnabled) {
+      app.get('/@vite/client', (_req, res) => {
+        res.type('application/javascript').send(`
+export class ErrorOverlay extends HTMLElement {}
+export function updateStyle(id, content) {
+  let style = document.querySelector(\`style[data-vite-dev-id="\${id}"]\`);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('data-vite-dev-id', id);
+    document.head.appendChild(style);
+  }
+  style.textContent = content;
+}
+export function removeStyle(id) {
+  const style = document.querySelector(\`style[data-vite-dev-id="\${id}"]\`);
+  if (style) style.remove();
+}
+export function injectQuery(url) {
+  return url;
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+`);
+      });
+    }
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');

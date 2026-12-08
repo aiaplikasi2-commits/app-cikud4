@@ -398,6 +398,10 @@ export function createStudentStore(storageDir: string) {
     return role === 'OPERATOR' ? found : maskStudentForTeacher(found);
   }
 
+  function canonicalNipdCompareKey(val: unknown): string {
+    return cleanStr(val).replace(/[\s-]+/g, '').toUpperCase();
+  }
+
   function validateUniqueIdentifiers(
     all: StudentRecord[],
     payload: StudentInputPayload,
@@ -415,9 +419,12 @@ export function createStudentStore(storageDir: string) {
     ) {
       throw new StudentStoreError(409, 'NISN sudah terdaftar pada siswa lain.');
     }
+    const payloadNipdKey = canonicalNipdCompareKey(payload.nipd);
     if (
-      payload.nipd &&
-      all.some((s) => s.id !== excludeId && s.nipd.trim() === payload.nipd)
+      payloadNipdKey &&
+      all.some(
+        (s) => s.id !== excludeId && canonicalNipdCompareKey(s.nipd) === payloadNipdKey
+      )
     ) {
       throw new StudentStoreError(
         409,
@@ -734,8 +741,11 @@ export function createStudentStore(storageDir: string) {
     if (matchIdx === -1 && cleanNisn) {
       matchIdx = all.findIndex((s) => cleanStr(s.nisn) === cleanNisn);
     }
-    if (matchIdx === -1 && cleanNipd) {
-      matchIdx = all.findIndex((s) => cleanStr(s.nipd) === cleanNipd);
+    const cleanNipdKey = canonicalNipdCompareKey(cleanNipd);
+    if (matchIdx === -1 && cleanNipdKey) {
+      matchIdx = all.findIndex(
+        (s) => canonicalNipdCompareKey(s.nipd) === cleanNipdKey
+      );
     }
     if (matchIdx === -1) {
       const dobKey = normalizeNameAndBirthKey(cleanName, params.tanggalLahir || '');
@@ -758,8 +768,11 @@ export function createStudentStore(storageDir: string) {
         throw new StudentStoreError(409, 'NISN sudah digunakan oleh siswa lain.');
       }
       if (
-        cleanNipd &&
-        all.some((s) => s.id !== existing.id && cleanStr(s.nipd) === cleanNipd)
+        cleanNipdKey &&
+        all.some(
+          (s) =>
+            s.id !== existing.id && canonicalNipdCompareKey(s.nipd) === cleanNipdKey
+        )
       ) {
         throw new StudentStoreError(
           409,
@@ -1229,7 +1242,7 @@ export function createStudentStore(storageDir: string) {
     const all = readAll();
     const excludeId = cleanStr(params.excludeStudentId);
     const nisnTarget = cleanStr(params.nisn).toLowerCase();
-    const nipdTarget = cleanStr(params.nipd).toLowerCase();
+    const nipdTargetKey = canonicalNipdCompareKey(params.nipd);
     const nameDobKey = normalizeNameAndBirthKey(
       params.nama || '',
       params.tanggalLahir || ''
@@ -1252,9 +1265,11 @@ export function createStudentStore(storageDir: string) {
           .map(toConflictItem)
       : [];
 
-    const nipdMatches = nipdTarget
+    const nipdMatches = nipdTargetKey
       ? all
-          .filter((s) => s.id !== excludeId && cleanStr(s.nipd).toLowerCase() === nipdTarget)
+          .filter(
+            (s) => s.id !== excludeId && canonicalNipdCompareKey(s.nipd) === nipdTargetKey
+          )
           .map(toConflictItem)
       : [];
 
@@ -1308,9 +1323,12 @@ export function createStudentStore(storageDir: string) {
     ) {
       throw new StudentStoreError(409, `NISN ${nextNisn} sudah terdaftar pada siswa lain.`);
     }
+    const nextNipdKey = canonicalNipdCompareKey(nextNipd);
     if (
-      nextNipd &&
-      all.some((s) => s.id !== id && cleanStr(s.nipd) === nextNipd)
+      nextNipdKey &&
+      all.some(
+        (s) => s.id !== id && canonicalNipdCompareKey(s.nipd) === nextNipdKey
+      )
     ) {
       throw new StudentStoreError(409, `NIPD ${nextNipd} sudah digunakan oleh siswa lain.`);
     }

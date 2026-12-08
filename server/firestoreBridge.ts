@@ -114,6 +114,11 @@ import {
   sanitizeProposalStatus,
   sanitizeProposalType,
 } from './proposalStore.ts';
+import type { NotulenRecord } from '../src/types/notulen.ts';
+import {
+  sanitizeNotulenPaperSize,
+  sanitizeNotulenParticipants,
+} from './notulenStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -169,6 +174,7 @@ export interface BridgeSnapshotPayload {
   workLinks?: WorkLinkStoreSnapshot;
   nipdHistory?: NipdHistorySnapshot;
   proposals?: ProposalRecord[];
+  notulen?: NotulenRecord[];
 }
 
 export interface BridgeRestoreIncoming {
@@ -195,6 +201,7 @@ export interface BridgeRestoreIncoming {
   workLinks?: WorkLinkStoreSnapshot;
   nipdHistory?: NipdHistorySnapshot;
   proposals?: ProposalRecord[];
+  notulen?: NotulenRecord[];
 }
 
 export interface BridgeSyncResult {
@@ -3029,6 +3036,96 @@ function fromCloudProposalDoc(data: DocumentData): ProposalRecord | null {
   };
 }
 
+function buildNotulenPayload(
+  n: NotulenRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const cleanParticipants = sanitizeNotulenParticipants(n.participants);
+  let participantsJson = JSON.stringify(cleanParticipants);
+  if (participantsJson.length > 30000) {
+    const trimmed = [...cleanParticipants];
+    while (trimmed.length > 0 && JSON.stringify(trimmed).length > 30000) {
+      trimmed.pop();
+    }
+    participantsJson = JSON.stringify(trimmed);
+  }
+
+  return {
+    ownerUid,
+    id: cut(n.id, 128),
+    notulenNumber: cut(n.notulenNumber, 120) || '-',
+    meetingDate: cut(n.meetingDate, 30),
+    meetingDay: cut(n.meetingDay, 40),
+    meetingTime: cut(n.meetingTime, 80),
+    location: cut(n.location, 240),
+    leaderTeacherId: cut(n.leaderTeacherId, 128),
+    leaderName: cut(n.leaderName, 160),
+    leaderNip: cut(n.leaderNip, 60),
+    leaderRole: cut(n.leaderRole, 120),
+    notulisTeacherId: cut(n.notulisTeacherId, 128),
+    notulisName: cut(n.notulisName, 160),
+    notulisNip: cut(n.notulisNip, 60),
+    notulisRole: cut(n.notulisRole, 120),
+    participantsJson,
+    title: cut(n.title, 240) || 'Notulen Rapat',
+    discussion: cut(n.discussion, 30000),
+    decisions: cut(n.decisions, 12000),
+    followUp: cut(n.followUp, 12000),
+    notes: cut(n.notes, 6000),
+    paperSize: sanitizeNotulenPaperSize(n.paperSize),
+    showKop: n.showKop !== false,
+    showSignatureAssets: Boolean(n.showSignatureAssets),
+    createdByName: cut(n.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(n.createdAt, 64),
+    clientUpdatedAt: cut(n.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudNotulenDoc(data: DocumentData): NotulenRecord | null {
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  if (!id || !title) return null;
+
+  let parsedParticipants: unknown = [];
+  try {
+    parsedParticipants = JSON.parse(String(data.participantsJson ?? '[]'));
+  } catch {
+    parsedParticipants = [];
+  }
+
+  return {
+    id,
+    notulenNumber: String(data.notulenNumber ?? ''),
+    meetingDate: String(data.meetingDate ?? ''),
+    meetingDay: String(data.meetingDay ?? ''),
+    meetingTime: String(data.meetingTime ?? ''),
+    location: String(data.location ?? ''),
+    leaderTeacherId: String(data.leaderTeacherId ?? ''),
+    leaderName: String(data.leaderName ?? ''),
+    leaderNip: String(data.leaderNip ?? ''),
+    leaderRole: String(data.leaderRole ?? ''),
+    notulisTeacherId: String(data.notulisTeacherId ?? ''),
+    notulisName: String(data.notulisName ?? ''),
+    notulisNip: String(data.notulisNip ?? ''),
+    notulisRole: String(data.notulisRole ?? ''),
+    participants: sanitizeNotulenParticipants(parsedParticipants),
+    title,
+    discussion: String(data.discussion ?? ''),
+    decisions: String(data.decisions ?? ''),
+    followUp: String(data.followUp ?? ''),
+    notes: String(data.notes ?? ''),
+    paperSize: sanitizeNotulenPaperSize(data.paperSize),
+    showKop: data.showKop !== false,
+    showSignatureAssets: Boolean(data.showSignatureAssets),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
 export function createFirestoreBridge(deps: {
   getSnapshot: () => BridgeSnapshotPayload;
   applyIncomingRestore: (incoming: BridgeRestoreIncoming) => number;
@@ -3118,6 +3215,7 @@ export function createFirestoreBridge(deps: {
         workLinksMap,
         nipdHistoryMap,
         proposalsMap,
+        notulenMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -3143,6 +3241,7 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'workLinks'),
         fetchCollectionMap(db, 'nipdHistory'),
         fetchCollectionMap(db, 'proposals'),
+        fetchCollectionMap(db, 'notulen'),
       ]);
 
       let restoredCount = 0;
@@ -3381,6 +3480,12 @@ export function createFirestoreBridge(deps: {
           if (parsed) proposals.push(parsed);
         });
 
+        const notulen: NotulenRecord[] = [];
+        notulenMap.forEach((val) => {
+          const parsed = fromCloudNotulenDoc(val);
+          if (parsed) notulen.push(parsed);
+        });
+
         const incomingSettings: SchoolSettings = {
           identity: {
             schoolName: String(sd.schoolName ?? ''),
@@ -3449,6 +3554,7 @@ export function createFirestoreBridge(deps: {
             lastValidatedAt: nipdLastValidatedAt,
           },
           proposals,
+          notulen,
         });
       }
 
@@ -3482,7 +3588,8 @@ export function createFirestoreBridge(deps: {
         (snapshot.workLinks?.items || []).length > 0 ||
         (snapshot.nipdHistory?.ledger || []).length > 0 ||
         (snapshot.nipdHistory?.audits || []).length > 0 ||
-        (snapshot.proposals || []).length > 0;
+        (snapshot.proposals || []).length > 0 ||
+        (snapshot.notulen || []).length > 0;
 
       let pushedCount = 0;
       const existingSchoolData = schoolSnap.exists ? schoolSnap.data() : null;
@@ -4081,6 +4188,20 @@ export function createFirestoreBridge(deps: {
           });
         }
 
+        for (const notu of snapshot.notulen || []) {
+          if (!notu?.id || !notu?.title) continue;
+          const prev = notulenMap.get(notu.id);
+          if (prev && prev.clientUpdatedAt === notu.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('notulen').doc(notu.id),
+            data: buildNotulenPayload(
+              notu,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
         const deleteRefs: DocumentReference[] = [];
         for (const deletedId of deletedNotifSet) {
           if (notificationsMap.has(deletedId)) {
@@ -4481,6 +4602,7 @@ export function createFirestoreBridge(deps: {
       deleteAnnouncementFileChunks(fileId),
     deleteWorkLink: (id: string) => deleteDoc('workLinks', id),
     deleteProposal: (id: string) => deleteDoc('proposals', id),
+    deleteNotulen: (id: string) => deleteDoc('notulen', id),
     deleteStudentsBulk,
     deleteAccountsBulk,
   };

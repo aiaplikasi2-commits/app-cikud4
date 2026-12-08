@@ -747,3 +747,74 @@ export const ProposalIcon: React.FC<IconProps> = ({
   );
 };
 
+export const TanpaNipdIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-card`} x1="12" y1="15" x2="62" y2="58" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#FEF3C7" />
+        </linearGradient>
+        <linearGradient id={`${uid}-alert`} x1="44" y1="36" x2="68" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FB7185" />
+          <stop offset="1" stopColor="#E11D48" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#78350F" fillOpacity="0.22" />
+      <rect x="13" y="16" width="48" height="42" rx="7" fill={`url(#${uid}-card)`} stroke="#B45309" strokeWidth="1.5" />
+      <rect x="19" y="22" width="36" height="9" rx="3" fill="#D97706" />
+      <text x="37" y="28.5" textAnchor="middle" fill="#FFFFFF" fontSize="6.5" fontWeight="bold" fontFamily="monospace">
+        ---- -- ---
+      </text>
+      <circle cx="24" cy="40.5" r="3.4" fill="#F59E0B" />
+      <line x1="30" y1="38.5" x2="43" y2="38.5" stroke="#92400E" strokeWidth="2.4" strokeLinecap="round" strokeOpacity="0.72" />
+      <line x1="30" y1="44.5" x2="40" y2="44.5" stroke="#D97706" strokeWidth="2.2" strokeLinecap="round" strokeOpacity="0.52" />
+      <circle cx="56" cy="49" r="12" fill={`url(#${uid}-alert)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <line x1="56" y1="43.5" x2="56" y2="50.5" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" />
+      <circle cx="56" cy="54.5" r="1.6" fill="#FFFFFF" />
+    </svg>
+  );
+};
+
+export const NotulenIcon: React.FC<IconProps> = ({
+  className = 'w-16 h-16',
+}) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-pad`} x1="14" y1="14" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#E0F2FE" />
+        </linearGradient>
+        <linearGradient id={`${uid}-head`} x1="16" y1="12" x2="56" y2="26" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#38BDF8" />
+          <stop offset="1" stopColor="#0284C7" />
+        </linearGradient>
+        <linearGradient id={`${uid}-pen`} x1="46" y1="32" x2="70" y2="58" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FBBF24" />
+          <stop offset="1" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#0C4A6E" fillOpacity="0.24" />
+      <rect x="20" y="16" width="39" height="45" rx="5" fill="#7DD3FC" stroke="#0369A1" strokeWidth="1.2" />
+      <rect x="14" y="13" width="40" height="46" rx="5.5" fill={`url(#${uid}-pad)`} stroke="#075985" strokeWidth="1.5" />
+      <path d="M14 18.5C14 15.462 16.462 13 19.5 13H48.5C51.538 13 54 15.462 54 18.5V24H14V18.5Z" fill={`url(#${uid}-head)`} />
+      <rect x="22" y="10" width="4.5" height="7" rx="2.2" fill="#F8FAFC" stroke="#0369A1" strokeWidth="1.2" />
+      <rect x="32" y="10" width="4.5" height="7" rx="2.2" fill="#F8FAFC" stroke="#0369A1" strokeWidth="1.2" />
+      <rect x="42" y="10" width="4.5" height="7" rx="2.2" fill="#F8FAFC" stroke="#0369A1" strokeWidth="1.2" />
+      <circle cx="21" cy="31.5" r="2" fill="#0284C7" />
+      <line x1="26" y1="31.5" x2="46" y2="31.5" stroke="#075985" strokeWidth="2.3" strokeLinecap="round" />
+      <circle cx="21" cy="39" r="2" fill="#10B981" />
+      <line x1="26" y1="39" x2="44" y2="39" stroke="#475569" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="21" cy="46.5" r="2" fill="#F59E0B" />
+      <line x1="26" y1="46.5" x2="40" y2="46.5" stroke="#64748B" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="56" cy="50" r="12" fill={`url(#${uid}-pen)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M51.5 54.5L53 49.5L59.5 43L63 46.5L56.5 53L51.5 54.5Z" fill="#FFFFFF" stroke="#92400E" strokeWidth="1" strokeLinejoin="round" />
+    </svg>
+  );
+};
+

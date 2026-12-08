@@ -41,6 +41,7 @@ import { resolveAssetUrl } from '../lib/authApi';
 import { formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface FinancePageProps {
   onBack: () => void;
@@ -248,9 +249,12 @@ export const FinancePage: React.FC<FinancePageProps> = ({
   );
   const [creatingSpj, setCreatingSpj] = useState(false);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  const loadData = useCallback(async (silent = false) => {
+    const isSilent = silent === true;
+    if (!isSilent) {
+      setLoading(true);
+      setErrorMsg(null);
+    }
     try {
       const data = await listFinanceEntries({
         month: monthFilter,
@@ -262,11 +266,15 @@ export const FinancePage: React.FC<FinancePageProps> = ({
       setSummary(data.summary);
       setOverallSummary(data.overallSummary);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat data keuangan BOS.'
-      );
+      if (!isSilent) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Gagal memuat data keuangan BOS.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!isSilent) {
+        setLoading(false);
+      }
     }
   }, [monthFilter, fundSourceFilter, typeFilter, searchQuery]);
 
@@ -279,6 +287,18 @@ export const FinancePage: React.FC<FinancePageProps> = ({
       .then((res) => setSettings(res))
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        void loadData(true);
+        void loadSchoolSettings()
+          .then((res) => setSettings(res))
+          .catch(() => undefined);
+      },
+      { intervalMs: 25_000 }
+    );
+  }, [loadData]);
 
   const openCreateModal = (defaultType: FinanceTxType = 'KELUAR') => {
     setEditingEntry(null);

@@ -32,6 +32,7 @@ import { AnnouncementBoardTvPage } from './components/AnnouncementBoardTvPage';
 import { WorkLinksPage } from './components/WorkLinksPage';
 import { NipdValidationPage } from './components/NipdValidationPage';
 import { ProposalPage } from './components/ProposalPage';
+import { NotulenPage } from './components/NotulenPage';
 import { StudentDashboard } from './components/StudentDashboard';
 import {
   AppNavigationTarget,
@@ -58,6 +59,7 @@ type OperatorView =
   | 'manajemen-akun-guru'
   | 'siswa'
   | 'nipd-validasi'
+  | 'tanpa-nipd'
   | 'mutasi-siswa'
   | 'pengumuman'
   | 'papan-pengumuman'
@@ -67,6 +69,7 @@ type OperatorView =
   | 'surat'
   | 'sppd'
   | 'proposal'
+  | 'notulen-rapat'
   | 'agenda-harian'
   | 'laporan'
   | 'keuangan'
@@ -97,6 +100,7 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/manajemen-akun-guru') return 'manajemen-akun-guru';
   if (clean === '/siswa') return 'siswa';
   if (clean === '/nipd-validasi') return 'nipd-validasi';
+  if (clean === '/tanpa-nipd') return 'tanpa-nipd';
   if (clean === '/mutasi-siswa') return 'mutasi-siswa';
   if (clean === '/pengumuman') return 'pengumuman';
   if (clean === '/papan-pengumuman') return 'papan-pengumuman';
@@ -106,6 +110,7 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/surat') return 'surat';
   if (clean === '/sppd') return 'sppd';
   if (clean === '/proposal') return 'proposal';
+  if (clean === '/notulen-rapat') return 'notulen-rapat';
   if (clean === '/agenda-harian') return 'agenda-harian';
   if (clean === '/laporan') return 'laporan';
   if (clean === '/keuangan') return 'keuangan';
@@ -145,6 +150,7 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'manajemen-akun-guru') return '/manajemen-akun-guru';
   if (view === 'siswa') return '/siswa';
   if (view === 'nipd-validasi') return '/nipd-validasi';
+  if (view === 'tanpa-nipd') return '/tanpa-nipd';
   if (view === 'mutasi-siswa') return '/mutasi-siswa';
   if (view === 'pengumuman') return '/pengumuman';
   if (view === 'papan-pengumuman') return '/papan-pengumuman';
@@ -154,6 +160,7 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'surat') return '/surat';
   if (view === 'sppd') return '/sppd';
   if (view === 'proposal') return '/proposal';
+  if (view === 'notulen-rapat') return '/notulen-rapat';
   if (view === 'agenda-harian') return '/agenda-harian';
   if (view === 'laporan') return '/laporan';
   if (view === 'keuangan') return '/keuangan';
@@ -170,10 +177,12 @@ function isProtectedOperatorPath(pathname: string): boolean {
     clean === '/pengaturan' ||
     clean === '/manajemen-akun-guru' ||
     clean === '/nipd-validasi' ||
+    clean === '/tanpa-nipd' ||
     clean === '/tendik' ||
     clean === '/surat' ||
     clean === '/sppd' ||
     clean === '/proposal' ||
+    clean === '/notulen-rapat' ||
     clean === '/laporan' ||
     clean === '/keuangan' ||
     clean === '/papan-pengumuman' ||
@@ -548,6 +557,7 @@ export default function App() {
       menu.id === 'manajemen-akun-guru' ||
       menu.id === 'siswa' ||
       menu.id === 'nipd-validasi' ||
+      menu.id === 'tanpa-nipd' ||
       menu.id === 'mutasi-siswa' ||
       menu.id === 'pengumuman' ||
       menu.id === 'papan-pengumuman' ||
@@ -557,6 +567,7 @@ export default function App() {
       menu.id === 'surat' ||
       menu.id === 'sppd' ||
       menu.id === 'proposal' ||
+      menu.id === 'notulen-rapat' ||
       menu.id === 'agenda-harian' ||
       menu.id === 'laporan' ||
       menu.id === 'keuangan' ||
@@ -898,6 +909,12 @@ export default function App() {
               navigateUrl('/nipd-validasi');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onNavigateNoNipd={() => {
+              setSelectedMenuId('tanpa-nipd');
+              setOperatorView('tanpa-nipd');
+              navigateUrl('/tanpa-nipd');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -906,14 +923,27 @@ export default function App() {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
           />
-        ) : operatorView === 'nipd-validasi' ? (
+        ) : operatorView === 'nipd-validasi' || operatorView === 'tanpa-nipd' ? (
           <NipdValidationPage
             academicYear={settings.identity.academicYear}
             schoolName={settings.identity.schoolName || publicSchool.schoolName}
+            initialTab={operatorView === 'tanpa-nipd' ? 'TANPA_NIPD' : 'VALIDASI'}
             onNavigateStudents={() => {
               setSelectedMenuId('siswa');
               setOperatorView('siswa');
               navigateUrl('/siswa');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateMutations={() => {
+              setSelectedMenuId('mutasi-siswa');
+              setOperatorView('mutasi-siswa');
+              navigateUrl('/mutasi-siswa');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateLetters={() => {
+              setSelectedMenuId('surat');
+              setOperatorView('surat');
+              navigateUrl('/surat');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onBack={() => {
@@ -938,6 +968,18 @@ export default function App() {
               setSelectedMenuId('surat');
               setOperatorView('surat');
               navigateUrl('/surat');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateNipdValidation={() => {
+              setSelectedMenuId('nipd-validasi');
+              setOperatorView('nipd-validasi');
+              navigateUrl('/nipd-validasi');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateNoNipd={() => {
+              setSelectedMenuId('tanpa-nipd');
+              setOperatorView('tanpa-nipd');
+              navigateUrl('/tanpa-nipd');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onBack={() => {
@@ -1054,6 +1096,18 @@ export default function App() {
               navigateUrl('/mutasi-siswa');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            onNavigateNipdValidation={() => {
+              setSelectedMenuId('nipd-validasi');
+              setOperatorView('nipd-validasi');
+              navigateUrl('/nipd-validasi');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateNoNipd={() => {
+              setSelectedMenuId('tanpa-nipd');
+              setOperatorView('tanpa-nipd');
+              navigateUrl('/tanpa-nipd');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');
@@ -1095,6 +1149,29 @@ export default function App() {
               setSelectedMenuId('pengaturan');
               setOperatorView('pengaturan');
               navigateUrl('/pengaturan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onBack={() => {
+              setOperatorView('beranda');
+              setActiveTab('beranda');
+              setSelectedMenuId(null);
+              navigateUrl(getPathForOperatorView('beranda'));
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        ) : operatorView === 'notulen-rapat' ? (
+          <NotulenPage
+            settings={settings}
+            onNavigateSettings={() => {
+              setSelectedMenuId('pengaturan');
+              setOperatorView('pengaturan');
+              navigateUrl('/pengaturan');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onNavigateTeachers={() => {
+              setSelectedMenuId('guru');
+              setOperatorView('guru');
+              navigateUrl('/guru');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
             onBack={() => {

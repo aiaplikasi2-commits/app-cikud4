@@ -32,6 +32,7 @@ import {
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { classifyNipdIssueClient } from '../types/nipdValidation';
 
 interface StudentDashboardProps {
   user: AuthUser;
@@ -713,7 +714,36 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   {activeSection === 'identitas' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       <ViewCell label="Nama Lengkap" value={student.nama} />
-                      <ViewCell label="NIPD (Permanen)" value={student.nipd} mono locked />
+                      {(() => {
+                        const nipdIssue = classifyNipdIssueClient(student.nipd || '');
+                        const needsOperator =
+                          nipdIssue.isEmpty ||
+                          nipdIssue.isInvalidYearPrefix ||
+                          nipdIssue.isInvalidFormat;
+                        return (
+                          <div className="rounded-xl bg-slate-50 border border-slate-100 p-3">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-[11px] font-semibold text-slate-500 block">
+                                NIPD (Permanen)
+                              </span>
+                              <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-slate-400">
+                                <Lock className="w-2.5 h-2.5" />
+                                Dikunci
+                              </span>
+                            </div>
+                            <span className="mt-0.5 block text-xs sm:text-sm font-semibold text-slate-900 break-words font-mono">
+                              {student.nipd?.trim() || '—'}
+                            </span>
+                            {needsOperator && (
+                              <span className="mt-1 inline-block text-[10px] font-bold text-amber-700">
+                                {nipdIssue.isEmpty
+                                  ? 'Belum diterbitkan — hubungi Operator sekolah'
+                                  : 'Format perlu penertiban Operator sekolah'}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                       <ViewCell label="NISN" value={student.nisn} mono locked />
                       <ViewCell
                         label="Jenis Kelamin"

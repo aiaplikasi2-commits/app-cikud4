@@ -115,6 +115,12 @@ import type {
   ProposalTypeId,
 } from '../types/proposal';
 import { createEmptyProposalDraft } from './proposalHelpers';
+import type {
+  NotulenPaperSize,
+  NotulenParticipant,
+  NotulenRecord,
+} from '../types/notulen';
+import { notifyAppDataUpdated } from './liveSync';
 import {
   ALLOWED_CLOUD_ADMIN_EMAIL,
   auth,
@@ -153,6 +159,7 @@ const ANNOUNCEMENT_FILES_COL_PATH = `schools/${SCHOOL_ID}/announcementFiles`;
 const WORK_LINKS_COL_PATH = `schools/${SCHOOL_ID}/workLinks`;
 const NIPD_HISTORY_COL_PATH = `schools/${SCHOOL_ID}/nipdHistory`;
 const PROPOSALS_COL_PATH = `schools/${SCHOOL_ID}/proposals`;
+const NOTULEN_COL_PATH = `schools/${SCHOOL_ID}/notulen`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
@@ -193,6 +200,7 @@ export interface ServerSyncSnapshot {
   workLinks?: WorkLinkStoreSnapshot;
   nipdHistory?: NipdHistorySnapshot;
   proposals?: ProposalRecord[];
+  notulen?: NotulenRecord[];
 }
 
 export interface CloudSyncSummary {
@@ -216,6 +224,7 @@ export interface CloudSyncSummary {
     workLinks?: number;
     nipdHistory?: number;
     proposals?: number;
+    notulen?: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -238,6 +247,7 @@ export interface CloudSyncSummary {
     workLinks?: number;
     nipdHistory?: number;
     proposals?: number;
+    notulen?: number;
     assets: number;
   };
 }
@@ -3057,6 +3067,125 @@ function fromCloudProposalDoc(data: DocumentData): ProposalRecord | null {
   };
 }
 
+function sanitizeCloudNotulenPaperSize(val: unknown): NotulenPaperSize {
+  return val === 'F4' ? 'F4' : 'A4';
+}
+
+function sanitizeCloudNotulenParticipants(raw: unknown): NotulenParticipant[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: NotulenParticipant[] = [];
+  for (const item of raw.slice(0, 150)) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<NotulenParticipant>;
+    const name = cut(String(obj.name ?? '').trim(), 160);
+    if (!name) continue;
+    const teacherId = cut(String(obj.teacherId ?? '').trim(), 128);
+    const dedupKey = teacherId ? `T:${teacherId}` : `M:${name.toLowerCase()}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    out.push({
+      id: cut(String(obj.id ?? '').trim(), 128) || `${Date.now()}-${out.length}`,
+      teacherId,
+      name,
+      role: cut(String(obj.role ?? '').trim(), 120),
+      nip: cut(String(obj.nip ?? '').trim(), 60),
+      source: obj.source === 'GURU' || Boolean(teacherId) ? 'GURU' : 'MANUAL',
+    });
+  }
+  return out;
+}
+
+function buildNotulenPayload(
+  n: NotulenRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const cleanParticipants = sanitizeCloudNotulenParticipants(n.participants);
+  let participantsJson = JSON.stringify(cleanParticipants);
+  if (participantsJson.length > 30000) {
+    const trimmed = [...cleanParticipants];
+    while (trimmed.length > 0 && JSON.stringify(trimmed).length > 30000) {
+      trimmed.pop();
+    }
+    participantsJson = JSON.stringify(trimmed);
+  }
+
+  return {
+    ownerUid,
+    id: cut(n.id, 128),
+    notulenNumber: cut(n.notulenNumber, 120) || '-',
+    meetingDate: cut(n.meetingDate, 30),
+    meetingDay: cut(n.meetingDay, 40),
+    meetingTime: cut(n.meetingTime, 80),
+    location: cut(n.location, 240),
+    leaderTeacherId: cut(n.leaderTeacherId, 128),
+    leaderName: cut(n.leaderName, 160),
+    leaderNip: cut(n.leaderNip, 60),
+    leaderRole: cut(n.leaderRole, 120),
+    notulisTeacherId: cut(n.notulisTeacherId, 128),
+    notulisName: cut(n.notulisName, 160),
+    notulisNip: cut(n.notulisNip, 60),
+    notulisRole: cut(n.notulisRole, 120),
+    participantsJson,
+    title: cut(n.title, 240) || 'Notulen Rapat',
+    discussion: cut(n.discussion, 30000),
+    decisions: cut(n.decisions, 12000),
+    followUp: cut(n.followUp, 12000),
+    notes: cut(n.notes, 6000),
+    paperSize: sanitizeCloudNotulenPaperSize(n.paperSize),
+    showKop: n.showKop !== false,
+    showSignatureAssets: Boolean(n.showSignatureAssets),
+    createdByName: cut(n.createdByName, 120) || 'Operator',
+    clientCreatedAt: cut(n.createdAt, 64),
+    clientUpdatedAt: cut(n.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudNotulenDoc(data: DocumentData): NotulenRecord | null {
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  if (!id || !title) return null;
+
+  let parsedParticipants: unknown = [];
+  try {
+    parsedParticipants = JSON.parse(String(data.participantsJson ?? '[]'));
+  } catch {
+    parsedParticipants = [];
+  }
+
+  return {
+    id,
+    notulenNumber: String(data.notulenNumber ?? ''),
+    meetingDate: String(data.meetingDate ?? ''),
+    meetingDay: String(data.meetingDay ?? ''),
+    meetingTime: String(data.meetingTime ?? ''),
+    location: String(data.location ?? ''),
+    leaderTeacherId: String(data.leaderTeacherId ?? ''),
+    leaderName: String(data.leaderName ?? ''),
+    leaderNip: String(data.leaderNip ?? ''),
+    leaderRole: String(data.leaderRole ?? ''),
+    notulisTeacherId: String(data.notulisTeacherId ?? ''),
+    notulisName: String(data.notulisName ?? ''),
+    notulisNip: String(data.notulisNip ?? ''),
+    notulisRole: String(data.notulisRole ?? ''),
+    participants: sanitizeCloudNotulenParticipants(parsedParticipants),
+    title,
+    discussion: String(data.discussion ?? ''),
+    decisions: String(data.decisions ?? ''),
+    followUp: String(data.followUp ?? ''),
+    notes: String(data.notes ?? ''),
+    paperSize: sanitizeCloudNotulenPaperSize(data.paperSize),
+    showKop: data.showKop !== false,
+    showSignatureAssets: Boolean(data.showSignatureAssets),
+    createdByName: String(data.createdByName ?? 'Operator'),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -3138,6 +3267,7 @@ export async function syncSnapshotToCloud(
   workLinks: number;
   nipdHistory: number;
   proposals: number;
+  notulen: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -3161,6 +3291,7 @@ export async function syncSnapshotToCloud(
       workLinks: 0,
       nipdHistory: 0,
       proposals: 0,
+      notulen: 0,
       assets: 0,
     };
   }
@@ -3192,6 +3323,7 @@ export async function syncSnapshotToCloud(
     existingWorkLinks,
     existingNipdHistory,
     existingProposals,
+    existingNotulen,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3217,6 +3349,7 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
     fetchExistingMap(NIPD_HISTORY_COL_PATH, ['schools', SCHOOL_ID, 'nipdHistory']),
     fetchExistingMap(PROPOSALS_COL_PATH, ['schools', SCHOOL_ID, 'proposals']),
+    fetchExistingMap(NOTULEN_COL_PATH, ['schools', SCHOOL_ID, 'notulen']),
   ]);
 
   const ops: Array<{
@@ -3245,7 +3378,8 @@ export async function syncSnapshotToCloud(
       | 'announcementFile'
       | 'workLink'
       | 'nipdHistory'
-      | 'proposal';
+      | 'proposal'
+      | 'notulen';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -3817,6 +3951,20 @@ export async function syncSnapshotToCloud(
     });
   }
 
+  // Notulen Rapat
+  for (const notu of snapshot.notulen || []) {
+    if (!notu?.id || !notu?.title) continue;
+    const prev = existingNotulen.get(notu.id);
+    if (prev && prev.clientUpdatedAt === notu.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${NOTULEN_COL_PATH}/${notu.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'notulen', notu.id),
+      data: buildNotulenPayload(notu, effectiveOwner, prev?.createdAt),
+      kind: 'notulen',
+    });
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -3894,6 +4042,7 @@ export async function syncSnapshotToCloud(
     workLinks: 0,
     nipdHistory: 0,
     proposals: 0,
+    notulen: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -3921,6 +4070,7 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'workLink') counts.workLinks++;
       if (op.kind === 'nipdHistory') counts.nipdHistory++;
       if (op.kind === 'proposal') counts.proposals++;
+      if (op.kind === 'notulen') counts.notulen++;
     }
     try {
       await batch.commit();
@@ -3974,6 +4124,7 @@ export async function fetchCloudSnapshot(): Promise<{
   workLinks: WorkLinkStoreSnapshot;
   nipdHistory: NipdHistorySnapshot;
   proposals: ProposalRecord[];
+  notulen: NotulenRecord[];
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -4051,6 +4202,7 @@ export async function fetchCloudSnapshot(): Promise<{
       workLinks: emptyWorkLinks,
       nipdHistory: emptyNipdHistory,
       proposals: [],
+      notulen: [],
     };
   }
 
@@ -4087,6 +4239,7 @@ export async function fetchCloudSnapshot(): Promise<{
       workLinks: emptyWorkLinks,
       nipdHistory: emptyNipdHistory,
       proposals: [],
+      notulen: [],
     };
   }
 
@@ -4115,6 +4268,7 @@ export async function fetchCloudSnapshot(): Promise<{
     workLinksMap,
     nipdHistoryMap,
     proposalsMap,
+    notulenMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -4140,6 +4294,7 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(WORK_LINKS_COL_PATH, ['schools', SCHOOL_ID, 'workLinks']),
     fetchExistingMap(NIPD_HISTORY_COL_PATH, ['schools', SCHOOL_ID, 'nipdHistory']),
     fetchExistingMap(PROPOSALS_COL_PATH, ['schools', SCHOOL_ID, 'proposals']),
+    fetchExistingMap(NOTULEN_COL_PATH, ['schools', SCHOOL_ID, 'notulen']),
   ]);
 
   const sd = schoolSnap.data();
@@ -4360,6 +4515,12 @@ export async function fetchCloudSnapshot(): Promise<{
     if (parsed) proposals.push(parsed);
   });
 
+  const notulen: NotulenRecord[] = [];
+  notulenMap.forEach((val) => {
+    const parsed = fromCloudNotulenDoc(val);
+    if (parsed) notulen.push(parsed);
+  });
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -4418,7 +4579,8 @@ export async function fetchCloudSnapshot(): Promise<{
     workLinkItems.length > 0 ||
     nipdLedger.length > 0 ||
     nipdAudits.length > 0 ||
-    proposals.length > 0;
+    proposals.length > 0 ||
+    notulen.length > 0;
 
   return {
     hasData,
@@ -4461,6 +4623,7 @@ export async function fetchCloudSnapshot(): Promise<{
       lastValidatedAt: nipdLastValidatedAt,
     },
     proposals,
+    notulen,
   };
 }
 
@@ -4509,6 +4672,7 @@ async function executeFullCloudSync(
       workLinks: 0,
       nipdHistory: 0,
       proposals: 0,
+      notulen: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -4531,6 +4695,7 @@ async function executeFullCloudSync(
       workLinks: 0,
       nipdHistory: 0,
       proposals: 0,
+      notulen: 0,
       assets: 0,
     },
   };
@@ -4567,6 +4732,7 @@ async function executeFullCloudSync(
         workLinks: cloud.workLinks,
         nipdHistory: cloud.nipdHistory,
         proposals: cloud.proposals,
+        notulen: cloud.notulen,
       }),
     });
 
@@ -4635,6 +4801,10 @@ async function executeFullCloudSync(
         restored?: number;
         updated?: number;
       };
+      notulen?: {
+        restored?: number;
+        updated?: number;
+      };
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -4691,6 +4861,9 @@ async function executeFullCloudSync(
     summary.restoredFromCloud.proposals =
       (restoreData.proposals?.restored || 0) +
       (restoreData.proposals?.updated || 0);
+    summary.restoredFromCloud.notulen =
+      (restoreData.notulen?.restored || 0) +
+      (restoreData.notulen?.updated || 0);
   }
 
   if (isOperatorSession) {
@@ -4703,6 +4876,53 @@ async function executeFullCloudSync(
       const snapshot = (await snapRes.json()) as ServerSyncSnapshot;
       summary.pushedToCloud = await syncSnapshotToCloud(snapshot);
     }
+  }
+
+  const restoredTotal =
+    (summary.restoredFromCloud.settingsUpdated ? 1 : 0) +
+    summary.restoredFromCloud.accounts +
+    summary.restoredFromCloud.students +
+    summary.restoredFromCloud.teachers +
+    summary.restoredFromCloud.letters +
+    summary.restoredFromCloud.sppds +
+    summary.restoredFromCloud.attendance +
+    summary.restoredFromCloud.agendas +
+    summary.restoredFromCloud.notifications +
+    summary.restoredFromCloud.kgb +
+    summary.restoredFromCloud.dinasReports +
+    summary.restoredFromCloud.finance +
+    summary.restoredFromCloud.sarpras +
+    summary.restoredFromCloud.schoolOps +
+    (summary.restoredFromCloud.studentMutations ?? 0) +
+    (summary.restoredFromCloud.announcements ?? 0) +
+    (summary.restoredFromCloud.workLinks ?? 0) +
+    (summary.restoredFromCloud.nipdHistory ?? 0) +
+    (summary.restoredFromCloud.proposals ?? 0) +
+    (summary.restoredFromCloud.notulen ?? 0);
+
+  const pushedTotal =
+    summary.pushedToCloud.accounts +
+    summary.pushedToCloud.students +
+    summary.pushedToCloud.teachers +
+    summary.pushedToCloud.letters +
+    summary.pushedToCloud.sppds +
+    summary.pushedToCloud.attendance +
+    summary.pushedToCloud.agendas +
+    summary.pushedToCloud.notifications +
+    summary.pushedToCloud.kgb +
+    summary.pushedToCloud.dinasReports +
+    summary.pushedToCloud.finance +
+    summary.pushedToCloud.sarpras +
+    summary.pushedToCloud.schoolOps +
+    (summary.pushedToCloud.studentMutations ?? 0) +
+    (summary.pushedToCloud.announcements ?? 0) +
+    (summary.pushedToCloud.workLinks ?? 0) +
+    (summary.pushedToCloud.nipdHistory ?? 0) +
+    (summary.pushedToCloud.proposals ?? 0) +
+    (summary.pushedToCloud.notulen ?? 0);
+
+  if (restoredTotal > 0 || pushedTotal > 0) {
+    notifyAppDataUpdated('cloud-sync');
   }
 
   return summary;
@@ -5121,6 +5341,17 @@ export async function deleteProposalFromCloud(proposalId: string): Promise<void>
   const path = `${PROPOSALS_COL_PATH}/${proposalId}`;
   try {
     await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'proposals', proposalId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteNotulenFromCloud(notulenId: string): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || !notulenId) return;
+  const path = `${NOTULEN_COL_PATH}/${notulenId}`;
+  try {
+    await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'notulen', notulenId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

@@ -957,6 +957,56 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidNotulen(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'notulenNumber', 'meetingDate', 'meetingDay',
+          'meetingTime', 'location', 'leaderTeacherId', 'leaderName',
+          'leaderNip', 'leaderRole', 'notulisTeacherId', 'notulisName',
+          'notulisNip', 'notulisRole', 'participantsJson', 'title',
+          'discussion', 'decisions', 'followUp', 'notes', 'paperSize',
+          'showKop', 'showSignatureAssets', 'createdByName',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'notulenNumber', 'meetingDate', 'meetingDay',
+          'meetingTime', 'location', 'leaderTeacherId', 'leaderName',
+          'leaderNip', 'leaderRole', 'notulisTeacherId', 'notulisName',
+          'notulisNip', 'notulisRole', 'participantsJson', 'title',
+          'discussion', 'decisions', 'followUp', 'notes', 'paperSize',
+          'showKop', 'showSignatureAssets', 'createdByName',
+          'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.notulenNumber, 120) && data.notulenNumber.size() >= 1
+        && isValidStr(data.meetingDate, 30)
+        && isValidStr(data.meetingDay, 40)
+        && isValidStr(data.meetingTime, 80)
+        && isValidStr(data.location, 240)
+        && isValidStr(data.leaderTeacherId, 128)
+        && isValidStr(data.leaderName, 160)
+        && isValidStr(data.leaderNip, 60)
+        && isValidStr(data.leaderRole, 120)
+        && isValidStr(data.notulisTeacherId, 128)
+        && isValidStr(data.notulisName, 160)
+        && isValidStr(data.notulisNip, 60)
+        && isValidStr(data.notulisRole, 120)
+        && isValidStr(data.participantsJson, 30000)
+        && isValidStr(data.title, 240) && data.title.size() >= 1
+        && isValidStr(data.discussion, 30000)
+        && isValidStr(data.decisions, 12000)
+        && isValidStr(data.followUp, 12000)
+        && isValidStr(data.notes, 6000)
+        && data.paperSize in ['A4', 'F4']
+        && data.showKop is bool
+        && data.showSignatureAssets is bool
+        && isValidStr(data.createdByName, 120)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || resource == null || existing().ownerUid == request.auth.uid);
@@ -1581,6 +1631,34 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(proposalId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /notulen/{notulenId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(notulenId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(notulenId) && isValidNotulen(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == notulenId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(notulenId) && isValidNotulen(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'notulenNumber', 'meetingDate', 'meetingDay', 'meetingTime', 'location',
+              'leaderTeacherId', 'leaderName', 'leaderNip', 'leaderRole',
+              'notulisTeacherId', 'notulisName', 'notulisNip', 'notulisRole',
+              'participantsJson', 'title', 'discussion', 'decisions', 'followUp',
+              'notes', 'paperSize', 'showKop', 'showSignatureAssets',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(notulenId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

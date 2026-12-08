@@ -74,7 +74,7 @@ export function subscribeAppDataUpdated(
 
   const handleStorage = (e: StorageEvent) => {
     if (e.key === STORAGE_SYNC_KEY) {
-      trigger('storage');
+      trigger('storage', true);
     }
   };
 

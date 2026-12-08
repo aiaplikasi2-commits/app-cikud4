@@ -1,6 +1,10 @@
 import type { SchoolSettings } from '../types/settings';
 import type { TeacherRecord } from '../types/teacher';
 import {
+  buildSchoolCodeAbbrev,
+  generateDefaultLetterNumber,
+} from './letterHelpers';
+import {
   createEmptySppdTransitStage,
   DEFAULT_SPPD_BUDGET_ACCOUNT_CODE,
   DEFAULT_SPPD_EXAMINATION_NOTE,
@@ -32,21 +36,6 @@ const INDONESIAN_WEEKDAYS = [
   'Kamis',
   'Jumat',
   'Sabtu',
-];
-
-const ROMAN_MONTHS = [
-  'I',
-  'II',
-  'III',
-  'IV',
-  'V',
-  'VI',
-  'VII',
-  'VIII',
-  'IX',
-  'X',
-  'XI',
-  'XII',
 ];
 
 export function getTodayIsoDate(): string {
@@ -95,44 +84,7 @@ export function calculateTravelDays(startIso: string, endIso: string): number {
 }
 
 export function formatSchoolCodeFromName(schoolName: string): string {
-  const upper = (schoolName || '')
-    .toUpperCase()
-    .replace(/[^A-Z0-9\s]/g, ' ')
-    .trim();
-  if (!upper) return 'SDN.CU04';
-  const tokens = upper.split(/\s+/).filter(Boolean);
-  const filtered: string[] = [];
-  let hasSdn = false;
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (t === 'SDN') {
-      hasSdn = true;
-      continue;
-    }
-    if (t === 'SD' && tokens[i + 1] === 'NEGERI') {
-      hasSdn = true;
-      i += 1;
-      continue;
-    }
-    if (t === 'SD') {
-      hasSdn = true;
-      continue;
-    }
-    filtered.push(t);
-  }
-  const letters = filtered
-    .filter((t) => !/^\d+$/.test(t))
-    .map((t) => t[0])
-    .join('');
-  const numbers = filtered
-    .filter((t) => /^\d+$/.test(t))
-    .map((t) => t.padStart(2, '0'))
-    .join('');
-  if (hasSdn) {
-    const suffix = `${letters}${numbers}` || '01';
-    return `SDN.${suffix}`;
-  }
-  return `${letters}${numbers}` || 'SEKOLAH';
+  return buildSchoolCodeAbbrev(schoolName);
 }
 
 export function generateAutoSppdNumber(
@@ -141,26 +93,12 @@ export function generateAutoSppdNumber(
   dateIso: string,
   existingNumbers: string[] = []
 ): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((dateIso || '').trim());
-  const year = m ? m[1] : String(new Date().getFullYear());
-  const monthIdx = m ? Math.max(0, Math.min(11, Number(m[2]) - 1)) : new Date().getMonth();
-  const roman = ROMAN_MONTHS[monthIdx] || 'I';
-  const schoolCode = formatSchoolCodeFromName(schoolName);
-
-  const normalizedExisting = new Set(
-    existingNumbers.map((n) => n.trim().replace(/\s+/g, ' ').toLowerCase())
+  return generateDefaultLetterNumber(
+    nextSequenceNumber,
+    schoolName,
+    dateIso,
+    existingNumbers
   );
-
-  let seq = Math.max(1, nextSequenceNumber || 1);
-  while (seq < 99999) {
-    const seqStr = String(seq).padStart(3, '0');
-    const candidate = `421/${seqStr}/${schoolCode}/${roman}/${year}`;
-    if (!normalizedExisting.has(candidate.toLowerCase())) {
-      return candidate;
-    }
-    seq += 1;
-  }
-  return `421/${String(seq).padStart(3, '0')}/${schoolCode}/${roman}/${year}`;
 }
 
 export function formatCityDisplay(city: string): string {

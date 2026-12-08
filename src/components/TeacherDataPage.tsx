@@ -57,6 +57,7 @@ import { ModalShell } from './ModalShell';
 import { KgbPrintReports, type KgbPrintRequest } from './KgbPrintReports';
 import { GuruIcon, TendikIcon } from './MenuIcons';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface TeacherDataPageProps {
   userRole: UserRole;
@@ -164,22 +165,29 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
   const [loadingAccounts, setLoadingAccounts] = useState(false);
   const [linkingAccount, setLinkingAccount] = useState(false);
 
-  const loadKgbOverview = useCallback(async () => {
+  const loadKgbOverview = useCallback(async (silent = false) => {
     if (!showKgbFeatures) return;
-    setLoadingKgb(true);
+    if (silent !== true) {
+      setLoadingKgb(true);
+    }
     try {
       const overview = await fetchKgbOverview();
       setKgbOverview(overview);
     } catch {
       // Keep page functional even if KGB overview fails temporarily
     } finally {
-      setLoadingKgb(false);
+      if (silent !== true) {
+        setLoadingKgb(false);
+      }
     }
   }, [showKgbFeatures]);
 
-  const fetchList = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
+  const fetchList = useCallback(async (silent = false) => {
+    const isSilent = silent === true;
+    if (!isSilent) {
+      setLoading(true);
+      setErrorMsg(null);
+    }
     try {
       const res = await listTeachers({
         search: searchQuery,
@@ -203,24 +211,38 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
       );
       setPtkTypes(Array.isArray(res.ptkTypes) ? res.ptkTypes : []);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat daftar data guru.'
-      );
+      if (!isSilent) {
+        setErrorMsg(
+          err instanceof Error ? err.message : 'Gagal memuat daftar data guru.'
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!isSilent) {
+        setLoading(false);
+      }
     }
   }, [searchQuery, selectedEmploymentStatus, selectedPtkType, isTendikMode]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      fetchList();
+      void fetchList();
     }, 150);
     return () => window.clearTimeout(timer);
   }, [fetchList]);
 
   useEffect(() => {
-    loadKgbOverview();
+    void loadKgbOverview();
   }, [loadKgbOverview]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        void fetchList(true);
+        void loadKgbOverview(true);
+      },
+      { intervalMs: 25_000 }
+    );
+  }, [fetchList, loadKgbOverview]);
 
   const careerStats = useMemo(() => {
     let withSkCount = 0;

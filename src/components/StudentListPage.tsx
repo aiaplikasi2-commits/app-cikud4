@@ -42,6 +42,11 @@ import { SiswaIcon } from './MenuIcons';
 import { ModalShell } from './ModalShell';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
+import {
+  canonicalNipdKeyClient,
+  classifyNipdIssueClient,
+} from '../types/nipdValidation';
 
 interface StudentListPageProps {
   userRole: UserRole;
@@ -51,6 +56,7 @@ interface StudentListPageProps {
   onCreateLetterForStudent?: (student: StudentRecord) => void;
   onNavigateMutations?: () => void;
   onNavigateNipdValidation?: () => void;
+  onNavigateNoNipd?: () => void;
 }
 
 function formatBirthDate(value: string): string {
@@ -103,6 +109,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   onCreateLetterForStudent,
   onNavigateMutations,
   onNavigateNipdValidation,
+  onNavigateNoNipd,
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const cleanAssignedClass = assignedClass.trim();
@@ -114,6 +121,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRombel, setSelectedRombel] = useState('');
+  const [onlyMissingNipd, setOnlyMissingNipd] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -144,31 +152,46 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   const [promoting, setPromoting] = useState(false);
   const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
-  const fetchList = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const res = await listStudents({
-        search: searchQuery,
-        rombel: selectedRombel,
-      });
-      setStudents(res.students);
-      setTotalAll(res.totalAll);
-      setRombels(res.rombels);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal memuat daftar siswa.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [searchQuery, selectedRombel]);
+  const fetchList = useCallback(
+    async (silent = false) => {
+      if (!silent) {
+        setLoading(true);
+        setErrorMsg(null);
+      }
+      try {
+        const res = await listStudents({
+          search: searchQuery,
+          rombel: selectedRombel,
+        });
+        setStudents(res.students);
+        setTotalAll(res.totalAll);
+        setRombels(res.rombels);
+      } catch (err) {
+        if (!silent) {
+          setErrorMsg(
+            err instanceof Error ? err.message : 'Gagal memuat daftar siswa.'
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [searchQuery, selectedRombel]
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      fetchList();
+      void fetchList(false);
     }, 150);
     return () => window.clearTimeout(timer);
+  }, [fetchList]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(() => void fetchList(true), {
+      intervalMs: 25_000,
+    });
   }, [fetchList]);
 
   const handleOpenDetail = async (id: string) => {
@@ -269,30 +292,79 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
     const nipdMap = new Map<string, StudentListItem[]>();
     for (const s of students) {
       const nisn = (s.nisn || '').trim();
-      const nipd = (s.nipd || '').trim().toUpperCase();
+      const nipdKey = canonicalNipdKeyClient(s.nipd || '');
       if (nisn) {
         const list = nisnMap.get(nisn) || [];
         list.push(s);
         nisnMap.set(nisn, list);
       }
-      if (nipd) {
-        const list = nipdMap.get(nipd) || [];
+      if (nipdKey) {
+        const list = nipdMap.get(nipdKey) || [];
         list.push(s);
-        nipdMap.set(nipd, list);
+        nipdMap.set(nipdKey, list);
       }
     }
     const duplicateNisnCodes = Array.from(nisnMap.entries())
       .filter(([, list]) => list.length > 1)
       .map(([code, list]) => `${code} (${list.map((x) => x.nama).join(', ')})`);
-    const duplicateNipdCodes = Array.from(nipdMap.entries())
-      .filter(([, list]) => list.length > 1)
-      .map(([code, list]) => `${code} (${list.map((x) => x.nama).join(', ')})`);
+    const duplicateNipdEntries = Array.from(nipdMap.entries()).filter(
+      ([, list]) => list.length > 1
+    );
+    const duplicateNipdCodes = duplicateNipdEntries.map(
+      ([code, list]) =>
+        `${list[0]?.nipd || code} (${list.map((x) => x.nama).join(', ')})`
+    );
+    const duplicateNipdKeys = new Set(duplicateNipdEntries.map(([code]) => code));
     return {
       hasDuplicates: duplicateNisnCodes.length > 0 || duplicateNipdCodes.length > 0,
       duplicateNisnCodes,
       duplicateNipdCodes,
+      duplicateNipdKeys,
     };
   }, [students]);
+
+  const nipdIssueStats = useMemo(() => {
+    let emptyCount = 0;
+    let invalidYearCount = 0;
+    let invalidFormatCount = 0;
+    let duplicateCount = 0;
+    const issueByStudentId = new Map<
+      string,
+      ReturnType<typeof classifyNipdIssueClient>
+    >();
+    for (const s of students) {
+      const info = classifyNipdIssueClient(
+        s.nipd || '',
+        duplicateSummary.duplicateNipdKeys
+      );
+      issueByStudentId.set(s.id, info);
+      if (info.isEmpty) emptyCount++;
+      if (info.isInvalidYearPrefix) invalidYearCount++;
+      if (info.isInvalidFormat) invalidFormatCount++;
+      if (info.isDuplicate) duplicateCount++;
+    }
+    const problemCount = students.filter(
+      (s) => issueByStudentId.get(s.id)?.isProblematic
+    ).length;
+    return {
+      problemCount,
+      emptyCount,
+      invalidYearCount,
+      invalidFormatCount,
+      duplicateCount,
+      issueByStudentId,
+    };
+  }, [students, duplicateSummary.duplicateNipdKeys]);
+
+  const missingNipdCount = nipdIssueStats.problemCount;
+
+  const visibleStudents = useMemo(
+    () =>
+      onlyMissingNipd
+        ? students.filter((s) => nipdIssueStats.issueByStudentId.get(s.id)?.isProblematic)
+        : students,
+    [onlyMissingNipd, students, nipdIssueStats.issueByStudentId]
+  );
 
   const loadAccountsModal = useCallback(async () => {
     setAccountsLoading(true);
@@ -435,7 +507,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         {
           name: 'Data Siswa',
           title: 'REKAP DATA PESERTA DIDIK',
-          subtitle: `Filter: ${scopeLabel} | Jumlah: ${students.length} siswa`,
+          subtitle: `Filter: ${scopeLabel}${onlyMissingNipd ? ' (Tanpa NIPD / Invalid / Ganda)' : ''} | Jumlah: ${visibleStudents.length} siswa`,
           headers: [
             'No',
             'Nama Siswa',
@@ -447,7 +519,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
             'Kelas / Rombel',
             'Status Data',
           ],
-          rows: students.map((s, idx) => [
+          rows: visibleStudents.map((s, idx) => [
             idx + 1,
             s.nama,
             s.nisn || '-',
@@ -461,34 +533,34 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         },
       ],
     });
-    setSuccessMsg(`File Excel berisi ${students.length} data siswa berhasil diunduh.`);
+    setSuccessMsg(`File Excel berisi ${visibleStudents.length} data siswa berhasil diunduh.`);
   };
 
   const handleShareStudentsWa = () => {
     const scopeLabel = selectedRombel || cleanAssignedClass || 'Semua Kelas';
-    const maleCount = students.filter((s) => (s.jk || '').toUpperCase() === 'L').length;
-    const femaleCount = students.filter((s) => (s.jk || '').toUpperCase() === 'P').length;
-    const completeCount = students.filter((s) => s.statusData === 'LENGKAP').length;
+    const maleCount = visibleStudents.filter((s) => (s.jk || '').toUpperCase() === 'L').length;
+    const femaleCount = visibleStudents.filter((s) => (s.jk || '').toUpperCase() === 'P').length;
+    const completeCount = visibleStudents.filter((s) => s.statusData === 'LENGKAP').length;
     const lines: string[] = [
-      `Lingkup Kelas: ${scopeLabel}`,
-      `Jumlah Siswa: ${students.length} (L: ${maleCount}, P: ${femaleCount})`,
-      `Kelengkapan Data: ${completeCount} Lengkap, ${students.length - completeCount} Perlu Periksa`,
+      `Lingkup Kelas: ${scopeLabel}${onlyMissingNipd ? ' (Tanpa NIPD / Invalid / Ganda)' : ''}`,
+      `Jumlah Siswa: ${visibleStudents.length} (L: ${maleCount}, P: ${femaleCount})`,
+      `Kelengkapan Data: ${completeCount} Lengkap, ${visibleStudents.length - completeCount} Perlu Periksa`,
     ];
-    if (students.length > 0) {
+    if (visibleStudents.length > 0) {
       lines.push('');
       lines.push('*Daftar Siswa:*');
-      students.slice(0, 15).forEach((s, idx) => {
+      visibleStudents.slice(0, 15).forEach((s, idx) => {
         lines.push(
           `${idx + 1}. ${s.nama} — NIPD: ${s.nipd || '-'} / NISN: ${s.nisn || '-'} (${s.rombelSaatIni || '-'})`
         );
       });
-      if (students.length > 15) {
-        lines.push(`... dan ${students.length - 15} siswa lainnya.`);
+      if (visibleStudents.length > 15) {
+        lines.push(`... dan ${visibleStudents.length - 15} siswa lainnya.`);
       }
     }
     setSharePayload({
       title: `Rekap Data Siswa (${scopeLabel})`,
-      subtitle: `${students.length} peserta didik`,
+      subtitle: `${visibleStudents.length} peserta didik`,
       downloadFilename: 'rekap-data-siswa',
       message: formatWhatsAppReport({
         title: 'REKAP DATA PESERTA DIDIK',
@@ -555,6 +627,20 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           )}
           {isOperator && (
             <>
+              {onNavigateNoNipd && (
+                <button
+                  type="button"
+                  onClick={onNavigateNoNipd}
+                  className={`h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
+                    missingNipdCount > 0
+                      ? 'bg-amber-500 hover:bg-amber-600 border-amber-200/60'
+                      : 'bg-white/15 hover:bg-white/25 border-white/30'
+                  }`}
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                  Tanpa NIPD{missingNipdCount > 0 ? ` (${missingNipdCount})` : ''}
+                </button>
+              )}
               {onNavigateNipdValidation && (
                 <button
                   type="button"
@@ -661,6 +747,52 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         </div>
       )}
 
+      {/* Peringatan Siswa Tanpa NIPD / NIPD Non-Tahun Ajaran / NIPD Ganda */}
+      {isOperator && missingNipdCount > 0 && (
+        <div
+          role="status"
+          className="rounded-2xl bg-amber-50/90 border border-amber-300 px-4 py-3 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <span className="font-semibold block">
+                Terdapat <strong className="tabular-nums">{missingNipdCount}</strong> siswa perlu penertiban NIPD
+                ({nipdIssueStats.emptyCount} kosong
+                {nipdIssueStats.invalidYearCount > 0
+                  ? `, ${nipdIssueStats.invalidYearCount} bukan awalan TA`
+                  : ''}
+                {nipdIssueStats.invalidFormatCount > 0
+                  ? `, ${nipdIssueStats.invalidFormatCount} format/panjang invalid`
+                  : ''}
+                {nipdIssueStats.duplicateCount > 0
+                  ? `, ${nipdIssueStats.duplicateCount} NIPD ganda`
+                  : ''}
+                ).
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setOnlyMissingNipd((prev) => !prev)}
+              className="h-9 rounded-xl border border-amber-300 bg-white hover:bg-amber-100 px-3 text-xs font-bold text-amber-950 cursor-pointer whitespace-nowrap"
+            >
+              {onlyMissingNipd ? 'Tampilkan Semua' : 'Filter Bermasalah'}
+            </button>
+            {onNavigateNoNipd && (
+              <button
+                type="button"
+                onClick={onNavigateNoNipd}
+                className="h-9 rounded-xl bg-amber-600 hover:bg-amber-700 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+              >
+                Lengkapi di Menu Tanpa NIPD
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Peringatan Duplikasi NISN / NIPD */}
       {duplicateSummary.hasDuplicates && (
         <div
@@ -732,19 +864,32 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         </div>
 
         {isOperator ? (
-          <select
-            value={selectedRombel}
-            onChange={(e) => setSelectedRombel(e.target.value)}
-            aria-label="Filter Kelas atau Rombongan Belajar"
-            className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-          >
-            <option value="">Semua Kelas / Rombel</option>
-            {rombels.map((rombel) => (
-              <option key={rombel} value={rombel}>
-                {rombel}
-              </option>
-            ))}
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={selectedRombel}
+              onChange={(e) => setSelectedRombel(e.target.value)}
+              aria-label="Filter Kelas atau Rombongan Belajar"
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            >
+              <option value="">Semua Kelas / Rombel</option>
+              {rombels.map((rombel) => (
+                <option key={rombel} value={rombel}>
+                  {rombel}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setOnlyMissingNipd((prev) => !prev)}
+              className={`h-10 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                onlyMissingNipd
+                  ? 'border-amber-600 bg-amber-600 text-white'
+                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              Tanpa NIPD ({missingNipdCount})
+            </button>
+          </div>
         ) : (
           <div
             aria-label="Kelas yang dipegang"
@@ -762,14 +907,16 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
           Memuat data siswa...
         </div>
-      ) : students.length === 0 ? (
+      ) : visibleStudents.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
           <p className="text-sm font-semibold text-slate-700">
             {!isOperator && !cleanAssignedClass
               ? 'Pilih kelas yang Anda pegang di Profil untuk melihat siswa.'
               : totalAll === 0
                 ? 'Belum ada data siswa.'
-                : 'Tidak ada siswa yang sesuai.'}
+                : onlyMissingNipd
+                  ? 'Tidak ada siswa bermasalah NIPD (kosong, non-TA, atau ganda) pada filter ini.'
+                  : 'Tidak ada siswa yang sesuai.'}
           </p>
         </div>
       ) : (
@@ -791,7 +938,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs sm:text-sm">
-                  {students.map((s) => {
+                  {visibleStudents.map((s) => {
                     const ttl = [s.tempatLahir, formatBirthDate(s.tanggalLahir)]
                       .filter((part) => part && part !== '-')
                       .join(', ');
@@ -805,7 +952,24 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                           {s.nisn || '-'}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs text-slate-700">
-                          {s.nipd || '-'}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{s.nipd || '-'}</span>
+                            {(() => {
+                              const issue = nipdIssueStats.issueByStudentId.get(s.id);
+                              if (!issue?.isProblematic) return null;
+                              return (
+                                <span
+                                  className={`inline-flex rounded border px-1.5 py-0.5 font-sans text-[10px] font-bold ${
+                                    issue.isEmpty
+                                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                      : 'bg-rose-50 text-rose-700 border-rose-200'
+                                  }`}
+                                >
+                                  {issue.shortLabel}
+                                </span>
+                              );
+                            })()}
+                          </div>
                         </td>
                         <td className="px-4 py-3 text-slate-700">{s.jk || '-'}</td>
                         <td className="px-4 py-3 text-slate-700">{ttl || '-'}</td>
@@ -863,7 +1027,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
 
           {/* Kartu Android / Mobile */}
           <div className="md:hidden space-y-3">
-            {students.map((s) => {
+            {visibleStudents.map((s) => {
               const ttl = [s.tempatLahir, formatBirthDate(s.tanggalLahir)]
                 .filter((part) => part && part !== '-')
                 .join(', ');
@@ -902,9 +1066,26 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                     </div>
                     <div>
                       <span className="text-slate-500 block">NIPD</span>
-                      <span className="font-mono font-semibold text-slate-800">
-                        {s.nipd || '-'}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="font-mono font-semibold text-slate-800">
+                          {s.nipd || '-'}
+                        </span>
+                        {(() => {
+                          const issue = nipdIssueStats.issueByStudentId.get(s.id);
+                          if (!issue?.isProblematic) return null;
+                          return (
+                            <span
+                              className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-bold ${
+                                issue.isEmpty
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
+                              }`}
+                            >
+                              {issue.shortLabel}
+                            </span>
+                          );
+                        })()}
+                      </div>
                     </div>
                     <div>
                       <span className="text-slate-500 block">Jenis Kelamin</span>

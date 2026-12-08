@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 25, 'Harus ada 25 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 26, 'Harus ada 26 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -44,6 +44,7 @@ for (const requiredMatch of [
   'match /workLinks/{linkId}',
   'match /nipdHistory/{entryId}',
   'match /proposals/{proposalId}',
+  'match /notulen/{notulenId}',
 ]) {
   assert.ok(
     rulesText.includes(requiredMatch),
@@ -99,6 +100,8 @@ const dirtyPayloads = [
   { name: 'Invalid Proposal Type Enum', proposalType: 'FAKE_TYPE' },
   { name: 'Invalid Proposal Status Enum', proposalStatus: 'FAKE_STATUS' },
   { name: 'Negative Proposal Target Budget', proposalBudget: -100 },
+  { name: 'Invalid Notulen PaperSize Enum', notulenPaperSize: 'LETTER' },
+  { name: 'Oversized Notulen Title', notulenTitle: 'N'.repeat(241) },
 ];
 
 for (const payload of dirtyPayloads) {
@@ -266,6 +269,19 @@ for (const payload of dirtyPayloads) {
   }
   if ('proposalBudget' in payload && typeof payload.proposalBudget === 'number') {
     assert.ok(payload.proposalBudget < 0, `${payload.name} harus ditolak`);
+  }
+  if ('notulenPaperSize' in payload && payload.notulenPaperSize) {
+    assert.strictEqual(
+      ['A4', 'F4'].includes(payload.notulenPaperSize),
+      false,
+      `${payload.name} harus ditolak`
+    );
+  }
+  if ('notulenTitle' in payload && payload.notulenTitle) {
+    assert.ok(
+      payload.notulenTitle.length > 240,
+      `${payload.name} melebihi maxLength 240`
+    );
   }
 }
 

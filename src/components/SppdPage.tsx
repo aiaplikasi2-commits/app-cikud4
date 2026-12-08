@@ -235,6 +235,16 @@ export const SppdPage: React.FC<SppdPageProps> = ({
 
       return {
         ...prev,
+        sppdNumber:
+          prev.sppdNumber.startsWith('421/') ||
+          prev.sppdNumber.includes('/SEKOLAH/')
+            ? generateAutoSppdNumber(
+                nextSequenceNumber,
+                effectiveKop.schoolName,
+                prev.departureDate || prev.issuedDate,
+                existingNumbers
+              )
+            : prev.sppdNumber,
         authorizingOfficer: authorizing,
         departurePlace: effectiveKop.schoolName || prev.departurePlace,
         budgetSkpd: effectiveKop.schoolName || prev.budgetSkpd,
@@ -268,7 +278,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
         },
       };
     });
-  }, [effectiveKop, editingId, hasInitializedForm, isOperator]);
+  }, [effectiveKop, editingId, existingNumbers, hasInitializedForm, isOperator, nextSequenceNumber]);
 
   // Pre-fill new SPPD draft when navigated directly from Data Guru / Tendik
   useEffect(() => {
@@ -1105,6 +1115,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                       type="text"
                       value={formData.sppdNumber}
                       onChange={(e) => updateField('sppdNumber', e.target.value)}
+                      placeholder="421.2/001/SDN.CU04/XII/2026"
                       required
                       className="flex-1 min-w-0 rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-[#122B52] focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
@@ -1117,6 +1128,9 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                       Otomatis
                     </button>
                   </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
+                  </p>
                 </div>
               </div>
 

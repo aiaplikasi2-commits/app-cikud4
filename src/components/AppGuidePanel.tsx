@@ -73,10 +73,10 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
     title: '3. Menu Tanpa NIPD, Generator NIPD & Validasi Dapodik',
     connectedTo: ['Tanpa NIPD', 'Data Siswa', 'Rekap Mutasi', 'Surat Diterima'],
     steps: [
-      'Format standar NIPD baru adalah 9 digit TTTT-KK-NNN (contoh: 2627-01-001 untuk TA 2026/2027, kelas awal 01, urut 001). NIPD bersifat permanen dan tidak berubah saat siswa naik kelas.',
-      'NIPD 9 digit lama yang berawalan tahun ajaran valid (2122, 2223, 2324, 2425, 2526, 2627, dst.) tetap dianggap VALID.',
-      'NIPD kosong, panjang selain 9 digit, NIPD yang tidak berawalan tahun pelajaran valid, serta NIPD ganda antar siswa otomatis ditandai INVALID dan langsung masuk ke Menu Tanpa NIPD.',
-      'Di Menu Tanpa NIPD tersedia filter kategori (Semua, Kosong, Non-TA/Invalid, Ganda), pratinjau nomor otomatis TTTT-KK-NNN, penerbitan satuan maupun massal, serta pencatatan riwayat ke tab Buku Induk & Log Audit (nomor bekas tidak pernah dipakai ulang).',
+      'Format standar NIPD baru adalah 10 digit TTTT-KK-NNNN (contoh: 2627-01-0001 untuk TA 2026/2027, kelas awal 01, urut 0001). NIPD bersifat permanen dan tidak berubah saat siswa naik kelas.',
+      'NIPD 10 digit yang berawalan tahun ajaran valid (2122, 2223, 2324, 2425, 2526, 2627, dst.) dinyatakan VALID.',
+      'NIPD kosong, panjang selain 10 digit, NIPD yang tidak berawalan tahun pelajaran valid, serta NIPD ganda antar siswa otomatis ditandai INVALID dan langsung masuk ke Menu Tanpa NIPD.',
+      'Di Menu Tanpa NIPD tersedia filter kategori (Semua, Kosong, Non-TA/Invalid, Ganda), pratinjau nomor otomatis TTTT-KK-NNNN, penerbitan satuan maupun massal, serta pencatatan riwayat ke tab Buku Induk & Log Audit (nomor bekas tidak pernah dipakai ulang).',
     ],
   },
   {
@@ -86,7 +86,7 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
     connectedTo: ['Tanpa NIPD', 'NIPD & Validasi', 'Persuratan', 'Dashboard TV'],
     steps: [
       'Menu Data Siswa menampilkan daftar siswa aktif/mutasi, filter kelas & status NIPD, impor Excel Dapodik, kenaikan kelas massal, unduh Excel, kirim WA, dan pintasan buat surat langsung.',
-      'Menu Rekap Mutasi memantau siswa masuk & keluar, terhubung otomatis dengan penomoran NIPD TTTT-KK-NNN, penomoran surat 421.2/NO URUT/SDN.CU04/BULAN/TAHUN, Surat Ket. Diterima, dan Surat Pindah Sekolah.',
+      'Menu Rekap Mutasi memantau siswa masuk & keluar, terhubung otomatis dengan penomoran NIPD TTTT-KK-NNNN, penomoran surat 421.2/NO URUT/SDN.CU04/BULAN/TAHUN, Surat Ket. Diterima, dan Surat Pindah Sekolah.',
       'Saat Surat Ket. Diterima dibuat, siswa baru otomatis terdaftar dengan NIPD permanen; saat Surat Pindah Sekolah dibuat, siswa otomatis berstatus Keluar dan tercatat di Rekap Mutasi.',
       'Siswa login menggunakan NISN di Portal Siswa untuk memeriksa/memperbarui biodata sendiri secara aman (kolom resmi NIPD, NISN, dan Kelas tetap dikunci oleh Operator).',
     ],

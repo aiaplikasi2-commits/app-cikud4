@@ -223,7 +223,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
       });
       if (res.limitReached) {
         setErrorMsg(
-          res.warning || 'Nomor urut NIPD untuk kombinasi tahun dan kelas ini sudah mencapai 999.'
+          res.warning || 'Nomor urut NIPD untuk kombinasi tahun dan kelas ini sudah mencapai 9999.'
         );
         return;
       }
@@ -445,7 +445,7 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                     type="text"
                     value={form.nipd}
                     onChange={(e) => setField('nipd', e.target.value)}
-                    placeholder="Nomor Induk Peserta Didik (misal 2627-01-001)"
+                    placeholder="Nomor Induk Peserta Didik (misal 2627-01-0001)"
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                   />
                   {(() => {
@@ -458,8 +458,8 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                     return (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">
                         {issue.isInvalidYearPrefix
-                          ? 'NIPD tidak berawalan tahun ajaran yang valid (harus 4 digit TA, misal 212201030 atau 2627-01-001). Akan ditandai INVALID di Menu Tanpa NIPD.'
-                          : 'NIPD harus 9 digit berawalan tahun ajaran (format TTTT-KK-NNN atau 9 digit rapat).'}
+                          ? 'NIPD tidak berawalan tahun ajaran yang valid (harus 4 digit TA, misal 2122010030 atau 2627-01-0001). Akan ditandai INVALID di Menu Tanpa NIPD.'
+                          : 'NIPD harus 10 digit berawalan tahun ajaran (format TTTT-KK-NNNN atau 10 digit rapat).'}
                       </p>
                     );
                   })()}

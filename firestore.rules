@@ -897,7 +897,7 @@ service cloud.firestore {
         && isValidStr(data.nipd, 40)
         && isValidStr(data.yearCode, 8)
         && isValidStr(data.classCode, 8)
-        && data.sequenceNumber is number && data.sequenceNumber >= 0 && data.sequenceNumber <= 999
+        && data.sequenceNumber is number && data.sequenceNumber >= 0 && data.sequenceNumber <= 9999
         && isValidStr(data.comboKey, 20)
         && isValidStr(data.studentId, 128)
         && isValidStr(data.studentName, 200)

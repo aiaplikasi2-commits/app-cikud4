@@ -447,7 +447,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
     if (genPreview?.limitReached) {
       setErrorMsg(
         genPreview.warning ||
-          'Nomor urut NIPD pada kombinasi ini sudah mencapai batas maksimal 999.'
+          'Nomor urut NIPD pada kombinasi ini sudah mencapai batas maksimal 9999.'
       );
       return;
     }
@@ -491,7 +491,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
     }
     if (repairMode === 'AUTO_NEW_NIPD' && repairPreview?.limitReached) {
       setErrorMsg(
-        repairPreview.warning || 'Kapasitas nomor urut 999 untuk kombinasi ini sudah penuh.'
+        repairPreview.warning || 'Kapasitas nomor urut 9999 untuk kombinasi ini sudah penuh.'
       );
       return;
     }
@@ -714,7 +714,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
       const invalidYearCode = !isValidNipdAcademicYearPrefix(yc);
       const comboKey = `${yc}-${cc}`;
       let nextSeq = (comboHighest.get(comboKey) || 0) + 1;
-      const limitReached = nextSeq > 999;
+      const limitReached = nextSeq > 9999;
       if (!limitReached && !invalidYearCode) {
         comboHighest.set(comboKey, nextSeq);
       }
@@ -727,8 +727,8 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
         predictedNipd: invalidYearCode
           ? 'KODE TA INVALID'
           : limitReached
-            ? 'PENUH (999)'
-            : `${yc}-${cc}-${String(nextSeq).padStart(3, '0')}`,
+            ? 'PENUH (9999)'
+            : `${yc}-${cc}-${String(nextSeq).padStart(4, '0')}`,
         limitReached,
         invalidYearCode,
       });
@@ -776,7 +776,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
     }
     if (predicted?.limitReached) {
       setErrorMsg(
-        `Nomor urut NIPD untuk kombinasi ${predicted.yearCode}-${predicted.classCode} sudah mencapai batas 999.`
+        `Nomor urut NIPD untuk kombinasi ${predicted.yearCode}-${predicted.classCode} sudah mencapai batas 9999.`
       );
       return;
     }
@@ -1455,7 +1455,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                 {noNipdBreakdown.invalidFormatCount}
               </p>
               <p className="text-[11px] text-orange-800 mt-0.5">
-                Bukan awalan TA / bukan 9 digit
+                Bukan awalan TA / bukan 10 digit
               </p>
             </div>
             <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3.5">
@@ -2312,12 +2312,12 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
             <div className="flex items-center gap-2">
               <Layers className="w-4 h-4 text-[#1D63D8]" />
               <h2 className="text-sm font-extrabold text-[#17325C]">
-                Kapasitas Nomor Urut per Tahun & Kelas Awal (Maksimal 999)
+                Kapasitas Nomor Urut per Tahun & Kelas Awal (Maksimal 9999)
               </h2>
             </div>
             {report.comboStats.length === 0 ? (
               <p className="text-xs text-slate-500">
-                Belum ada NIPD berformat standar TTTT-KK-NNN yang diterbitkan.
+                Belum ada NIPD berformat standar TTTT-KK-NNNN yang diterbitkan.
               </p>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -2337,7 +2337,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono text-sm font-extrabold text-[#17325C]">
-                          {stat.comboKey}-NNN
+                          {stat.comboKey}-NNNN
                         </span>
                         <span
                           className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
@@ -2354,7 +2354,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                       <p className="mt-1 text-xs text-slate-600">
                         Urutan terakhir:{' '}
                         <strong className="font-mono">
-                          {String(stat.highestSequence).padStart(3, '0')}
+                          {String(stat.highestSequence).padStart(4, '0')}
                         </strong>{' '}
                         • Total diterbitkan: {stat.totalIssued}
                       </p>
@@ -2610,7 +2610,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                 {(
                   [
                     ['AUTO_NEW_NIPD', 'NIPD Otomatis Baru'],
-                    ['MANUAL_NIPD', 'NIPD Manual TTTT-KK-NNN'],
+                    ['MANUAL_NIPD', 'NIPD Manual TTTT-KK-NNNN'],
                     ['UPDATE_NISN', 'Koreksi NISN'],
                   ] as Array<[RepairMode, string]>
                 ).map(([m, label]) => (
@@ -2682,13 +2682,13 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
             ) : repairMode === 'MANUAL_NIPD' ? (
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  NIPD Baru (9 Digit: TTTT-KK-NNN atau TTTTKKNNN)
+                  NIPD Baru (10 Digit: TTTT-KK-NNNN atau TTTTKKNNNN)
                 </label>
                 <input
                   type="text"
                   value={repairManualNipd}
                   onChange={(e) => setRepairManualNipd(e.target.value)}
-                  placeholder="Contoh: 2627-01-001 atau 232401001"
+                  placeholder="Contoh: 2627-01-0001 atau 2324010001"
                   required
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono text-sm"
                 />
@@ -2732,7 +2732,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
         onClose={() => setGenOpen(false)}
         disableClose={generating}
         title="Generator NIPD Otomatis"
-        subtitle="Penomoran otomatis berurutan 001–999 dengan format permanen TTTT-KK-NNN."
+        subtitle="Penomoran otomatis berurutan 0001–9999 dengan format permanen TTTT-KK-NNNN."
         titleId="nipd-generator-modal-title"
         maxWidthClass="max-w-2xl"
         subHeader={
@@ -2866,7 +2866,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                 </div>
               )}
 
-              {/* Pratinjau Otomatis TTTT-KK-NNN */}
+              {/* Pratinjau Otomatis TTTT-KK-NNNN */}
               <div
                 className={`rounded-xl border p-3.5 ${
                   genPreview?.limitReached
@@ -2883,7 +2883,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                       {genPreviewLoading
                         ? 'Menghitung...'
                         : genPreview?.limitReached
-                          ? 'BATAS 999 TERCAPAI'
+                          ? 'BATAS 9999 TERCAPAI'
                           : genPreview?.nipd || '-'}
                     </p>
                   </div>

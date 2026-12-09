@@ -1011,7 +1011,7 @@
     },
     "NipdHistory": {
       "title": "NipdHistory",
-      "description": "Ledger nomor NIPD permanen (TTTT-KK-NNN), log audit perbaikan NIPD/NISN, dan metadata pemeriksaan validasi",
+      "description": "Ledger nomor NIPD permanen (TTTT-KK-NNNN), log audit perbaikan NIPD/NISN, dan metadata pemeriksaan validasi",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "maxLength": 128 },

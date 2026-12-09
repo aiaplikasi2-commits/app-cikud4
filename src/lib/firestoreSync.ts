@@ -2783,7 +2783,7 @@ function buildNipdLedgerPayload(
     nipd: cut(l.nipd, 40),
     yearCode: cut(l.yearCode, 8),
     classCode: cut(l.classCode, 8),
-    sequenceNumber: Math.max(0, Math.min(999, Number(l.sequenceNumber) || 0)),
+    sequenceNumber: Math.max(0, Math.min(9999, Number(l.sequenceNumber) || 0)),
     comboKey: cut(l.comboKey, 20),
     studentId: cut(l.studentId, 128),
     studentName: cut(l.studentName, 200),
@@ -2882,7 +2882,7 @@ function fromCloudNipdLedgerDoc(data: DocumentData): NipdLedgerEntry | null {
     nipd,
     yearCode: String(data.yearCode ?? ''),
     classCode: String(data.classCode ?? ''),
-    sequenceNumber: Math.max(0, Math.min(999, Number(data.sequenceNumber) || 0)),
+    sequenceNumber: Math.max(0, Math.min(9999, Number(data.sequenceNumber) || 0)),
     comboKey: String(data.comboKey ?? ''),
     studentId:
       typeof data.studentId === 'string' && data.studentId.trim()

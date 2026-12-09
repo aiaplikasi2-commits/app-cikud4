@@ -379,7 +379,7 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
       });
       if (res.limitReached) {
         setErrorMsg(
-          res.warning || 'Nomor urut NIPD pada kombinasi tahun dan kelas ini telah mencapai batas 999.'
+          res.warning || 'Nomor urut NIPD pada kombinasi tahun dan kelas ini telah mencapai batas 9999.'
         );
         return;
       }
@@ -809,12 +809,12 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
       </div>
 
       {activeTab === 'NIPD' && isOperator ? (
-        /* Tab Integrasi Penomoran NIPD Standar TTTT-KK-NNN */
+        /* Tab Integrasi Penomoran NIPD Standar TTTT-KK-NNNN */
         <section className="print-hidden bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-6 shadow-xs space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base font-extrabold text-[#17325C]">
-                Penomoran NIPD Otomatis (TTTT-KK-NNN)
+                Penomoran NIPD Otomatis (TTTT-KK-NNNN)
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -884,8 +884,8 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
               </span>
               <span className="font-mono text-2xl font-extrabold text-[#17325C] tabular-nums">
                 {nipdPreviewLimitReached
-                  ? 'BATAS 999 TERCAPAI'
-                  : nipdPreview || '2627-01-001'}
+                  ? 'BATAS 9999 TERCAPAI'
+                  : nipdPreview || '2627-01-0001'}
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -925,7 +925,7 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
                 }
                 className="w-4 h-4 rounded border-slate-300 text-[#1D63D8]"
               />
-              Otomatis buat NIPD permanen (TTTT-KK-NNN) saat membuat Surat Keterangan Diterima atau Mutasi Masuk
+              Otomatis buat NIPD permanen (TTTT-KK-NNNN) saat membuat Surat Keterangan Diterima atau Mutasi Masuk
             </label>
 
             <div className="flex justify-end pt-2 border-t border-slate-100">

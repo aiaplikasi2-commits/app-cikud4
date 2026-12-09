@@ -68,7 +68,7 @@ export interface ParsedStandardNipd {
   sequenceNumber: number;
   comboKey: string;
   digitCount?: number;
-  formatKind?: 'STANDARD_DASHED' | 'COMPACT_9_DIGIT' | 'INVALID';
+  formatKind?: 'STANDARD_DASHED' | 'COMPACT_10_DIGIT' | 'INVALID';
   invalidReason?: 'FORMAT_OR_LENGTH' | 'INVALID_ACADEMIC_YEAR_PREFIX' | 'INVALID_SEQUENCE';
 }
 
@@ -239,8 +239,8 @@ export function isValidNipdAcademicYearPrefix(yearCode: string): boolean {
 export function parseStandardNipd(nipd: string): ParsedStandardNipd {
   const trimmed = String(nipd ?? '').trim();
   const digitsOnly = trimmed.replace(/\D/g, '');
-  const dashedMatch = /^(\d{4})-(\d{2})-(\d{3})$/.exec(trimmed);
-  const compactMatch = /^(\d{4})(\d{2})(\d{3})$/.exec(trimmed);
+  const dashedMatch = /^(\d{4})-(\d{2})-(\d{4})$/.exec(trimmed);
+  const compactMatch = /^(\d{4})(\d{2})(\d{4})$/.exec(trimmed);
   const match = dashedMatch || compactMatch;
   if (!match) {
     return {
@@ -259,7 +259,7 @@ export function parseStandardNipd(nipd: string): ParsedStandardNipd {
   const sequenceNumber = Number.parseInt(match[3], 10);
   const formatKind: ParsedStandardNipd['formatKind'] = dashedMatch
     ? 'STANDARD_DASHED'
-    : 'COMPACT_9_DIGIT';
+    : 'COMPACT_10_DIGIT';
   if (!isValidNipdAcademicYearPrefix(yearCode)) {
     return {
       valid: false,
@@ -272,7 +272,7 @@ export function parseStandardNipd(nipd: string): ParsedStandardNipd {
       invalidReason: 'INVALID_ACADEMIC_YEAR_PREFIX',
     };
   }
-  if (sequenceNumber < 1 || sequenceNumber > 999) {
+  if (sequenceNumber < 1 || sequenceNumber > 9999) {
     return {
       valid: false,
       yearCode,
@@ -290,7 +290,7 @@ export function parseStandardNipd(nipd: string): ParsedStandardNipd {
     classCode,
     sequenceNumber,
     comboKey: `${yearCode}-${classCode}`,
-    digitCount: 9,
+    digitCount: 10,
     formatKind,
   };
 }
@@ -300,7 +300,7 @@ export function canonicalNipdKeyClient(nipd: string): string {
   if (!clean) return '';
   const parsed = parseStandardNipd(clean);
   if (parsed.valid) {
-    return `${parsed.yearCode}${parsed.classCode}${String(parsed.sequenceNumber).padStart(3, '0')}`;
+    return `${parsed.yearCode}${parsed.classCode}${String(parsed.sequenceNumber).padStart(4, '0')}`;
   }
   return clean.replace(/[\s-]+/g, '').toUpperCase();
 }
@@ -345,7 +345,7 @@ export function classifyNipdIssueClient(
     shortLabel = 'Bukan Awalan TA';
   } else if (isInvalidFormat) {
     shortLabel =
-      (parsed.digitCount ?? 0) !== 9 ? 'Bukan 9 Digit' : 'Format Invalid';
+      (parsed.digitCount ?? 0) !== 10 ? 'Bukan 10 Digit' : 'Format Invalid';
   }
 
   return {
@@ -365,6 +365,6 @@ export function formatStandardNipd(
 ): string {
   const cleanYear = String(yearCode ?? '').replace(/\D/g, '').slice(0, 4).padStart(4, '0');
   const cleanClass = String(classCode ?? '').replace(/\D/g, '').slice(0, 2).padStart(2, '0');
-  const seq = Math.max(1, Math.min(999, Math.floor(sequenceNumber)));
-  return `${cleanYear}-${cleanClass}-${String(seq).padStart(3, '0')}`;
+  const seq = Math.max(1, Math.min(9999, Math.floor(sequenceNumber)));
+  return `${cleanYear}-${cleanClass}-${String(seq).padStart(4, '0')}`;
 }

@@ -6431,7 +6431,7 @@ async function startServer() {
             if (!parsed.valid) {
               throw new NipdValidationError(
                 400,
-                'NIPD perbaikan harus tepat 9 digit dengan awalan kode tahun ajaran yang valid (contoh: 212201030 atau 2627-01-001) dan nomor urut 001–999.'
+                'NIPD perbaikan harus tepat 10 digit dengan awalan kode tahun ajaran yang valid (contoh: 2122010030 atau 2627-01-0001) dan nomor urut 0001–9999.'
               );
             }
             const nextKey = canonicalNipdKey(nextNipd);

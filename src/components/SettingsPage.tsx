@@ -491,7 +491,7 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
       const { filename, counts } = await downloadBackupSnapshotJson();
       setCloudFeedback({
         type: 'success',
-        message: `File backup "${filename}" berhasil diunduh (${counts.students} siswa, ${counts.teachers} guru/tendik, ${counts.letters} surat, ${counts.sppds} SPPD, ${counts.accounts} akun).`,
+        message: `File backup "${filename}" berhasil diunduh (${counts.students} siswa, ${counts.teachers} guru/tendik, ${counts.letters} surat, ${counts.sppds} SPPD, ${counts.proposals} proposal, ${counts.notulen} notulen, ${counts.accounts} akun).`,
       });
     } catch (err) {
       setCloudFeedback({

@@ -57,7 +57,6 @@ export type AppNavigationTarget =
   | 'notulen-rapat'
   | 'agenda-harian'
   | 'laporan'
-  | 'keuangan'
   | 'sarpras'
   | 'layanan-arsip'
   | 'notifikasi-admin'

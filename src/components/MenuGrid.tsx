@@ -9,7 +9,6 @@ import {
   ManajemenAkunIcon,
   AgendaHarianIcon,
   LaporanIcon,
-  KeuanganIcon,
   SarprasIcon,
   PiketArsipIcon,
   SppdIcon,
@@ -181,17 +180,6 @@ export const BASE_MENU_ITEMS: MenuItem[] = [
 
 export const OPERATOR_MENU_ITEMS: MenuItem[] = [
   ...BASE_MENU_ITEMS,
-  {
-    id: 'keuangan',
-    title: 'Keuangan BOS',
-    description: 'BKU & Realisasi',
-    cardClass:
-      'bg-gradient-to-br from-[#FCD34D] via-[#D97706] to-[#B45309] border-[#FDE68A]/85 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(180,83,9,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(65,30,5,0.45)]',
-    descClass: 'text-amber-50 font-medium',
-    accentColor: 'rgba(255,255,255,0.26)',
-    icon: <KeuanganIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
-  },
   {
     id: 'laporan',
     title: 'Laporan',

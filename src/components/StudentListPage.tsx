@@ -1324,9 +1324,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                 ))}
               <option value="Lulus (Alumni)" />
             </datalist>
-            <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
-              Seluruh siswa aktif pada rombel asal akan otomatis dipindahkan ke rombel tujuan dan disinkronkan ke cloud.
-            </p>
           </div>
         </form>
       </ModalShell>

@@ -606,6 +606,11 @@ export interface BackupSummaryCounts {
   teachers: number;
   letters: number;
   sppds: number;
+  proposals: number;
+  notulen: number;
+  studentMutations: number;
+  announcements: number;
+  workLinks: number;
   attendanceSheets: number;
   agendas: number;
   notifications: number;
@@ -625,6 +630,11 @@ export interface RestoreBackupResponse {
   teachers?: { restored?: number; updated?: number };
   letters?: { restored?: number; updated?: number };
   sppds?: { restored?: number; updated?: number };
+  proposals?: { restored?: number; updated?: number };
+  notulen?: { restored?: number; updated?: number };
+  studentMutations?: number;
+  announcements?: number;
+  workLinks?: number;
   attendance?: { homerooms?: number; sheetsRestored?: number; sheetsUpdated?: number };
   agendas?: { configUpdated?: boolean; restored?: number; updated?: number };
   notifications?: { restored?: number; updated?: number };
@@ -643,6 +653,13 @@ const RECOGNIZED_BACKUP_KEYS = [
   'teachers',
   'letters',
   'sppds',
+  'proposals',
+  'notulen',
+  'studentMutations',
+  'announcements',
+  'announcementFiles',
+  'workLinks',
+  'nipdHistory',
   'attendance',
   'agendas',
   'notifications',
@@ -670,6 +687,35 @@ export function countBackupRecords(raw: unknown): BackupSummaryCounts {
   const teachers = Array.isArray(obj.teachers) ? obj.teachers.length : 0;
   const letters = Array.isArray(obj.letters) ? obj.letters.length : 0;
   const sppds = Array.isArray(obj.sppds) ? obj.sppds.length : 0;
+  const proposals = Array.isArray(obj.proposals) ? obj.proposals.length : 0;
+  const notulen = Array.isArray(obj.notulen) ? obj.notulen.length : 0;
+  const mutationsObj =
+    obj.studentMutations && typeof obj.studentMutations === 'object'
+      ? (obj.studentMutations as Record<string, unknown>)
+      : null;
+  const studentMutations = Array.isArray(mutationsObj?.items)
+    ? mutationsObj.items.length
+    : Array.isArray(obj.studentMutations)
+      ? obj.studentMutations.length
+      : 0;
+  const announcementsObj =
+    obj.announcements && typeof obj.announcements === 'object'
+      ? (obj.announcements as Record<string, unknown>)
+      : null;
+  const announcements = Array.isArray(announcementsObj?.items)
+    ? announcementsObj.items.length
+    : Array.isArray(obj.announcements)
+      ? obj.announcements.length
+      : 0;
+  const workLinksObj =
+    obj.workLinks && typeof obj.workLinks === 'object'
+      ? (obj.workLinks as Record<string, unknown>)
+      : null;
+  const workLinks = Array.isArray(workLinksObj?.items)
+    ? workLinksObj.items.length
+    : Array.isArray(obj.workLinks)
+      ? obj.workLinks.length
+      : 0;
   const attendanceObj =
     obj.attendance && typeof obj.attendance === 'object'
       ? (obj.attendance as Record<string, unknown>)
@@ -728,6 +774,11 @@ export function countBackupRecords(raw: unknown): BackupSummaryCounts {
     teachers +
     letters +
     sppds +
+    proposals +
+    notulen +
+    studentMutations +
+    announcements +
+    workLinks +
     attendanceSheets +
     agendas +
     notifications +
@@ -745,6 +796,11 @@ export function countBackupRecords(raw: unknown): BackupSummaryCounts {
     teachers,
     letters,
     sppds,
+    proposals,
+    notulen,
+    studentMutations,
+    announcements,
+    workLinks,
     attendanceSheets,
     agendas,
     notifications,

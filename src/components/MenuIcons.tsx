@@ -447,37 +447,6 @@ export const LaporanIcon: React.FC<IconProps> = ({
   );
 };
 
-export const KeuanganIcon: React.FC<IconProps> = ({
-  className = 'w-16 h-16',
-}) => {
-  const uid = useId();
-  return (
-    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
-      <defs>
-        <linearGradient id={`${uid}-ledger`} x1="16" y1="15" x2="60" y2="62" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FFFBEB" />
-          <stop offset="1" stopColor="#FDE68A" />
-        </linearGradient>
-        <linearGradient id={`${uid}-coin`} x1="42" y1="36" x2="68" y2="64" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#FEF08A" />
-          <stop offset="1" stopColor="#D97706" />
-        </linearGradient>
-      </defs>
-      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#451A03" fillOpacity="0.24" />
-      <rect x="20" y="17" width="38" height="44" rx="5" fill="#B45309" stroke="#78350F" strokeWidth="1.2" />
-      <rect x="15" y="14" width="39" height="45" rx="5" fill={`url(#${uid}-ledger)`} stroke="#92400E" strokeWidth="1.5" />
-      <rect x="21" y="21" width="27" height="10" rx="2.5" fill="#FFFFFF" stroke="#D97706" strokeWidth="1.2" />
-      <path d="M26 26H43" stroke="#15803D" strokeWidth="2.4" strokeLinecap="round" />
-      <line x1="21" y1="38" x2="46" y2="38" stroke="#92400E" strokeWidth="2.2" strokeLinecap="round" strokeOpacity="0.65" />
-      <line x1="21" y1="45" x2="41" y2="45" stroke="#B45309" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.5" />
-      <line x1="21" y1="52" x2="36" y2="52" stroke="#B45309" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.5" />
-      <circle cx="55" cy="50" r="13.5" fill={`url(#${uid}-coin)`} stroke="#FFFFFF" strokeWidth="2.4" />
-      <circle cx="55" cy="50" r="9.5" stroke="#FEF9C3" strokeWidth="1.3" strokeDasharray="2 2" />
-      <text x="55" y="54.5" textAnchor="middle" fill="#78350F" fontSize="11" fontWeight="900" fontFamily="sans-serif">Rp</text>
-    </svg>
-  );
-};
-
 export const SarprasIcon: React.FC<IconProps> = ({
   className = 'w-16 h-16',
 }) => {

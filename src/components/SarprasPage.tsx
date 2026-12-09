@@ -1119,9 +1119,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                 <h2 className="text-base font-extrabold text-[#17325C]">
                   Katalog Buku &amp; Stok Tersedia
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Terhubung langsung ke data Siswa dan Guru/Tendik untuk pencatatan peminjaman.
-                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">

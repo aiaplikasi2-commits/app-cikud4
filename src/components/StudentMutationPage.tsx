@@ -50,6 +50,7 @@ import {
   formatIndonesianFullDate,
   generateDefaultLetterNumber,
   getTodayIsoDate,
+  syncStandardLetterNumberDate,
 } from '../lib/letterHelpers';
 import { resolveAssetUrl } from '../lib/authApi';
 import { formatWhatsAppReport } from '../lib/exportAndShare';
@@ -325,9 +326,19 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
 
   const handleOpenAddModal = (defaultType: StudentMutationType) => {
     setEditingRecord(null);
-    setFormState(
-      buildEmptyMutationForm(defaultType, settings.identity.academicYear || '')
+    const today = getTodayIsoDate();
+    const usedNumbers = items.map((item) => item.letterNumber).filter(Boolean);
+    const blank = buildEmptyMutationForm(
+      defaultType,
+      settings.identity.academicYear || ''
     );
+    blank.letterNumber = generateDefaultLetterNumber(
+      items.length + 1,
+      settings.identity.schoolName,
+      today,
+      usedNumbers
+    );
+    setFormState(blank);
     setErrorMsg(null);
     setFormOpen(true);
   };
@@ -803,11 +814,8 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base font-extrabold text-[#17325C]">
-                Integrasi Penomoran NIPD Otomatis (Format Standar TTTT-KK-NNN)
+                Penomoran NIPD Otomatis (TTTT-KK-NNN)
               </h2>
-              <p className="text-xs text-slate-600 mt-0.5">
-                Seluruh penerbitan NIPD di Mutasi Siswa, Surat Keterangan Diterima, Menu Tanpa NIPD, dan Validasi Dapodik kini terhubung ke satu standar permanen 9 digit.
-              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {onNavigateNoNipd && (
@@ -879,9 +887,6 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
                   ? 'BATAS 999 TERCAPAI'
                   : nipdPreview || '2627-01-001'}
               </span>
-              <p className="text-[11px] text-slate-600">
-                Format <span className="font-mono font-bold">TTTT-KK-NNN</span>: 4 digit tahun pelajaran masuk + 2 digit kelas masuk + 3 digit nomor urut permanen (001–999).
-              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {onNavigateStudents && (
@@ -1525,9 +1530,20 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
             <input
               type="date"
               value={formState.mutationDate || ''}
-              onChange={(e) =>
-                setFormState((p) => ({ ...p, mutationDate: e.target.value }))
-              }
+              onChange={(e) => {
+                const nextDate = e.target.value;
+                setFormState((p) => ({
+                  ...p,
+                  mutationDate: nextDate,
+                  letterNumber: editingRecord
+                    ? p.letterNumber
+                    : syncStandardLetterNumberDate(
+                        p.letterNumber || '',
+                        nextDate,
+                        settings.identity.schoolName
+                      ),
+                }));
+              }}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm"
             />
           </div>
@@ -1712,9 +1728,6 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
               placeholder="421.2/001/SDN.CU04/XII/2026"
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-mono"
             />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
-            </p>
           </div>
 
           <div>

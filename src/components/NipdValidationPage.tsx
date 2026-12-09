@@ -1569,10 +1569,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-              <p className="text-xs text-slate-600">
-                Ubah <strong>TTTT</strong> (contoh: <span className="font-mono">2122</span>, <span className="font-mono">2627</span>) atau <strong>KK</strong> jika perlu sebelum klik <strong>Terbit NIPD</strong>. Untuk NIPD ganda, 1 siswa tertua dapat dipertahankan dan pasangannya diterbitkan nomor baru.
-              </p>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1603,11 +1600,8 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
               <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
               <p className="text-sm font-extrabold text-emerald-800">
                 {allWithoutNipd.length === 0
-                  ? 'Semua peserta didik memiliki NIPD 9 digit berawalan tahun ajaran yang valid & tunggal.'
-                  : 'Tidak ada siswa bermasalah NIPD yang cocok dengan filter saat ini.'}
-              </p>
-              <p className="text-xs text-slate-500">
-                Siswa tanpa NIPD, NIPD bukan awalan tahun ajaran, panjang selain 9 digit, dan NIPD ganda otomatis masuk ke menu ini.
+                  ? 'Semua peserta didik memiliki NIPD valid dan tunggal.'
+                  : 'Tidak ada data yang cocok dengan filter saat ini.'}
               </p>
             </div>
           ) : (

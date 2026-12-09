@@ -52,6 +52,10 @@ import {
   resolveKopContext,
   resolveSyncedBackPageStage1,
 } from '../lib/sppdHelpers';
+import {
+  isStandardLetterNumberStale,
+  syncStandardLetterNumberDate,
+} from '../lib/letterHelpers';
 import { generateSppdPdf } from '../lib/sppdPdf';
 import { getTeacherDetail, listTeachers } from '../lib/teacherApi';
 import { SppdDocumentPreview } from './SppdDocumentPreview';
@@ -236,8 +240,7 @@ export const SppdPage: React.FC<SppdPageProps> = ({
       return {
         ...prev,
         sppdNumber:
-          prev.sppdNumber.startsWith('421/') ||
-          prev.sppdNumber.includes('/SEKOLAH/')
+          isStandardLetterNumberStale(prev.sppdNumber, effectiveKop.schoolName)
             ? generateAutoSppdNumber(
                 nextSequenceNumber,
                 effectiveKop.schoolName,
@@ -488,6 +491,14 @@ export const SppdPage: React.FC<SppdPageProps> = ({
       const formattedReturn = formatIndonesianDateOnly(adjustedReturn);
       return {
         ...prev,
+        sppdNumber:
+          editingId === null
+            ? syncStandardLetterNumberDate(
+                prev.sppdNumber,
+                nextDate,
+                effectiveKop.schoolName
+              )
+            : prev.sppdNumber,
         departureDate: nextDate,
         returnDate: adjustedReturn,
         durationDays: days,
@@ -1058,9 +1069,6 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                     ? `Mengedit SPPD: ${formData.sppdNumber}`
                     : 'Formulir Pembuatan SPPD'}
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Pilih pegawai dari Data Guru untuk pengisian otomatis, seluruh kolom tetap dapat diedit sebelum dicetak.
-                </p>
               </div>
               {editingId && (
                 <button
@@ -1128,9 +1136,6 @@ export const SppdPage: React.FC<SppdPageProps> = ({
                       Otomatis
                     </button>
                   </div>
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
-                  </p>
                 </div>
               </div>
 

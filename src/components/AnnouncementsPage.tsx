@@ -511,11 +511,6 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
             <h1 className="text-base sm:text-xl font-extrabold text-[#17325C] tracking-tight truncate">
               Pengumuman Sekolah
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 truncate">
-              {isOperator
-                ? 'Kelola pengumuman aktif, terjadwal, dan tampilan Papan Pengumuman TV'
-                : 'Daftar pengumuman resmi dan agenda informasi sekolah'}
-            </p>
           </div>
         </div>
 

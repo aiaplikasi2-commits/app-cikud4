@@ -89,47 +89,111 @@ export function normalizeLetterNumberKey(letterNumber: string): string {
     .toLowerCase();
 }
 
+const ROMAN_SCHOOL_NUM_MAP: Record<string, string> = {
+  I: '01',
+  II: '02',
+  III: '03',
+  IV: '04',
+  V: '05',
+  VI: '06',
+  VII: '07',
+  VIII: '08',
+  IX: '09',
+  X: '10',
+  XI: '11',
+  XII: '12',
+};
+
+function normalizeCompositeSchoolTokens(text: string): string {
+  return text
+    .replace(/\bCIKETING\s*UDIK\b/gi, 'CIKETING UDIK')
+    .replace(/\bSUMUR\s*BATU\b/gi, 'SUMUR BATU')
+    .replace(/\bPANGKALAN\s*JATI\b/gi, 'PANGKALAN JATI')
+    .replace(/\bBOJONG\s*MENTENG\b/gi, 'BOJONG MENTENG')
+    .replace(/\bRAWALUMBU\b/gi, 'RAWA LUMBU')
+    .replace(/\bBANTARGEBANG\b/gi, 'BANTAR GEBANG')
+    .replace(/\bJATIASIH\b/gi, 'JATI ASIH')
+    .replace(/\bJATIRASA\b/gi, 'JATI RASA')
+    .replace(/\bJATILUHUR\b/gi, 'JATI LUHUR')
+    .replace(/\bJATISAMPURNA\b/gi, 'JATI SAMPURNA')
+    .replace(/\bMUSTIKAJAYA\b/gi, 'MUSTIKA JAYA')
+    .replace(/\bMUSTIKASARI\b/gi, 'MUSTIKA SARI')
+    .replace(/\bPONDOKMELATI\b/gi, 'PONDOK MELATI')
+    .replace(/\bPONDOKGEDE\b/gi, 'PONDOK GEDE');
+}
+
 export function buildSchoolCodeAbbrev(schoolName: string): string {
   const clean = (schoolName || '').trim().toUpperCase();
   if (!clean) return 'SDN.CU04';
 
+  const compactUpper = clean.replace(/\s+/g, '');
+  if (compactUpper === 'SDN.C04' || compactUpper === 'SDN.CU4' || compactUpper === 'SDN.CU04') {
+    return 'SDN.CU04';
+  }
   if (/^SDN\.[A-Z0-9]+$/.test(clean)) {
     return clean;
   }
 
-  // Detect SDN / SD NEGERI pattern like "SD NEGERI CIKETING UDIK 4" -> SDN.CU04
-  const sdnMatch = /^(?:SDN|SD\s+NEGERI|SD)\s+(.+)$/.exec(
-    clean.replace(/[.,]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const normalizedText = normalizeCompositeSchoolTokens(
+    clean
+      .replace(/^(?:UPTD|UPT)\s+/i, '')
+      .replace(/[.,]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
   );
+
+  // Detect SDN / SD NEGERI pattern like "SDN CIKETINGUDIK 4" or "SD NEGERI CIKETING UDIK 4" -> SDN.CU04
+  const sdnMatch = /^(?:SDN|SD\s+NEGERI|SD)\s+(.+)$/.exec(normalizedText);
   if (sdnMatch) {
     const tokens = sdnMatch[1].split(/\s+/).filter(Boolean);
     const letters: string[] = [];
     let numPart = '';
-    for (const token of tokens) {
+    for (let idx = 0; idx < tokens.length; idx += 1) {
+      const token = tokens[idx];
       const mixedMatch = /^([A-Z]+)(\d+)$/.exec(token);
       if (mixedMatch) {
-        letters.push(mixedMatch[1]);
+        letters.push(mixedMatch[1][0]);
         numPart = mixedMatch[2].padStart(2, '0');
       } else if (/^\d+$/.test(token)) {
         numPart = token.padStart(2, '0');
+      } else if (idx === tokens.length - 1 && ROMAN_SCHOOL_NUM_MAP[token]) {
+        numPart = ROMAN_SCHOOL_NUM_MAP[token];
       } else if (token.length > 0) {
         letters.push(token[0]);
       }
     }
     const initials = letters.join('');
     if (initials || numPart) {
-      return `SDN.${initials}${numPart}`;
+      const built = `SDN.${initials}${numPart}`;
+      if (built === 'SDN.C04' || built === 'SDN.CU4') {
+        return 'SDN.CU04';
+      }
+      return built;
     }
   }
 
   // Generic school acronym
-  const words = clean.replace(/[^A-Z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const words = normalizedText.replace(/[^A-Z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
   return (
     words
       .map((w) => (/^\d+$/.test(w) ? w.padStart(2, '0') : w[0]))
       .join('')
       .slice(0, 12) || 'SDN.CU04'
   );
+}
+
+export function isStandardLetterNumberStale(
+  currentNumber: string,
+  schoolName: string
+): boolean {
+  const trimmed = (currentNumber || '').trim();
+  if (!trimmed) return true;
+  if (/^421\//.test(trimmed)) return true;
+  if (/\/(?:SEKOLAH|SDN\.C04|SDN\.CU4)\//i.test(trimmed)) return true;
+  const expectedCode = buildSchoolCodeAbbrev(schoolName);
+  const match = /^421\.2\/\d{1,4}\/([^/]+)\/[IVX]+\/\d{4}$/i.exec(trimmed);
+  if (!match) return false;
+  return match[1].toUpperCase() !== expectedCode.toUpperCase();
 }
 
 export function generateDefaultLetterNumber(
@@ -176,9 +240,12 @@ export function syncStandardLetterNumberDate(
   const romanMonth = ROMAN_MONTHS[dateObj.getMonth()] || match[4].toUpperCase();
   const year = dateObj.getFullYear();
   const seq = match[2].padStart(3, '0');
+  const rawCode = match[3].toUpperCase();
   const schoolCode = schoolName.trim()
     ? buildSchoolCodeAbbrev(schoolName)
-    : match[3].toUpperCase();
+    : rawCode === 'SDN.C04' || rawCode === 'SDN.CU4' || rawCode === 'SEKOLAH'
+      ? 'SDN.CU04'
+      : rawCode;
   return `421.2/${seq}/${schoolCode}/${romanMonth}/${year}`;
 }
 

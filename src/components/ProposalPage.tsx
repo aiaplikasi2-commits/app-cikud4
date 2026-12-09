@@ -524,9 +524,11 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                 <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
                   Proposal Otomatis AI
                 </h1>
-                <p className="text-xs text-slate-500">
-                  {effectiveIdentity.schoolName || 'Identitas sekolah mengikuti Pengaturan'}
-                </p>
+                {effectiveIdentity.schoolName && (
+                  <p className="text-xs text-slate-500">
+                    {effectiveIdentity.schoolName}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -868,10 +870,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                 <h2 className="text-base font-bold text-slate-900">
                   Penyusunan Proposal Otomatis dengan AI
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  AI menyusun naskah resmi tata naskah dinas pendidikan Indonesia
-                  berdasarkan data input dan identitas Pengaturan tanpa mengarang data.
-                </p>
               </div>
               <button
                 type="button"
@@ -1338,9 +1336,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                             placeholder="421.2/001/SDN.CU04/XII/2026"
                             className="h-10 w-full rounded-xl border border-slate-300 px-3 font-mono text-xs focus:border-indigo-500 focus:outline-none"
                           />
-                          <p className="mt-1 text-[11px] text-slate-500">
-                            Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
-                          </p>
                         </div>
 
                         <div>

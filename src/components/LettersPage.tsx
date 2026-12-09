@@ -47,6 +47,7 @@ import {
   DEFAULT_SURAT_TUGAS_CLOSING,
   formatIndonesianFullDate,
   generateDefaultLetterNumber,
+  isStandardLetterNumberStale,
   normalizeLetterNumberKey,
   resolveCustomLetterSigner,
   resolveSuratTugasSigner,
@@ -246,8 +247,13 @@ export const LettersPage: React.FC<LettersPageProps> = ({
             !prev.customBody &&
             !prev.assigneeName &&
             !prev.taskDescription;
+          const staleNumber = isStandardLetterNumberStale(
+            prev.letterNumber,
+            settings.identity.schoolName
+          );
           if (
             (collides ||
+              staleNumber ||
               (prev.letterNumber.startsWith('421.2/001/') &&
                 res.nextSequenceNumber > 1)) &&
             isInitialUntouched
@@ -343,9 +349,23 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       const nextCity = prev.letterCity || settings.identity.city?.trim() || '';
       const nextLoc =
         prev.schoolLocationLine || settings.identity.city?.trim() || '';
+      const isInitialUntouched =
+        !prev.studentName &&
+        !prev.customTitle &&
+        !prev.customBody &&
+        !prev.assigneeName &&
+        !prev.taskDescription;
       const shouldUpdateNumber =
-        prev.letterNumber.includes('/SEKOLAH/') &&
-        Boolean(settings.identity.schoolName?.trim());
+        Boolean(settings.identity.schoolName?.trim()) &&
+        (prev.letterNumber.includes('/SEKOLAH/') ||
+          prev.letterNumber.includes('/SDN.C04/') ||
+          prev.letterNumber.includes('/SDN.CU4/') ||
+          prev.letterNumber.startsWith('421/') ||
+          (isInitialUntouched &&
+            isStandardLetterNumberStale(
+              prev.letterNumber,
+              settings.identity.schoolName
+            )));
       return {
         ...prev,
         letterCity: nextCity,
@@ -1309,9 +1329,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                     ))}
                   </select>
                 </div>
-                <p className="text-[11px] text-blue-900/80 bg-blue-100/60 rounded-lg px-2.5 py-1.5">
-                  Saat surat disimpan, siswa terpilih otomatis berstatus <strong>Keluar</strong>, dikeluarkan dari daftar aktif Data Siswa, dan tercatat di Rekap Siswa Keluar Masuk (arsip tetap tersimpan).
-                </p>
               </div>
             )}
 
@@ -1341,7 +1358,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D63D8] hover:underline cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
-                    Otomatis (Anti-Ganda)
+                    Otomatis
                   </button>
                 </div>
                 <input
@@ -1361,13 +1378,9 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       : 'border-slate-300 focus:border-blue-600 focus:ring-blue-600/20'
                   }`}
                 />
-                {duplicateLetterRecord ? (
+                {duplicateLetterRecord && (
                   <p className="mt-1 text-[11px] font-semibold text-rose-600">
                     Nomor ganda! Sudah dipakai di arsip ({duplicateLetterRecord.title} — {duplicateLetterRecord.recipientName}). Klik &quot;Otomatis&quot; untuk nomor baru.
-                  </p>
-                ) : (
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Format baku: <span className="font-mono">421.2/001/SDN.CU04/XII/2026</span>
                   </p>
                 )}
               </div>

@@ -188,7 +188,15 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
 
   // Keep auto notulenNumber synced when creating new and items finish loading
   useEffect(() => {
-    if (viewMode === 'form' && !editingId && !numberManuallyEdited && !form.meetingDate) {
+    const isStale =
+      /^421\//.test(form.notulenNumber) ||
+      /\/(?:SEKOLAH|SDN\.C04|SDN\.CU4)\//i.test(form.notulenNumber);
+    if (
+      viewMode === 'form' &&
+      !editingId &&
+      !numberManuallyEdited &&
+      (!form.meetingDate || isStale)
+    ) {
       setForm((prev) => ({
         ...prev,
         notulenNumber: generateNextNotulenNumber(
@@ -198,7 +206,15 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
         ),
       }));
     }
-  }, [editingId, form.meetingDate, items, numberManuallyEdited, settings.identity.schoolName, viewMode]);
+  }, [
+    editingId,
+    form.meetingDate,
+    form.notulenNumber,
+    items,
+    numberManuallyEdited,
+    settings.identity.schoolName,
+    viewMode,
+  ]);
 
   const availableYears = useMemo(() => {
     const years = new Set<string>();
@@ -674,9 +690,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
             <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.35)] truncate">
               Notulen Rapat
             </h1>
-            <p className="text-[11px] sm:text-xs text-sky-50 font-medium truncate">
-              Catat hasil rapat, arsip per tahun/bulan, cetak Word &amp; PDF
-            </p>
           </div>
         </div>
 
@@ -818,11 +831,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
                     ? 'Belum Ada Arsip Notulen Rapat'
                     : 'Notulen Tidak Ditemukan'}
                 </h2>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  {totalAll === 0
-                    ? 'Mulai catat hasil rapat sekolah agar tersimpan otomatis per tahun dan bulan, lengkap dengan format kop resmi, Word, dan PDF.'
-                    : 'Coba ubah kata kunci pencarian judul, nomor notulen, atau filter tahun.'}
-                </p>
               </div>
               {totalAll === 0 && (
                 <div className="pt-1">
@@ -1036,9 +1044,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
                 <h2 className="text-sm sm:text-base font-extrabold text-[#17325C]">
                   {editingId ? 'Edit Notulen Rapat' : 'Formulir Notulen Rapat Baru'}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Isi seluruh data rapat secara lengkap untuk disusun menjadi dokumen resmi.
-                </p>
               </div>
               <button
                 type="button"

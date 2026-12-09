@@ -307,11 +307,6 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
             <h1 className="text-base sm:text-xl font-extrabold text-[#17325C] tracking-tight truncate">
               Link Terkait
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 truncate">
-              {isOperator
-                ? 'Simpan & buka cepat link kerja seperti Verval PD, Dapodik, Verval PTK, dan portal dinas'
-                : 'Daftar tautan portal pekerjaan dan layanan sekolah'}
-            </p>
           </div>
         </div>
 

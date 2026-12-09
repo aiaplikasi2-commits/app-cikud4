@@ -49,6 +49,10 @@ import {
   downloadWorkbookXlsx,
   formatWhatsAppReport,
 } from '../lib/exportAndShare';
+import {
+  generateDefaultLetterNumber,
+  syncStandardLetterNumberDate,
+} from '../lib/letterHelpers';
 import { ModalShell } from './ModalShell';
 import {
   WhatsAppShareModal,
@@ -58,6 +62,8 @@ import {
 interface SchoolOpsPageProps {
   onBack: () => void;
   userRole: 'OPERATOR' | 'GURU';
+  schoolName?: string;
+  academicYear?: string;
 }
 
 type SchoolOpsTab = 'PIKET_PTK' | 'TAMU_UKS' | 'BRANKAS_ARSIP';
@@ -139,6 +145,8 @@ function formatBytes(size: number): string {
 export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
   onBack,
   userRole,
+  schoolName = '',
+  academicYear = '',
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const todayIso = getTodayJakartaIso();
@@ -761,7 +769,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                       title: 'Bagikan Laporan Piket & PTK',
                       subtitle: `Tanggal ${selectedDate}`,
                       message: formatWhatsAppReport({
-                        schoolName: 'Sekolah',
+                        schoolName: schoolName || 'Sekolah',
                         title: 'LAPORAN PIKET HARIAN & PRESENSI PTK',
                         lines,
                       }),
@@ -1005,7 +1013,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                       title: 'Bagikan Rekap Buku Tamu',
                       subtitle: `${guests.length} kunjungan`,
                       message: formatWhatsAppReport({
-                        schoolName: 'Sekolah',
+                        schoolName: schoolName || 'Sekolah',
                         title: 'REKAP BUKU TAMU DIGITAL SEKOLAH',
                         lines,
                       }),
@@ -1154,7 +1162,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                       title: 'Bagikan Catatan UKS & Kejadian',
                       subtitle: `${incidents.length} catatan`,
                       message: formatWhatsAppReport({
-                        schoolName: 'Sekolah',
+                        schoolName: schoolName || 'Sekolah',
                         title: 'LAPORAN CATATAN UKS & KEJADIAN SISWA',
                         lines,
                       }),
@@ -1335,7 +1343,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                     title: 'Bagikan Daftar Brankas Arsip',
                     subtitle: `${documents.length} dokumen`,
                     message: formatWhatsAppReport({
-                      schoolName: 'Sekolah',
+                      schoolName: schoolName || 'Sekolah',
                       title: 'KATALOG BRANKAS ARSIP DOKUMEN SEKOLAH',
                       lines,
                     }),
@@ -1350,7 +1358,24 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
               {isOperator && (
                 <button
                   type="button"
-                  onClick={() => setIsDocModalOpen(true)}
+                  onClick={() => {
+                    const usedNumbers = documents
+                      .map((d) => d.documentNumber)
+                      .filter(Boolean);
+                    setDocForm((prev) => ({
+                      ...prev,
+                      documentNumber:
+                        prev.documentNumber ||
+                        generateDefaultLetterNumber(
+                          documents.length + 1,
+                          schoolName,
+                          prev.documentDate || todayIso,
+                          usedNumbers
+                        ),
+                      academicYear: prev.academicYear || academicYear,
+                    }));
+                    setIsDocModalOpen(true);
+                  }}
                   className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
                 >
                   <Upload className="w-4 h-4" />
@@ -1366,7 +1391,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
             </div>
           ) : documents.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-600">
-              Brankas dokumen masih kosong. Unggah SK Pembagian Tugas, sertifikat akreditasi, atau jadwal pelajaran agar mudah diakses seluruh PTK.
+              Belum ada dokumen di brankas arsip.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1823,9 +1848,31 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Nomor Dokumen / SK
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-bold text-slate-700">
+                  Nomor Dokumen / SK
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const usedNumbers = documents
+                      .map((d) => d.documentNumber)
+                      .filter(Boolean);
+                    setDocForm((p) => ({
+                      ...p,
+                      documentNumber: generateDefaultLetterNumber(
+                        documents.length + 1,
+                        schoolName,
+                        p.documentDate || todayIso,
+                        usedNumbers
+                      ),
+                    }));
+                  }}
+                  className="text-[11px] font-bold text-[#1D63D8] hover:underline cursor-pointer"
+                >
+                  Otomatis
+                </button>
+              </div>
               <input
                 type="text"
                 value={docForm.documentNumber}
@@ -1846,9 +1893,20 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
               <input
                 type="date"
                 value={docForm.documentDate}
-                onChange={(e) =>
-                  setDocForm((p) => ({ ...p, documentDate: e.target.value }))
-                }
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setDocForm((p) => ({
+                    ...p,
+                    documentDate: nextDate,
+                    documentNumber: p.documentNumber
+                      ? syncStandardLetterNumberDate(
+                          p.documentNumber,
+                          nextDate,
+                          schoolName
+                        )
+                      : p.documentNumber,
+                  }));
+                }}
                 className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 text-sm tabular-nums"
               />
             </div>

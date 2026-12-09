@@ -1788,12 +1788,6 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
             </select>
           )}
         </div>
-
-        <p className="text-[11px] text-slate-500 bg-slate-50 rounded-xl p-2.5 border border-slate-200">
-          Sistem memvalidasi kecocokan NIP jika Data Guru dan Akun Login sama-sama
-          memiliki NIP. Jika guru belum memiliki akun, buat terlebih dahulu melalui{' '}
-          <strong>Pengaturan → Manajemen Akun Guru → Tambah Akun Guru</strong>.
-        </p>
       </ModalShell>
 
       {/* Modal Konfirmasi Hapus Data Guru */}

@@ -22,7 +22,6 @@ import { AgendaReminderBanner } from './components/AgendaReminderBanner';
 import { ReportsPage } from './components/ReportsPage';
 import { AdminNotificationsPage } from './components/AdminNotificationsPage';
 import { InformationDashboard } from './components/InformationDashboard';
-import { FinancePage } from './components/FinancePage';
 import { SarprasPage } from './components/SarprasPage';
 import { SchoolOpsPage } from './components/SchoolOpsPage';
 import { SppdPage } from './components/SppdPage';
@@ -72,7 +71,6 @@ type OperatorView =
   | 'notulen-rapat'
   | 'agenda-harian'
   | 'laporan'
-  | 'keuangan'
   | 'sarpras'
   | 'layanan-arsip'
   | 'link-terkait'
@@ -113,7 +111,6 @@ function parseOperatorViewFromPath(pathname: string): OperatorView {
   if (clean === '/notulen-rapat') return 'notulen-rapat';
   if (clean === '/agenda-harian') return 'agenda-harian';
   if (clean === '/laporan') return 'laporan';
-  if (clean === '/keuangan') return 'keuangan';
   if (clean === '/sarpras') return 'sarpras';
   if (clean === '/layanan-arsip') return 'layanan-arsip';
   if (clean === '/link-terkait') return 'link-terkait';
@@ -163,7 +160,6 @@ function getPathForOperatorView(view: OperatorView): string {
   if (view === 'notulen-rapat') return '/notulen-rapat';
   if (view === 'agenda-harian') return '/agenda-harian';
   if (view === 'laporan') return '/laporan';
-  if (view === 'keuangan') return '/keuangan';
   if (view === 'sarpras') return '/sarpras';
   if (view === 'layanan-arsip') return '/layanan-arsip';
   if (view === 'link-terkait') return '/link-terkait';
@@ -184,7 +180,6 @@ function isProtectedOperatorPath(pathname: string): boolean {
     clean === '/proposal' ||
     clean === '/notulen-rapat' ||
     clean === '/laporan' ||
-    clean === '/keuangan' ||
     clean === '/papan-pengumuman' ||
     clean === '/notifikasi-admin'
   );
@@ -570,7 +565,6 @@ export default function App() {
       menu.id === 'notulen-rapat' ||
       menu.id === 'agenda-harian' ||
       menu.id === 'laporan' ||
-      menu.id === 'keuangan' ||
       menu.id === 'sarpras' ||
       menu.id === 'layanan-arsip' ||
       menu.id === 'link-terkait'
@@ -798,6 +792,8 @@ export default function App() {
           ) : guruView === 'layanan-arsip' ? (
             <SchoolOpsPage
               userRole="GURU"
+              schoolName={settings.identity.schoolName}
+              academicYear={settings.identity.academicYear}
               onBack={() => {
                 setGuruView('beranda');
                 setActiveTab('beranda');
@@ -1208,22 +1204,6 @@ export default function App() {
               void refreshUnreadNotifications();
             }}
           />
-        ) : operatorView === 'keuangan' ? (
-          <FinancePage
-            onNavigateReports={() => {
-              setSelectedMenuId('laporan');
-              setOperatorView('laporan');
-              navigateUrl('/laporan');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
         ) : operatorView === 'sarpras' ? (
           <SarprasPage
             userRole="OPERATOR"
@@ -1244,6 +1224,8 @@ export default function App() {
         ) : operatorView === 'layanan-arsip' ? (
           <SchoolOpsPage
             userRole="OPERATOR"
+            schoolName={settings.identity.schoolName}
+            academicYear={settings.identity.academicYear}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');

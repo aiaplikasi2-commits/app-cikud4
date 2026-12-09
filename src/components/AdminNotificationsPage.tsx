@@ -482,10 +482,6 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
             )}
           </div>
         </div>
-
-        <p className="text-[11px] text-slate-500">
-          Menghapus notifikasi hanya membersihkan daftar pemberitahuan ini dan tidak mengubah data siswa, profil guru, maupun agenda yang sudah tersimpan.
-        </p>
       </section>
 
       {/* Daftar Notifikasi */}
@@ -500,9 +496,6 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
             {items.length === 0
               ? 'Belum ada notifikasi aktivitas guru.'
               : 'Tidak ada notifikasi pada filter ini.'}
-          </p>
-          <p className="text-xs text-slate-500">
-            Pemberitahuan otomatis muncul saat Guru memperbarui data siswa, profil pribadi, atau menambahkan agenda baru.
           </p>
         </div>
       ) : (

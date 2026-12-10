@@ -6,19 +6,15 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
-  Download,
   FileWarning,
   Loader2,
   LogOut,
   MapPin,
   Megaphone,
-  MessageCircle,
   Paperclip,
   RotateCw,
   Send,
   UserCheck,
-  Volume2,
-  VolumeX,
   WifiOff,
 } from 'lucide-react';
 import type { AuthUser, PublicSchoolInfo } from '../types/auth';
@@ -38,10 +34,8 @@ import {
   unlockAudioOutput,
   type AgendaSpeechReminderInput,
 } from '../lib/dinasVoiceReminder';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { AutoScrollContainer } from './AutoScrollContainer';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface InformationDashboardProps {
   user: AuthUser;
@@ -238,7 +232,7 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   const [now, setNow] = useState<Date>(() => new Date());
   const [logoError, setLogoError] = useState(false);
 
-  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(() => {
+  const [voiceEnabled] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(VOICE_PREF_STORAGE_KEY);
       return saved === null ? true : saved === 'true';
@@ -249,12 +243,10 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   const [autoplayBlocked, setAutoplayBlocked] = useState<boolean>(() =>
     isAudioContextSuspended()
   );
-  const [isSpeaking, setIsSpeaking] = useState(false);
   const [voiceWarning, setVoiceWarning] = useState<string | null>(null);
   const [rotationDeg, setRotationDeg] = useState<ScreenRotationDeg>(() =>
     readSavedRotation()
   );
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const lastReminderAtRef = useRef<number | null>(null);
   const isSpeakingRef = useRef(false);
@@ -388,7 +380,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
       if (isSpeakingRef.current && !isTest) return;
 
       isSpeakingRef.current = true;
-      setIsSpeaking(true);
       try {
         await unlockAudioOutput();
         const result = await playDinasVoiceReminder(unsentReportsRef.current, {
@@ -418,7 +409,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
         }
       } finally {
         isSpeakingRef.current = false;
-        setIsSpeaking(false);
       }
     },
     []
@@ -500,56 +490,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
     triggerVoiceReminder,
   ]);
 
-  const handleToggleVoice = async () => {
-    if (!voiceEnabled) {
-      setVoiceEnabled(true);
-      try {
-        window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, 'true');
-      } catch {
-        // Ignore storage error
-      }
-      await unlockAudioOutput();
-      setAutoplayBlocked(false);
-      await triggerVoiceReminder({
-        isTest: unsentReports.length === 0 && activeAgendaSpeechCount === 0,
-      });
-      return;
-    }
-
-    if (autoplayBlocked) {
-      await unlockAudioOutput();
-      setAutoplayBlocked(false);
-      await triggerVoiceReminder({
-        isTest: unsentReports.length === 0 && activeAgendaSpeechCount === 0,
-      });
-      return;
-    }
-
-    stopDinasVoiceReminder();
-    setIsSpeaking(false);
-    isSpeakingRef.current = false;
-    setVoiceEnabled(false);
-    try {
-      window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, 'false');
-    } catch {
-      // Ignore storage error
-    }
-  };
-
-  const handleTestVoice = async () => {
-    if (!voiceEnabled) {
-      setVoiceEnabled(true);
-      try {
-        window.localStorage.setItem(VOICE_PREF_STORAGE_KEY, 'true');
-      } catch {
-        // Ignore storage error
-      }
-    }
-    await unlockAudioOutput();
-    setAutoplayBlocked(false);
-    await triggerVoiceReminder({ isTest: true });
-  };
-
   const handleCycleRotation = () => {
     setRotationDeg((prev) => {
       const next: ScreenRotationDeg =
@@ -580,108 +520,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
     }
     return chips;
   }, [warnings]);
-
-  const handleDownloadExcel = () => {
-    const dateStamp = now.toISOString().slice(0, 10);
-    downloadWorkbookXlsx({
-      filename: `dashboard-informasi-${dateStamp}.xlsx`,
-      sheets: [
-        {
-          name: 'Agenda Hari Ini & Besok',
-          title: `AGENDA SEKOLAH - ${schoolName || 'SEKOLAH'}`,
-          subtitle: formatLongIndonesianDate(now),
-          headers: ['Hari', 'Tanggal', 'Waktu', 'Judul Agenda', 'Lokasi', 'Penanggung Jawab', 'Status', 'Keterangan'],
-          rows: agendaReminderItems.map(({ item, dayType }) => [
-            dayType === 'BESOK' ? 'Besok' : 'Hari Ini',
-            item.date,
-            item.startTime
-              ? item.endTime
-                ? `${item.startTime} - ${item.endTime}`
-                : `${item.startTime} WIB`
-              : 'Sepanjang Hari',
-            item.title,
-            item.location || '-',
-            item.picName || '-',
-            getAgendaStatusMeta(item.status).label,
-            item.description || item.notes || '-',
-          ]),
-        },
-        {
-          name: 'Pengumuman Aktif',
-          title: 'PAPAN PENGUMUMAN AKTIF',
-          headers: ['No', 'Judul', 'Kategori', 'Prioritas', 'Mulai Tampil', 'Selesai Tampil', 'Isi Pengumuman'],
-          rows: announcements.map((a, idx) => [
-            idx + 1,
-            a.title,
-            a.category,
-            a.priority,
-            a.startDate,
-            a.endDate,
-            a.content,
-          ]),
-        },
-        {
-          name: 'Laporan Dinas',
-          title: 'LAPORAN & DEADLINE DINAS',
-          headers: ['No', 'Nama Dokumen', 'Tujuan', 'Deadline', 'Tanggal Kirim', 'Status', 'Catatan'],
-          rows: dinasReports.map((d, idx) => [
-            idx + 1,
-            d.documentName,
-            d.recipient || '-',
-            d.deadlineDate || '-',
-            d.sentDate || '-',
-            getDinasStatusMeta(d.status).label,
-            d.notes || '-',
-          ]),
-        },
-      ],
-    });
-  };
-
-  const handleShareWhatsApp = () => {
-    const piketList =
-      data?.staffSummary?.dutyOfficers
-        ?.map((o) => `${o.name}${o.roleLabel ? ` (${o.roleLabel})` : ''}`)
-        .join(', ') || 'Belum dijadwalkan';
-    const agendaLines = agendaReminderItems.slice(0, 6).map(({ item, dayType }, idx) => {
-      const waktu = item.startTime || 'Sepanjang hari';
-      return `${idx + 1}. [${dayType === 'BESOK' ? 'Besok' : 'Hari Ini'} ${waktu}] ${item.title}${item.location ? ` @ ${item.location}` : ''}`;
-    });
-    const annLines = announcements.slice(0, 5).map((a, idx) => {
-      const prefix = a.priority === 'PENTING' ? '[PENTING] ' : '';
-      return `${idx + 1}. ${prefix}${a.title} (s.d. ${formatShortDate(a.endDate)})`;
-    });
-    const urgentLines = unsentReports.slice(0, 5).map((r, idx) => {
-      const dl = r.deadlineDate ? formatShortDate(r.deadlineDate) : 'Tanpa deadline';
-      return `${idx + 1}. ${r.documentName} (${getDinasStatusMeta(r.status).label} · ${dl})`;
-    });
-
-    const message = formatWhatsAppReport({
-      title: 'RINGKASAN PAPAN INFORMASI SEKOLAH',
-      schoolName,
-      subtitle: `${formatLongIndonesianDate(now)}`,
-      lines: [
-        `*Guru Piket Hari Ini:* ${piketList}`,
-        '',
-        `*Agenda Hari Ini & Besok (${agendaReminderItems.length}):*`,
-        ...(agendaLines.length > 0 ? agendaLines : ['Tidak ada agenda terjadwal.']),
-        '',
-        `*Pengumuman Aktif (${announcements.length}):*`,
-        ...(annLines.length > 0 ? annLines : ['Tidak ada pengumuman aktif.']),
-        '',
-        `*Laporan Dinas Belum Selesai (${unsentReports.length}):*`,
-        ...(urgentLines.length > 0 ? urgentLines : ['Semua laporan dinas selesai.']),
-      ],
-      footer: 'Dashboard Informasi Sekolah',
-    });
-
-    setSharePayload({
-      title: 'Bagikan Ringkasan Informasi Sekolah ke WhatsApp',
-      subtitle: schoolName || 'Dashboard Informasi',
-      message,
-      downloadFilename: `info-sekolah-${now.toISOString().slice(0, 10)}`,
-    });
-  };
 
   const isQuarterTurn = rotationDeg === 90 || rotationDeg === 270;
   const containerRotationClass =
@@ -753,51 +591,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void handleToggleVoice()}
-              title={
-                !voiceEnabled
-                  ? 'Aktifkan pengingat suara 30 menit'
-                  : autoplayBlocked
-                    ? 'Klik sekali untuk mengizinkan suara pengingat pada browser TV'
-                    : 'Pengingat suara aktif setiap 30 menit (klik untuk matikan)'
-              }
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-bold transition-colors cursor-pointer shrink-0 ${
-                !voiceEnabled
-                  ? 'bg-white/8 hover:bg-white/15 border-white/20 text-slate-300'
-                  : autoplayBlocked
-                    ? 'bg-amber-400 hover:bg-amber-300 border-amber-300 text-slate-950'
-                    : isSpeaking
-                      ? 'bg-emerald-500 border-emerald-400 text-white'
-                      : 'bg-white/12 hover:bg-white/20 border-white/25 text-white'
-              }`}
-            >
-              {voiceEnabled ? (
-                <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              ) : (
-                <VolumeX className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              )}
-              <span>
-                {!voiceEnabled
-                  ? 'Suara Mati'
-                  : autoplayBlocked
-                    ? 'Aktifkan Suara'
-                    : isSpeaking
-                      ? 'Mengingatkan...'
-                      : 'Suara 30m'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleTestVoice()}
-              disabled={isSpeaking}
-              title="Uji suara pengingat sekarang"
-              className="inline-flex items-center gap-1 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-50 border border-white/20 px-2.5 py-2 text-xs font-bold text-sky-100 transition-colors cursor-pointer shrink-0"
-            >
-              <span>Tes</span>
-            </button>
 
             <button
               type="button"
@@ -812,26 +605,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
             >
               <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>{rotationDeg === 0 ? 'Putar' : `${rotationDeg}°`}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleDownloadExcel}
-              title="Unduh ringkasan Dashboard Informasi (.xlsx)"
-              className="inline-flex items-center gap-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-2.5 py-2 text-xs font-bold text-sky-100 transition-colors cursor-pointer shrink-0"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden xl:inline">Unduh</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleShareWhatsApp}
-              title="Bagikan ringkasan Dashboard Informasi ke WhatsApp"
-              className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/85 hover:bg-emerald-500 border border-emerald-300/40 px-2.5 py-2 text-xs font-bold text-white transition-colors cursor-pointer shrink-0"
-            >
-              <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span className="hidden xl:inline">WA</span>
             </button>
 
             <button
@@ -1355,12 +1128,6 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
         )}
       </main>
     </div>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

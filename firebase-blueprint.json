@@ -11,6 +11,8 @@
         "department": { "type": "string", "maxLength": 200 },
         "address": { "type": "string", "maxLength": 300 },
         "academicYear": { "type": "string", "maxLength": 40 },
+        "semester": { "type": "string", "enum": ["Ganjil", "Genap"], "maxLength": 16 },
+        "paperSize": { "type": "string", "enum": ["A4", "F4"], "maxLength": 10 },
         "principalName": { "type": "string", "maxLength": 150 },
         "principalPosition": { "type": "string", "maxLength": 150 },
         "principalNip": { "type": "string", "maxLength": 40 },
@@ -239,17 +241,17 @@
     },
     "Attendance": {
       "title": "Attendance",
-      "description": "Data presensi harian siswa per rombel serta penetapan wali kelas",
+      "description": "Data presensi harian siswa per rombel, ekstrakurikuler, penetapan wali kelas, dan audit absensi",
       "type": "object",
       "properties": {
         "ownerUid": { "type": "string", "maxLength": 128 },
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "kind": { "type": "string", "enum": ["HOMEROOM_MAP", "DAILY_SHEET"], "maxLength": 30 },
+        "kind": { "type": "string", "enum": ["HOMEROOM_MAP", "DAILY_SHEET", "EKSKUL_SHEET", "AUDIT_BATCH"], "maxLength": 30 },
         "date": { "type": "string", "maxLength": 40 },
-        "rombel": { "type": "string", "maxLength": 80 },
+        "rombel": { "type": "string", "maxLength": 128 },
         "waliKelasId": { "type": "string", "maxLength": 128 },
-        "waliKelasName": { "type": "string", "maxLength": 150 },
-        "waliKelasNip": { "type": "string", "maxLength": 40 },
+        "waliKelasName": { "type": "string", "maxLength": 160 },
+        "waliKelasNip": { "type": "string", "maxLength": 50 },
         "updatedBy": { "type": "string", "maxLength": 150 },
         "entries": { "type": "object" },
         "clientCreatedAt": { "type": "string", "maxLength": 64 },
@@ -1199,6 +1201,47 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Extracurricular": {
+      "title": "Extracurricular",
+      "description": "Data master kegiatan ekstrakurikuler, guru pembina, dan daftar anggota peserta didik",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 100 },
+        "schedule": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 400 },
+        "pembinaTeacherId": { "type": "string", "maxLength": 128 },
+        "pembinaName": { "type": "string", "maxLength": 160 },
+        "pembinaNip": { "type": "string", "maxLength": 50 },
+        "memberStudentIds": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 },
+        "active": { "type": "boolean" },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "name",
+        "category",
+        "schedule",
+        "location",
+        "description",
+        "pembinaTeacherId",
+        "pembinaName",
+        "pembinaNip",
+        "memberStudentIds",
+        "active",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1305,6 +1348,10 @@
     "/schools/{schoolId}/notulen/{notulenId}": {
       "schema": { "$ref": "#/entities/Notulen" },
       "description": "Koleksi arsip digital notulen rapat resmi sekolah"
+    },
+    "/schools/{schoolId}/extracurriculars/{ekskulId}": {
+      "schema": { "$ref": "#/entities/Extracurricular" },
+      "description": "Koleksi master kegiatan ekstrakurikuler, pembina, dan daftar anggota peserta didik"
     }
   }
 }

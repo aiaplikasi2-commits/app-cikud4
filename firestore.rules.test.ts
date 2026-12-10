@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 26, 'Harus ada 26 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 27, 'Harus ada 27 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -45,6 +45,7 @@ for (const requiredMatch of [
   'match /nipdHistory/{entryId}',
   'match /proposals/{proposalId}',
   'match /notulen/{notulenId}',
+  'match /extracurriculars/{ekskulId}',
 ]) {
   assert.ok(
     rulesText.includes(requiredMatch),
@@ -102,6 +103,8 @@ const dirtyPayloads = [
   { name: 'Negative Proposal Target Budget', proposalBudget: -100 },
   { name: 'Invalid Notulen PaperSize Enum', notulenPaperSize: 'LETTER' },
   { name: 'Oversized Notulen Title', notulenTitle: 'N'.repeat(241) },
+  { name: 'Empty Extracurricular Name', ekskulName: '' },
+  { name: 'Oversized Extracurricular Name', ekskulName: 'E'.repeat(161) },
 ];
 
 for (const payload of dirtyPayloads) {
@@ -135,7 +138,7 @@ for (const payload of dirtyPayloads) {
   }
   if ('attendanceKind' in payload && payload.attendanceKind) {
     assert.strictEqual(
-      ['HOMEROOM_MAP', 'DAILY_SHEET'].includes(payload.attendanceKind),
+      ['HOMEROOM_MAP', 'DAILY_SHEET', 'EKSKUL_SHEET', 'AUDIT_BATCH'].includes(payload.attendanceKind),
       false,
       `${payload.name} harus ditolak`
     );
@@ -282,6 +285,10 @@ for (const payload of dirtyPayloads) {
       payload.notulenTitle.length > 240,
       `${payload.name} melebihi maxLength 240`
     );
+  }
+  if ('ekskulName' in payload && typeof payload.ekskulName === 'string') {
+    const valid = payload.ekskulName.trim().length > 0 && payload.ekskulName.length <= 160;
+    assert.strictEqual(valid, false, `${payload.name} harus ditolak`);
   }
 }
 

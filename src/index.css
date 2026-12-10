@@ -138,4 +138,13 @@
     break-after: page;
     page-break-after: always;
   }
+
+  .print-repeat-thead {
+    display: table-header-group;
+  }
+
+  .break-inside-avoid {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }

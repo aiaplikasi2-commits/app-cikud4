@@ -80,7 +80,9 @@ function isEqualIdentity(a: SchoolIdentity, b: SchoolIdentity): boolean {
     a.city === b.city &&
     a.department === b.department &&
     (a.address ?? '') === (b.address ?? '') &&
-    a.academicYear === b.academicYear
+    a.academicYear === b.academicYear &&
+    (a.semester ?? 'Ganjil') === (b.semester ?? 'Ganjil') &&
+    (a.paperSize ?? 'A4') === (b.paperSize ?? 'A4')
   );
 }
 
@@ -925,6 +927,71 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               placeholder="Alamat lengkap sekolah"
               className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 transition"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="school-academic-year"
+              className="block text-xs sm:text-[13px] font-semibold text-slate-700"
+            >
+              Tahun Pelajaran Aktif
+            </label>
+            <input
+              id="school-academic-year"
+              type="text"
+              value={identityForm.academicYear ?? ''}
+              onChange={(e) =>
+                setIdentityForm((prev) => ({ ...prev, academicYear: e.target.value }))
+              }
+              placeholder="Contoh: 2026/2027"
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 transition"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="school-semester"
+              className="block text-xs sm:text-[13px] font-semibold text-slate-700"
+            >
+              Semester Aktif
+            </label>
+            <select
+              id="school-semester"
+              value={identityForm.semester === 'Genap' ? 'Genap' : 'Ganjil'}
+              onChange={(e) =>
+                setIdentityForm((prev) => ({
+                  ...prev,
+                  semester: e.target.value === 'Genap' ? 'Genap' : 'Ganjil',
+                }))
+              }
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 transition"
+            >
+              <option value="Ganjil">Ganjil</option>
+              <option value="Genap">Genap</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="school-paper-size"
+              className="block text-xs sm:text-[13px] font-semibold text-slate-700"
+            >
+              Ukuran Kertas Cetak Absensi
+            </label>
+            <select
+              id="school-paper-size"
+              value={identityForm.paperSize === 'F4' ? 'F4' : 'A4'}
+              onChange={(e) =>
+                setIdentityForm((prev) => ({
+                  ...prev,
+                  paperSize: e.target.value === 'F4' ? 'F4' : 'A4',
+                }))
+              }
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15 transition"
+            >
+              <option value="A4">A4 (Landscape)</option>
+              <option value="F4">F4 / Folio (Landscape)</option>
+            </select>
           </div>
         </div>
 

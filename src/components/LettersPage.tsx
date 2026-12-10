@@ -2615,8 +2615,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                               {issue.isDuplicate
                                 ? `NIPD ganda dengan: ${conflicts.map((c) => c.nama).join(', ')}.`
                                 : issue.isInvalidYearPrefix
-                                  ? 'NIPD tidak berawalan tahun ajaran (contoh valid: 2122010030 atau 2627-01-0001).'
-                                  : 'Format NIPD harus 10 digit berawalan tahun ajaran (TTTT-KK-NNNN).'}
+                                  ? 'NIPD tidak berawalan tahun ajaran (contoh valid: 212201030 atau 2627-01-0001).'
+                                  : 'NIPD harus berupa angka berawalan tahun ajaran yang valid (format baru TTTT-KK-NNNN).'}
                             </p>
                             <div className="flex flex-wrap items-center gap-2">
                               {onNavigateNoNipd && (

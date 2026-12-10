@@ -38,9 +38,21 @@ import {
   createAttendanceStore,
 } from './server/attendanceStore.ts';
 import {
+  createExtracurricularStore,
+  ExtracurricularStoreError,
+} from './server/extracurricularStore.ts';
+import {
+  buildAllAttendanceWorkbookBuffer,
   buildAttendanceExcelBuffer,
   buildMonthlyAttendanceExcelBuffer,
+  buildPeriodRecapExcelBuffer,
 } from './server/attendanceExcelBuilder.ts';
+import {
+  AttendanceExcelImportError,
+  consumeCachedAttendanceImportPreview,
+  getCachedAttendanceImportPreview,
+  previewMultiSheetAttendanceExcel,
+} from './server/attendanceExcelReader.ts';
 import {
   ClassAssignmentError,
   createClassAssignmentService,
@@ -113,13 +125,23 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import type {
   AttendanceContextInfo,
   AttendanceKetColumnMode,
+  AttendanceSemester,
   AttendanceSheetResponse,
+  AttendanceStatus,
+  AttendanceStudentEntry,
   AttendanceStudentRow,
+  AttendanceTargetType,
+  ExtracurricularActivity,
+  ExtracurricularOverviewResponse,
   MonthlyAttendanceResponse,
   MonthlyAttendanceStudentRow,
   MonthlyCellStatus,
   MonthlyDayInfo,
   MonthlySchoolDaysMode,
+  PeriodAttendanceRecapResponse,
+  RecapMonthCell,
+  RecapStudentRow,
+  RecapTargetOption,
 } from './src/types/attendance.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -156,6 +178,8 @@ function createEmptySettings(): SchoolSettings {
       department: '',
       address: '',
       academicYear: '',
+      semester: 'Ganjil',
+      paperSize: 'A4',
     },
     principal: {
       name: '',
@@ -194,6 +218,8 @@ function readSettings(): SchoolSettings {
         department: String(parsed.identity?.department ?? ''),
         address: String(parsed.identity?.address ?? ''),
         academicYear: String(parsed.identity?.academicYear ?? ''),
+        semester: parsed.identity?.semester === 'Genap' ? 'Genap' : 'Ganjil',
+        paperSize: parsed.identity?.paperSize === 'F4' ? 'F4' : 'A4',
       },
       principal: {
         name: String(parsed.principal?.name ?? ''),
@@ -401,6 +427,7 @@ async function startServer() {
   const letterStore = createLetterStore(STORAGE_DIR);
   const sppdStore = createSppdStore(STORAGE_DIR);
   const attendanceStore = createAttendanceStore(STORAGE_DIR);
+  const extracurricularStore = createExtracurricularStore(STORAGE_DIR);
   const agendaStore = createAgendaStore(STORAGE_DIR);
   const notificationStore = createNotificationStore(STORAGE_DIR);
   const kgbStore = createKgbStore(STORAGE_DIR);
@@ -466,6 +493,7 @@ async function startServer() {
       letters: letterStore.getAllRaw(),
       sppds: sppdStore.getAllRaw(),
       attendance: attendanceStore.getAllRaw(),
+      extracurriculars: extracurricularStore.getAllRaw(),
       agendas: agendaStore.getAllRaw(),
       notifications: notificationStore.getAllRaw(),
       kgb: kgbStore.getAllRaw(),
@@ -516,7 +544,10 @@ async function startServer() {
       attendance?: {
         homerooms?: Record<string, any>;
         sheets?: unknown[];
+        ekskulSheets?: unknown[];
+        audits?: unknown[];
       };
+      extracurriculars?: unknown[];
       agendas?: {
         config?: Record<string, any>;
         items?: unknown[];
@@ -623,6 +654,18 @@ async function startServer() {
               incomingSettings.identity?.academicYear ??
                 currentSettings.identity.academicYear
             ),
+            semester:
+              incomingSettings.identity?.semester === 'Genap'
+                ? 'Genap'
+                : incomingSettings.identity?.semester === 'Ganjil'
+                  ? 'Ganjil'
+                  : currentSettings.identity.semester ?? 'Ganjil',
+            paperSize:
+              incomingSettings.identity?.paperSize === 'F4'
+                ? 'F4'
+                : incomingSettings.identity?.paperSize === 'A4'
+                  ? 'A4'
+                  : currentSettings.identity.paperSize ?? 'A4',
           },
           principal: {
             name: String(
@@ -696,6 +739,9 @@ async function startServer() {
     const attendance = attendanceStore.restoreRawAttendance(
       body.attendance || {}
     );
+    const extracurricularsRes = Array.isArray(body.extracurriculars)
+      ? extracurricularStore.mergeSnapshot(body.extracurriculars as any[])
+      : { restored: 0, updated: 0 };
     const agendas = agendaStore.restoreRawAgendas(body.agendas || {});
     const notifications = notificationStore.restoreRawNotifications(
       body.notifications
@@ -761,6 +807,8 @@ async function startServer() {
       (attendance.homerooms || 0) +
       (attendance.sheetsRestored || 0) +
       (attendance.sheetsUpdated || 0) +
+      (extracurricularsRes.restored || 0) +
+      (extracurricularsRes.updated || 0) +
       (agendas.configUpdated ? 1 : 0) +
       (agendas.restored || 0) +
       (agendas.updated || 0) +
@@ -796,6 +844,7 @@ async function startServer() {
       letters,
       sppds,
       attendance,
+      extracurriculars: extracurricularsRes,
       agendas,
       notifications,
       kgb,
@@ -1188,6 +1237,14 @@ async function startServer() {
               teacherNip: enrichedUser.nip,
             });
           }
+        }
+
+        if (enrichedUser.role === 'GURU') {
+          extracurricularStore.syncTeacherDetails(
+            linked?.id ?? enrichedUser.teacherRecordId ?? enrichedUser.id,
+            enrichedUser.fullName,
+            enrichedUser.nip
+          );
         }
 
         const allChanged = Array.from(new Set([...accountChanged, ...teacherChanged]));
@@ -1694,6 +1751,8 @@ async function startServer() {
               department: String(body.identity.department ?? ''),
               address: String(body.identity.address ?? ''),
               academicYear: String(body.identity.academicYear ?? ''),
+              semester: body.identity.semester === 'Genap' ? 'Genap' : 'Ganjil',
+              paperSize: body.identity.paperSize === 'F4' ? 'F4' : 'A4',
             }
           : current.identity,
         principal: body.principal
@@ -2651,6 +2710,11 @@ async function startServer() {
             String(body.assignedClass ?? '')
           );
         }
+        extracurricularStore.syncTeacherDetails(
+          teacher.id,
+          teacher.nama,
+          teacher.nip
+        );
         firestoreBridge.schedulePush();
         res.json({ teacher });
       } catch (err) {
@@ -3679,27 +3743,46 @@ async function startServer() {
   );
 
   // =========================================================================
-  // STUDENT ATTENDANCE (ABSEN SISWA) & EXCEL EXPORT ROUTES (OPERATOR & GURU)
+  // STUDENT ATTENDANCE, EXTRACURRICULAR ATTENDANCE, RECAPS & EXCEL I/O
   // =========================================================================
 
-  function buildAttendanceResponse(
-    reqRombel: string,
-    reqDate: string,
-    forcedRombel?: string
-  ): AttendanceSheetResponse {
+  function buildAttendanceContext(): AttendanceContextInfo {
     const settings = readSettings();
-    const context: AttendanceContextInfo = {
+    return {
       schoolName: settings.identity.schoolName,
       city: settings.identity.city,
       department: settings.identity.department,
       academicYear: settings.identity.academicYear,
+      semester: settings.identity.semester === 'Genap' ? 'Genap' : 'Ganjil',
+      paperSize: settings.identity.paperSize === 'F4' ? 'F4' : 'A4',
       principalName: settings.principal.name,
       principalPosition: settings.principal.position,
       principalNip: settings.principal.nip,
       logoUrl: settings.files.logo?.url ?? null,
       kopUrl: settings.files.kop?.url ?? null,
     };
+  }
 
+  function listActiveRombels(): string[] {
+    const allRawStudents = studentStore.getAllRaw();
+    const activeStudents = allRawStudents.filter(isStudentActive);
+    const rombelSet = new Set<string>();
+    for (const s of activeStudents) {
+      if (s.rombelSaatIni?.trim()) {
+        rombelSet.add(s.rombelSaatIni.trim());
+      }
+    }
+    return Array.from(rombelSet).sort((a, b) =>
+      a.localeCompare(b, 'id', { numeric: true })
+    );
+  }
+
+  function buildAttendanceResponse(
+    reqRombel: string,
+    reqDate: string,
+    forcedRombel?: string
+  ): AttendanceSheetResponse {
+    const context = buildAttendanceContext();
     const today = new Date();
     const fallbackDate = `${today.getFullYear()}-${String(
       today.getMonth() + 1
@@ -3737,17 +3820,7 @@ async function startServer() {
     }
 
     const allRawStudents = studentStore.getAllRaw();
-    const activeStudents = allRawStudents.filter(isStudentActive);
-    const rombelSet = new Set<string>();
-    for (const s of activeStudents) {
-      if (s.rombelSaatIni?.trim()) {
-        rombelSet.add(s.rombelSaatIni.trim());
-      }
-    }
-    const allRombels = Array.from(rombelSet).sort((a, b) =>
-      a.localeCompare(b, 'id', { numeric: true })
-    );
-
+    const allRombels = listActiveRombels();
     const rombels =
       forcedRombel !== undefined ? [forcedRombel.trim()] : allRombels;
 
@@ -3885,7 +3958,7 @@ async function startServer() {
           );
           if (!assigned) {
             res.status(403).json({
-              error: 'Anda belum memilih kelas yang dipegang di menu Profil.',
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
             });
             return;
           }
@@ -3912,13 +3985,13 @@ async function startServer() {
               existingSheetInfo.homeroom.teacherNip || req.authUser!.nip,
             entries: body.entries || {},
             updatedBy: req.authUser!.fullName || req.authUser!.username || 'Guru',
+            actorRole: 'GURU',
           });
           firestoreBridge.schedulePush();
           res.json(result);
           return;
         }
 
-        // Operator: validate wali kelas does not conflict with 1-guru-1-kelas
         if (reqRombel && (body.waliKelasId || String(body.waliKelasName ?? '').trim())) {
           classAssignment.assignHomeroomByOperator({
             rombel: reqRombel,
@@ -3936,7 +4009,8 @@ async function startServer() {
           waliKelasName: String(body.waliKelasName ?? ''),
           waliKelasNip: String(body.waliKelasNip ?? ''),
           entries: body.entries || {},
-          updatedBy: req.authUser?.fullName || req.authUser?.username || 'Pengguna',
+          updatedBy: req.authUser?.fullName || req.authUser?.username || 'Operator',
+          actorRole: 'OPERATOR',
         });
         firestoreBridge.schedulePush();
         res.json(result);
@@ -3958,7 +4032,7 @@ async function startServer() {
     requireAuth,
     requireRole('OPERATOR'),
     express.json({ limit: '512kb' }),
-    (req, res) => {
+    (req: AuthedRequest, res) => {
       try {
         const body = req.body || {};
         const homeroom = classAssignment.assignHomeroomByOperator({
@@ -3966,6 +4040,17 @@ async function startServer() {
           teacherId: body.teacherId ?? null,
           teacherName: String(body.teacherName ?? ''),
           teacherNip: String(body.teacherNip ?? ''),
+        });
+        attendanceStore.appendAuditLog({
+          actorName: req.authUser?.fullName || 'Operator',
+          actorRole: 'OPERATOR',
+          targetType: 'CLASS',
+          targetId: homeroom.rombel,
+          targetName: homeroom.rombel,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'ASSIGN_HOMEROOM',
+          details: `Menetapkan Wali Kelas ${homeroom.rombel}: ${homeroom.teacherName || 'Dikosongkan'}`,
+          affectedCount: 1,
         });
         firestoreBridge.schedulePush();
         res.json({ homeroom });
@@ -3984,25 +4069,60 @@ async function startServer() {
 
   const WEEKDAY_SHORT_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 
+  function buildDaysListForMonth(
+    month: string,
+    schoolDaysMode: MonthlySchoolDaysMode,
+    sheetsByDate: Record<string, { entries?: Record<string, AttendanceStudentEntry> }>
+  ): { days: MonthlyDayInfo[]; activeDaysCount: number } {
+    const [yearStr, monthStr] = month.split('-');
+    const yearNum = Number.parseInt(yearStr, 10);
+    const monthNum = Number.parseInt(monthStr, 10);
+    const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
+
+    const days: MonthlyDayInfo[] = [];
+    let activeDaysCount = 0;
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateIso = `${month}-${String(day).padStart(2, '0')}`;
+      const weekday = new Date(Date.UTC(yearNum, monthNum - 1, day)).getUTCDay();
+      const sheetForDay = sheetsByDate[dateIso];
+      const hasSavedSheet = Boolean(sheetForDay);
+      const hasRecorded =
+        Boolean(sheetForDay) &&
+        Object.values(sheetForDay.entries || {}).some(
+          (e) =>
+            e.status === 'H' ||
+            e.status === 'S' ||
+            e.status === 'I' ||
+            e.status === 'A'
+        );
+
+      let isHoliday = false;
+      if (schoolDaysMode === '5') {
+        isHoliday = (weekday === 0 || weekday === 6) && !hasRecorded;
+      } else if (schoolDaysMode === '6') {
+        isHoliday = weekday === 0 && !hasRecorded;
+      }
+      if (!isHoliday) activeDaysCount++;
+
+      days.push({
+        day,
+        date: dateIso,
+        weekday,
+        weekdayShort: WEEKDAY_SHORT_ID[weekday] || '',
+        isHoliday,
+        hasSavedSheet,
+      });
+    }
+    return { days, activeDaysCount };
+  }
+
   function buildMonthlyAttendanceResponse(
     reqRombel: string,
     reqMonth: string,
     schoolDaysMode: MonthlySchoolDaysMode,
     forcedRombel?: string
   ): MonthlyAttendanceResponse {
-    const settings = readSettings();
-    const context: AttendanceContextInfo = {
-      schoolName: settings.identity.schoolName,
-      city: settings.identity.city,
-      department: settings.identity.department,
-      academicYear: settings.identity.academicYear,
-      principalName: settings.principal.name,
-      principalPosition: settings.principal.position,
-      principalNip: settings.principal.nip,
-      logoUrl: settings.files.logo?.url ?? null,
-      kopUrl: settings.files.kop?.url ?? null,
-    };
-
+    const context = buildAttendanceContext();
     const now = new Date();
     const fallbackMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(reqMonth.trim())
@@ -4012,6 +4132,7 @@ async function startServer() {
     if (forcedRombel !== undefined && !forcedRombel.trim()) {
       return {
         context,
+        targetType: 'CLASS',
         rombels: [],
         selectedRombel: '',
         month,
@@ -4022,6 +4143,7 @@ async function startServer() {
           teacherName: '',
           teacherNip: '',
         },
+        ekskul: null,
         days: [],
         students: [],
         summary: {
@@ -4033,22 +4155,14 @@ async function startServer() {
           totalSakit: 0,
           totalIzin: 0,
           totalAlpa: 0,
+          totalBelum: 0,
+          attendanceRate: 0,
         },
       };
     }
 
     const allRawStudents = studentStore.getAllRaw();
-    const activeStudents = allRawStudents.filter(isStudentActive);
-    const rombelSet = new Set<string>();
-    for (const s of activeStudents) {
-      if (s.rombelSaatIni?.trim()) {
-        rombelSet.add(s.rombelSaatIni.trim());
-      }
-    }
-    const allRombels = Array.from(rombelSet).sort((a, b) =>
-      a.localeCompare(b, 'id', { numeric: true })
-    );
-
+    const allRombels = listActiveRombels();
     const rombels =
       forcedRombel !== undefined ? [forcedRombel.trim()] : allRombels;
     const selectedRombel =
@@ -4063,45 +4177,11 @@ async function startServer() {
       selectedRombel
     );
 
-    const [yearStr, monthStr] = month.split('-');
-    const yearNum = Number.parseInt(yearStr, 10);
-    const monthNum = Number.parseInt(monthStr, 10);
-    const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
-
-    const days: MonthlyDayInfo[] = [];
-    let activeDaysCount = 0;
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dateIso = `${month}-${String(day).padStart(2, '0')}`;
-      const weekday = new Date(Date.UTC(yearNum, monthNum - 1, day)).getUTCDay();
-      const sheetForDay = sheetsByDate[dateIso];
-      const hasSavedSheet = Boolean(sheetForDay);
-      const hasRecordedAbsenceOrPresent =
-        Boolean(sheetForDay) &&
-        Object.values(sheetForDay.entries || {}).some(
-          (e) =>
-            e.status === 'H' ||
-            e.status === 'S' ||
-            e.status === 'I' ||
-            e.status === 'A'
-        );
-
-      let isHoliday = false;
-      if (schoolDaysMode === '5') {
-        isHoliday = (weekday === 0 || weekday === 6) && !hasRecordedAbsenceOrPresent;
-      } else if (schoolDaysMode === '6') {
-        isHoliday = weekday === 0 && !hasRecordedAbsenceOrPresent;
-      }
-      if (!isHoliday) activeDaysCount++;
-
-      days.push({
-        day,
-        date: dateIso,
-        weekday,
-        weekdayShort: WEEKDAY_SHORT_ID[weekday] || '',
-        isHoliday,
-        hasSavedSheet,
-      });
-    }
+    const { days, activeDaysCount } = buildDaysListForMonth(
+      month,
+      schoolDaysMode,
+      sheetsByDate
+    );
 
     const selectedKey = normalizeClassKey(selectedRombel);
     const recordedMonthlyIds = new Set<string>();
@@ -4126,6 +4206,7 @@ async function startServer() {
     let totalSakit = 0;
     let totalIzin = 0;
     let totalAlpa = 0;
+    let totalBelum = 0;
 
     const rows: MonthlyAttendanceStudentRow[] = classStudents.map((s, idx) => {
       const jkClean = (s.jk || '').trim().toUpperCase();
@@ -4138,18 +4219,19 @@ async function startServer() {
       let sakit = 0;
       let izin = 0;
       let alpa = 0;
+      let belum = 0;
 
       for (const d of days) {
         const entry = sheetsByDate[d.date]?.entries?.[s.id];
         const rawStatus = entry?.status ?? '';
         let cellStatus: MonthlyCellStatus;
-        if (rawStatus === 'S' || rawStatus === 'I' || rawStatus === 'A') {
+        if (rawStatus === 'H' || rawStatus === 'S' || rawStatus === 'I' || rawStatus === 'A') {
           cellStatus = rawStatus;
         } else if (d.isHoliday) {
           cellStatus = 'LIBUR';
         } else {
-          // Default Hadir when no Sakit / Izin / Alpa note exists
-          cellStatus = 'H';
+          // Hari yang belum diisi TETAP kosong (belum diisi), tidak otomatis Hadir atau Alpa
+          cellStatus = '';
         }
 
         statuses[d.date] = cellStatus;
@@ -4169,8 +4251,14 @@ async function startServer() {
         } else if (cellStatus === 'A') {
           alpa++;
           totalAlpa++;
+        } else if (cellStatus === '' && !d.isHoliday) {
+          belum++;
+          totalBelum++;
         }
       }
+
+      const recorded = hadir + sakit + izin + alpa;
+      const percentage = recorded > 0 ? Math.round((hadir / recorded) * 1000) / 10 : 0;
 
       return {
         id: s.id,
@@ -4187,17 +4275,26 @@ async function startServer() {
           sakit,
           izin,
           alpa,
+          belum,
+          recorded,
+          percentage,
         },
       };
     });
 
+    const totalRecorded = totalHadir + totalSakit + totalIzin + totalAlpa;
+    const attendanceRate =
+      totalRecorded > 0 ? Math.round((totalHadir / totalRecorded) * 1000) / 10 : 0;
+
     return {
       context,
+      targetType: 'CLASS',
       rombels,
       selectedRombel,
       month,
       schoolDaysMode,
       waliKelas: homeroom,
+      ekskul: null,
       days,
       students: rows,
       summary: {
@@ -4209,6 +4306,161 @@ async function startServer() {
         totalSakit,
         totalIzin,
         totalAlpa,
+        totalBelum,
+        attendanceRate,
+      },
+    };
+  }
+
+  function buildEkskulMonthlyResponse(
+    ekskulId: string,
+    reqMonth: string,
+    schoolDaysMode: MonthlySchoolDaysMode
+  ): MonthlyAttendanceResponse {
+    const activity = extracurricularStore.getById(ekskulId);
+    if (!activity) {
+      throw new ExtracurricularStoreError(
+        404,
+        'Kegiatan ekstrakurikuler tidak ditemukan.'
+      );
+    }
+
+    const context = buildAttendanceContext();
+    const now = new Date();
+    const fallbackMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(reqMonth.trim())
+      ? reqMonth.trim()
+      : fallbackMonth;
+
+    const sheetsByDate = attendanceStore.getEkskulMonthlySheets(month, activity.id);
+    const { days, activeDaysCount } = buildDaysListForMonth(
+      month,
+      schoolDaysMode,
+      sheetsByDate
+    );
+
+    const memberSet = new Set(activity.memberStudentIds);
+    for (const sh of Object.values(sheetsByDate)) {
+      for (const sid of Object.keys(sh?.entries || {})) {
+        memberSet.add(sid);
+      }
+    }
+
+    const allStudents = studentStore.getAllRaw();
+    const participants = allStudents
+      .filter((s) => memberSet.has(s.id))
+      .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
+    let male = 0;
+    let female = 0;
+    let totalHadir = 0;
+    let totalSakit = 0;
+    let totalIzin = 0;
+    let totalAlpa = 0;
+    let totalBelum = 0;
+
+    const rows: MonthlyAttendanceStudentRow[] = participants.map((s, idx) => {
+      const jkClean = (s.jk || '').trim().toUpperCase();
+      if (jkClean === 'L') male++;
+      if (jkClean === 'P') female++;
+
+      const statuses: Record<string, MonthlyCellStatus> = {};
+      const notes: Record<string, string> = {};
+      let hadir = 0;
+      let sakit = 0;
+      let izin = 0;
+      let alpa = 0;
+      let belum = 0;
+
+      for (const d of days) {
+        const entry = sheetsByDate[d.date]?.entries?.[s.id];
+        const rawStatus = entry?.status ?? '';
+        let cellStatus: MonthlyCellStatus;
+        if (rawStatus === 'H' || rawStatus === 'S' || rawStatus === 'I' || rawStatus === 'A') {
+          cellStatus = rawStatus;
+        } else if (d.isHoliday) {
+          cellStatus = 'LIBUR';
+        } else {
+          cellStatus = '';
+        }
+
+        statuses[d.date] = cellStatus;
+        if (entry?.note) notes[d.date] = entry.note;
+
+        if (cellStatus === 'H') {
+          hadir++;
+          totalHadir++;
+        } else if (cellStatus === 'S') {
+          sakit++;
+          totalSakit++;
+        } else if (cellStatus === 'I') {
+          izin++;
+          totalIzin++;
+        } else if (cellStatus === 'A') {
+          alpa++;
+          totalAlpa++;
+        } else if (cellStatus === '' && !d.isHoliday) {
+          belum++;
+          totalBelum++;
+        }
+      }
+
+      const recorded = hadir + sakit + izin + alpa;
+      const percentage = recorded > 0 ? Math.round((hadir / recorded) * 1000) / 10 : 0;
+
+      return {
+        id: s.id,
+        noUrut: idx + 1,
+        nisn: s.nisn || '',
+        nipd: s.nipd || '',
+        nama: s.nama || '',
+        jk: jkClean,
+        rombelSaatIni: s.rombelSaatIni || '',
+        statuses,
+        notes,
+        totals: {
+          hadir,
+          sakit,
+          izin,
+          alpa,
+          belum,
+          recorded,
+          percentage,
+        },
+      };
+    });
+
+    const totalRecorded = totalHadir + totalSakit + totalIzin + totalAlpa;
+    const attendanceRate =
+      totalRecorded > 0 ? Math.round((totalHadir / totalRecorded) * 1000) / 10 : 0;
+
+    return {
+      context,
+      targetType: 'EXTRACURRICULAR',
+      rombels: [activity.name],
+      selectedRombel: activity.name,
+      month,
+      schoolDaysMode,
+      waliKelas: {
+        rombel: activity.name,
+        teacherId: activity.pembinaTeacherId,
+        teacherName: activity.pembinaName,
+        teacherNip: activity.pembinaNip,
+      },
+      ekskul: activity,
+      days,
+      students: rows,
+      summary: {
+        totalStudents: rows.length,
+        male,
+        female,
+        activeDaysCount,
+        totalHadir,
+        totalSakit,
+        totalIzin,
+        totalAlpa,
+        totalBelum,
+        attendanceRate,
       },
     };
   }
@@ -4231,7 +4483,7 @@ async function startServer() {
           normalizeClassKey(rombel) !== normalizeClassKey(assigned)
         ) {
           res.status(403).json({
-            error: `Akses ditolak. Guru hanya dapat membuka rekap absensi kelas "${assigned}".`,
+            error: `Akses ditolak. Guru hanya dapat membuka absensi kelas "${assigned}".`,
           });
           return;
         }
@@ -4264,7 +4516,7 @@ async function startServer() {
           );
           if (!assigned) {
             res.status(403).json({
-              error: 'Anda belum memilih kelas yang dipegang di menu Profil.',
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
             });
             return;
           }
@@ -4299,6 +4551,7 @@ async function startServer() {
             rombel: targetRombel,
             entries: ((ch as { entries?: unknown }).entries ?? {}) as Record<string, any>,
             updatedBy,
+            actorRole: req.authUser?.role || 'OPERATOR',
           });
         }
 
@@ -4317,6 +4570,247 @@ async function startServer() {
     }
   );
 
+  app.post(
+    '/api/attendance/bulk',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '2mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const targetType: AttendanceTargetType =
+          body.targetType === 'EXTRACURRICULAR' ? 'EXTRACURRICULAR' : 'CLASS';
+        const status = String(body.status ?? '').trim().toUpperCase() as AttendanceStatus;
+        if (status !== 'H' && status !== 'S' && status !== 'I' && status !== 'A' && status !== '') {
+          res.status(400).json({ error: 'Kode status absensi tidak valid.' });
+          return;
+        }
+        const note = String(body.note ?? '').trim().slice(0, 200);
+        const overwriteExisting = body.overwriteExisting !== false;
+        const rawDates: string[] = (Array.isArray(body.dates) ? body.dates : [])
+          .map((d: unknown) => String(d ?? '').trim())
+          .filter((d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+        const dates: string[] = Array.from(new Set<string>(rawDates));
+        if (dates.length === 0) {
+          res.status(400).json({ error: 'Pilih minimal satu tanggal yang valid.' });
+          return;
+        }
+
+        const updatedBy = req.authUser?.fullName || req.authUser?.username || 'Pengguna';
+        const actorRole = req.authUser!.role;
+        const requestedIds: string[] = Array.isArray(body.studentIds)
+          ? body.studentIds.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
+          : [];
+
+        if (targetType === 'EXTRACURRICULAR') {
+          const ekskulId = String(body.ekskulId ?? '').trim();
+          const activity = extracurricularStore.getById(ekskulId);
+          if (!activity) {
+            res.status(404).json({ error: 'Kegiatan ekstrakurikuler tidak ditemukan.' });
+            return;
+          }
+          if (
+            actorRole === 'GURU' &&
+            !extracurricularStore.isTeacherPembina(activity, req.authUser!)
+          ) {
+            res.status(403).json({
+              error: `Akses ditolak. Anda bukan Pembina ekstrakurikuler "${activity.name}".`,
+            });
+            return;
+          }
+          const targetStudents =
+            requestedIds.length > 0
+              ? requestedIds.filter((id) => activity.memberStudentIds.includes(id))
+              : activity.memberStudentIds;
+          if (targetStudents.length === 0) {
+            res.status(400).json({ error: 'Tidak ada peserta ekstrakurikuler yang dipilih.' });
+            return;
+          }
+
+          let appliedCount = 0;
+          for (const dateIso of dates) {
+            const existing = attendanceStore.getEkskulSheet(dateIso, activity.id).sheet;
+            const entriesPatch: Record<string, AttendanceStudentEntry> = {};
+            for (const sid of targetStudents) {
+              const prev = existing?.entries?.[sid];
+              if (!overwriteExisting && prev && prev.status) continue;
+              entriesPatch[sid] = { status, note };
+              appliedCount++;
+            }
+            if (Object.keys(entriesPatch).length > 0) {
+              attendanceStore.patchEkskulSheetEntries({
+                date: dateIso,
+                ekskulId: activity.id,
+                ekskulName: activity.name,
+                pembinaTeacherId: activity.pembinaTeacherId,
+                pembinaName: activity.pembinaName,
+                pembinaNip: activity.pembinaNip,
+                entries: entriesPatch,
+                updatedBy,
+                actorRole,
+                auditAction: 'BULK_INPUT',
+                skipAudit: true,
+              });
+            }
+          }
+
+          attendanceStore.appendAuditLog({
+            actorName: updatedBy,
+            actorRole,
+            targetType: 'EXTRACURRICULAR',
+            targetId: activity.id,
+            targetName: activity.name,
+            date: dates.join(', '),
+            action: 'BULK_INPUT',
+            details: `Input massal ekskul ${activity.name} status "${status || 'Kosong'}" (${targetStudents.length} peserta x ${dates.length} tanggal)`,
+            affectedCount: appliedCount,
+          });
+          firestoreBridge.schedulePush();
+          res.json({ ok: true, appliedCount, updatedDates: dates.length });
+          return;
+        }
+
+        // CLASS target
+        let targetRombel = String(body.rombel ?? '').trim();
+        if (actorRole === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned) {
+            res.status(403).json({
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
+            });
+            return;
+          }
+          if (targetRombel && normalizeClassKey(targetRombel) !== normalizeClassKey(assigned)) {
+            res.status(403).json({
+              error: `Akses ditolak. Guru hanya dapat mengisi absensi kelas "${assigned}".`,
+            });
+            return;
+          }
+          targetRombel = assigned;
+        } else {
+          targetRombel = classAssignment.resolveCanonicalClassName(targetRombel);
+        }
+
+        if (!targetRombel) {
+          res.status(400).json({ error: 'Kelas / Rombel wajib dipilih.' });
+          return;
+        }
+
+        const selectedKey = normalizeClassKey(targetRombel);
+        const classStudents = studentStore
+          .getAllRaw()
+          .filter(
+            (s) => isStudentActive(s) && normalizeClassKey(s.rombelSaatIni) === selectedKey
+          );
+        const allowedIds = new Set(classStudents.map((s) => s.id));
+        const targetStudents =
+          requestedIds.length > 0
+            ? requestedIds.filter((id) => allowedIds.has(id))
+            : classStudents.map((s) => s.id);
+        if (targetStudents.length === 0) {
+          res.status(400).json({ error: 'Tidak ada siswa aktif pada kelas yang dipilih.' });
+          return;
+        }
+
+        let appliedCount = 0;
+        for (const dateIso of dates) {
+          const existing = attendanceStore.getSheet(dateIso, targetRombel).sheet;
+          const entriesPatch: Record<string, AttendanceStudentEntry> = {};
+          for (const sid of targetStudents) {
+            const prev = existing?.entries?.[sid];
+            if (!overwriteExisting && prev && prev.status) continue;
+            entriesPatch[sid] = { status, note };
+            appliedCount++;
+          }
+          if (Object.keys(entriesPatch).length > 0) {
+            attendanceStore.patchSheetEntries({
+              date: dateIso,
+              rombel: targetRombel,
+              entries: entriesPatch,
+              updatedBy,
+              actorRole,
+              auditAction: 'BULK_INPUT',
+              skipAudit: true,
+            });
+          }
+        }
+
+        attendanceStore.appendAuditLog({
+          actorName: updatedBy,
+          actorRole,
+          targetType: 'CLASS',
+          targetId: targetRombel,
+          targetName: targetRombel,
+          date: dates.join(', '),
+          action: 'BULK_INPUT',
+          details: `Input massal kelas ${targetRombel} status "${status || 'Kosong'}" (${targetStudents.length} siswa x ${dates.length} tanggal)`,
+          affectedCount: appliedCount,
+        });
+        firestoreBridge.schedulePush();
+        res.json({ ok: true, appliedCount, updatedDates: dates.length });
+      } catch (err) {
+        if (
+          err instanceof ClassAssignmentError ||
+          err instanceof AttendanceStoreError
+        ) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memproses input absensi massal.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/attendance/audits',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req: AuthedRequest, res) => {
+      try {
+        const targetType =
+          req.query.targetType === 'EXTRACURRICULAR'
+            ? 'EXTRACURRICULAR'
+            : req.query.targetType === 'CLASS'
+              ? 'CLASS'
+              : undefined;
+        const targetId =
+          typeof req.query.targetId === 'string' ? req.query.targetId.trim() : undefined;
+        const limit = Number.parseInt(String(req.query.limit ?? '80'), 10) || 80;
+
+        let audits = attendanceStore.listAuditLogs({
+          targetType,
+          targetId,
+          limit: req.authUser!.role === 'OPERATOR' ? limit : 200,
+        });
+
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          const myEkskulIds = new Set(
+            extracurricularStore.listForUser(req.authUser!).map((e) => e.id)
+          );
+          audits = audits
+            .filter((a) => {
+              if (a.targetType === 'CLASS') {
+                return Boolean(
+                  assigned && normalizeClassKey(a.targetId) === normalizeClassKey(assigned)
+                );
+              }
+              return myEkskulIds.has(a.targetId);
+            })
+            .slice(0, limit);
+        }
+
+        res.json({ audits });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat riwayat aktivitas absensi.' });
+      }
+    }
+  );
+
   app.get('/api/attendance/monthly/export/excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
@@ -4324,6 +4818,7 @@ async function startServer() {
       const rawDays = typeof req.query.schoolDays === 'string' ? req.query.schoolDays : '5';
       const schoolDaysMode: MonthlySchoolDaysMode =
         rawDays === '6' || rawDays === '7' ? rawDays : '5';
+      const includeRecapCols = req.query.includeRecap !== '0';
 
       let data: MonthlyAttendanceResponse;
       if (req.authUser!.role === 'GURU') {
@@ -4332,13 +4827,13 @@ async function startServer() {
         );
         if (!assigned) {
           res.status(403).json({
-            error: 'Anda belum memilih kelas yang dipegang di menu Profil.',
+            error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
           });
           return;
         }
         if (rombel.trim() && normalizeClassKey(rombel) !== normalizeClassKey(assigned)) {
           res.status(403).json({
-            error: `Akses ditolak. Guru hanya dapat mengekspor rekap absensi kelas "${assigned}".`,
+            error: `Akses ditolak. Guru hanya dapat mengekspor absensi kelas "${assigned}".`,
           });
           return;
         }
@@ -4347,12 +4842,12 @@ async function startServer() {
         data = buildMonthlyAttendanceResponse(rombel, month, schoolDaysMode);
       }
 
-      const buffer = await buildMonthlyAttendanceExcelBuffer(data);
+      const buffer = await buildMonthlyAttendanceExcelBuffer(data, { includeRecapCols });
       const safeRombel = (data.selectedRombel || 'semua')
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-+|-+$/g, '');
-      const filename = `rekap-absen-${safeRombel || 'kelas'}-${data.month}.xlsx`;
+      const filename = `daftar-hadir-${safeRombel || 'kelas'}-${data.month}.xlsx`;
 
       res.setHeader(
         'Content-Type',
@@ -4364,9 +4859,1133 @@ async function startServer() {
       );
       res.send(buffer);
     } catch {
-      res.status(500).json({ error: 'Gagal membuat file Excel rekap bulanan.' });
+      res.status(500).json({ error: 'Gagal membuat file Excel absensi bulanan.' });
     }
   });
+
+  app.get('/api/attendance/export/all-sheets-excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
+    try {
+      const month = typeof req.query.month === 'string' ? req.query.month : '';
+      const rawDays = typeof req.query.schoolDays === 'string' ? req.query.schoolDays : '5';
+      const schoolDaysMode: MonthlySchoolDaysMode =
+        rawDays === '6' || rawDays === '7' ? rawDays : '5';
+      const includeRecapCols = req.query.includeRecap === '1';
+
+      const sheetsData: Array<{ tabName: string; data: MonthlyAttendanceResponse }> = [];
+      let tabIndex = 1;
+
+      if (req.authUser!.role === 'OPERATOR') {
+        for (const r of listActiveRombels()) {
+          const data = buildMonthlyAttendanceResponse(r, month, schoolDaysMode);
+          sheetsData.push({ tabName: `${tabIndex++}. ${r}`, data });
+        }
+        for (const ex of extracurricularStore.getAllRaw()) {
+          const data = buildEkskulMonthlyResponse(ex.id, month, schoolDaysMode);
+          sheetsData.push({ tabName: `${tabIndex++}. ${ex.name}`, data });
+        }
+      } else {
+        const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+          req.authUser!
+        );
+        if (assigned) {
+          const data = buildMonthlyAttendanceResponse(assigned, month, schoolDaysMode, assigned);
+          sheetsData.push({ tabName: `${tabIndex++}. ${assigned}`, data });
+        }
+        for (const ex of extracurricularStore.listForUser(req.authUser!)) {
+          const data = buildEkskulMonthlyResponse(ex.id, month, schoolDaysMode);
+          sheetsData.push({ tabName: `${tabIndex++}. ${ex.name}`, data });
+        }
+      }
+
+      const settings = readSettings();
+      const buffer = await buildAllAttendanceWorkbookBuffer(
+        sheetsData,
+        settings.identity.schoolName || 'Sekolah',
+        { includeRecapCols }
+      );
+      const safeMonth = (month || new Date().toISOString().slice(0, 7)).replace(/[^0-9-]/g, '');
+      const filename = `daftar-hadir-lengkap-${safeMonth}.xlsx`;
+
+      res.setHeader(
+        'Content-Type',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      );
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${filename}"`
+      );
+      res.send(buffer);
+    } catch {
+      res.status(500).json({ error: 'Gagal membuat file Excel semua sheet absensi.' });
+    }
+  });
+
+  app.post(
+    '/api/attendance/import/preview',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.raw({
+      type: [
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/vnd.ms-excel',
+        'application/octet-stream',
+      ],
+      limit: '15mb',
+    }),
+    (req: AuthedRequest, res) => {
+      try {
+        const rawNameHeader = req.headers['x-filename'];
+        const filename =
+          typeof rawNameHeader === 'string'
+            ? path.basename(decodeURIComponent(rawNameHeader))
+            : 'absensi-dapodik.xlsx';
+        const lower = filename.toLowerCase();
+        if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls')) {
+          res.status(400).json({
+            error: 'Format file tidak didukung. Gunakan file XLSX atau XLS.',
+          });
+          return;
+        }
+        const buffer = req.body as Buffer;
+        if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+          res.status(400).json({ error: 'File Excel kosong atau tidak terbaca.' });
+          return;
+        }
+
+        const fallbackMonth =
+          typeof req.headers['x-fallback-month'] === 'string'
+            ? req.headers['x-fallback-month'].trim()
+            : undefined;
+
+        const preview = previewMultiSheetAttendanceExcel({
+          buffer,
+          filename,
+          students: studentStore.getAllRaw(),
+          extracurriculars: extracurricularStore.getAllRaw(),
+          fallbackMonth,
+        });
+        res.json(preview.response);
+      } catch (err) {
+        if (err instanceof AttendanceExcelImportError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membaca file Excel absensi.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/attendance/import/commit',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const previewId = String(req.body?.previewId ?? '').trim();
+        const createMissingEkskul =
+          req.authUser!.role === 'OPERATOR' && req.body?.createMissingEkskul === true;
+        const selectedSheetNames = Array.isArray(req.body?.sheetNames)
+          ? new Set(
+              req.body.sheetNames.map((s: unknown) => String(s ?? '').trim()).filter(Boolean)
+            )
+          : null;
+
+        const cached = getCachedAttendanceImportPreview(previewId);
+        if (!cached) {
+          res.status(404).json({
+            error: 'Sesi preview import absensi sudah berakhir. Silakan unggah ulang file.',
+          });
+          return;
+        }
+
+        const actorName = req.authUser?.fullName || req.authUser?.username || 'Pengguna';
+        const actorRole = req.authUser!.role;
+        const assignedClass =
+          actorRole === 'GURU'
+            ? classAssignment.getEffectiveAssignedClassForAccount(req.authUser!)
+            : '';
+
+        let importedSheets = 0;
+        let importedEntries = 0;
+        const skippedSheets: Array<{ sheetName: string; reason: string }> = [];
+
+        for (const sheet of cached.sheets) {
+          if (selectedSheetNames && !selectedSheetNames.has(sheet.sheetName)) {
+            continue;
+          }
+          if (sheet.entries.length === 0) {
+            skippedSheets.push({
+              sheetName: sheet.sheetName,
+              reason: 'Tidak ada sel kehadiran H/S/I/A yang cocok dengan data siswa.',
+            });
+            continue;
+          }
+
+          if (sheet.detectedType === 'EXTRACURRICULAR') {
+            let act =
+              (sheet.matchedTargetId
+                ? extracurricularStore.getById(sheet.matchedTargetId)
+                : null) || extracurricularStore.findByName(sheet.targetName);
+
+            if (!act && createMissingEkskul) {
+              const allTeachers = teacherStore.getAllRaw();
+              const matchedTeacher = sheet.leaderName
+                ? allTeachers.find(
+                    (t) =>
+                      t.nama.trim().toLowerCase() ===
+                      sheet.leaderName.trim().toLowerCase()
+                  )
+                : undefined;
+              act = extracurricularStore.createActivity({
+                name: sheet.targetName,
+                category: 'Ekstrakurikuler',
+                schedule: '',
+                location: '',
+                description: `Dibuat otomatis dari import sheet ${sheet.sheetName}`,
+                pembinaTeacherId: matchedTeacher?.id ?? null,
+                pembinaName: matchedTeacher?.nama || sheet.leaderName,
+                pembinaNip: matchedTeacher?.nip || '',
+                memberStudentIds: Array.from(
+                  new Set(sheet.entries.map((e) => e.studentId))
+                ),
+                active: true,
+              });
+            }
+
+            if (!act) {
+              skippedSheets.push({
+                sheetName: sheet.sheetName,
+                reason: `Ekstrakurikuler "${sheet.targetName}" belum terdaftar.`,
+              });
+              continue;
+            }
+
+            if (
+              actorRole === 'GURU' &&
+              !extracurricularStore.isTeacherPembina(act, req.authUser!)
+            ) {
+              skippedSheets.push({
+                sheetName: sheet.sheetName,
+                reason: `Anda bukan Pembina ekstrakurikuler "${act.name}".`,
+              });
+              continue;
+            }
+
+            const participantIds = Array.from(
+              new Set(sheet.entries.map((e) => e.studentId))
+            );
+            act = extracurricularStore.addMembersIfMissing(act.id, participantIds) || act;
+
+            const byDate = new Map<string, Record<string, AttendanceStudentEntry>>();
+            for (const item of sheet.entries) {
+              const map = byDate.get(item.date) || {};
+              map[item.studentId] = { status: item.status, note: item.note };
+              byDate.set(item.date, map);
+            }
+            for (const [dateIso, entries] of byDate.entries()) {
+              attendanceStore.patchEkskulSheetEntries({
+                date: dateIso,
+                ekskulId: act.id,
+                ekskulName: act.name,
+                pembinaTeacherId: act.pembinaTeacherId,
+                pembinaName: act.pembinaName,
+                pembinaNip: act.pembinaNip,
+                entries,
+                updatedBy: actorName,
+                actorRole,
+                auditAction: 'IMPORT_EXCEL',
+                skipAudit: true,
+              });
+            }
+
+            attendanceStore.appendAuditLog({
+              actorName,
+              actorRole,
+              targetType: 'EXTRACURRICULAR',
+              targetId: act.id,
+              targetName: act.name,
+              date: sheet.month,
+              action: 'IMPORT_EXCEL',
+              details: `Import Excel sheet "${sheet.sheetName}" (${sheet.entries.length} entri kehadiran)`,
+              affectedCount: sheet.entries.length,
+            });
+            importedSheets++;
+            importedEntries += sheet.entries.length;
+          } else {
+            const canonicalRombel = classAssignment.resolveCanonicalClassName(
+              sheet.targetName
+            );
+            if (!canonicalRombel) {
+              skippedSheets.push({
+                sheetName: sheet.sheetName,
+                reason: 'Nama kelas/rombel tidak terdeteksi.',
+              });
+              continue;
+            }
+            if (
+              actorRole === 'GURU' &&
+              (!assignedClass ||
+                normalizeClassKey(canonicalRombel) !== normalizeClassKey(assignedClass))
+            ) {
+              skippedSheets.push({
+                sheetName: sheet.sheetName,
+                reason: `Guru hanya berhak mengimpor absensi kelas "${assignedClass || '-'}".`,
+              });
+              continue;
+            }
+
+            const byDate = new Map<string, Record<string, AttendanceStudentEntry>>();
+            for (const item of sheet.entries) {
+              const map = byDate.get(item.date) || {};
+              map[item.studentId] = { status: item.status, note: item.note };
+              byDate.set(item.date, map);
+            }
+            for (const [dateIso, entries] of byDate.entries()) {
+              attendanceStore.patchSheetEntries({
+                date: dateIso,
+                rombel: canonicalRombel,
+                entries,
+                updatedBy: actorName,
+                actorRole,
+                auditAction: 'IMPORT_EXCEL',
+                skipAudit: true,
+              });
+            }
+
+            attendanceStore.appendAuditLog({
+              actorName,
+              actorRole,
+              targetType: 'CLASS',
+              targetId: canonicalRombel,
+              targetName: canonicalRombel,
+              date: sheet.month,
+              action: 'IMPORT_EXCEL',
+              details: `Import Excel sheet "${sheet.sheetName}" ke kelas ${canonicalRombel} (${sheet.entries.length} entri)`,
+              affectedCount: sheet.entries.length,
+            });
+            importedSheets++;
+            importedEntries += sheet.entries.length;
+          }
+        }
+
+        consumeCachedAttendanceImportPreview(previewId);
+        if (importedEntries > 0) {
+          firestoreBridge.schedulePush();
+        }
+        res.json({
+          ok: true,
+          importedSheets,
+          importedEntries,
+          skippedSheets,
+        });
+      } catch (err) {
+        if (
+          err instanceof ExtracurricularStoreError ||
+          err instanceof AttendanceStoreError
+        ) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan hasil import Excel absensi.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // EXTRACURRICULAR MASTER & ATTENDANCE ROUTES
+  // =========================================================================
+
+  app.get(
+    '/api/extracurriculars',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req: AuthedRequest, res) => {
+      try {
+        const context = buildAttendanceContext();
+        const activities = extracurricularStore.listForUser(req.authUser!);
+        const isOperator = req.authUser!.role === 'OPERATOR';
+        const teachers = isOperator
+          ? teacherStore
+              .getAllRaw()
+              .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+              .map((t) => ({
+                id: t.id,
+                nama: t.nama,
+                nip: t.nip,
+                jabatan: t.jabatan || '',
+              }))
+          : [];
+        const students = studentStore
+          .getAllRaw()
+          .filter(isStudentActive)
+          .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+          .map((s) => ({
+            id: s.id,
+            nisn: s.nisn,
+            nipd: s.nipd,
+            nama: s.nama,
+            jk: s.jk,
+            rombelSaatIni: s.rombelSaatIni,
+          }));
+
+        const payload: ExtracurricularOverviewResponse = {
+          context,
+          activities,
+          supervisedOnly: !isOperator,
+          canManageMaster: isOperator,
+          teachers,
+          students,
+        };
+        res.json(payload);
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data ekstrakurikuler.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/extracurriculars',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '2mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const pembinaId =
+          typeof body.pembinaTeacherId === 'string' && body.pembinaTeacherId.trim()
+            ? body.pembinaTeacherId.trim()
+            : null;
+        const matchedTeacher = pembinaId
+          ? teacherStore.getAllRaw().find((t) => t.id === pembinaId)
+          : undefined;
+
+        const created = extracurricularStore.createActivity({
+          name: String(body.name ?? ''),
+          category: String(body.category ?? ''),
+          schedule: String(body.schedule ?? ''),
+          location: String(body.location ?? ''),
+          description: String(body.description ?? ''),
+          pembinaTeacherId: pembinaId,
+          pembinaName: matchedTeacher?.nama || String(body.pembinaName ?? ''),
+          pembinaNip: matchedTeacher?.nip || String(body.pembinaNip ?? ''),
+          memberStudentIds: Array.isArray(body.memberStudentIds)
+            ? body.memberStudentIds
+            : [],
+          active: body.active !== false,
+        });
+
+        attendanceStore.appendAuditLog({
+          actorName: req.authUser?.fullName || 'Operator',
+          actorRole: 'OPERATOR',
+          targetType: 'EXTRACURRICULAR',
+          targetId: created.id,
+          targetName: created.name,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'MANAGE_EKSKUL',
+          details: `Menambahkan ekstrakurikuler "${created.name}" (${created.memberStudentIds.length} peserta)`,
+          affectedCount: created.memberStudentIds.length,
+        });
+        firestoreBridge.schedulePush();
+        res.status(201).json({ activity: created });
+      } catch (err) {
+        if (err instanceof ExtracurricularStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menambahkan kegiatan ekstrakurikuler.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/extracurriculars/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    express.json({ limit: '2mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const pembinaId =
+          typeof body.pembinaTeacherId === 'string' && body.pembinaTeacherId.trim()
+            ? body.pembinaTeacherId.trim()
+            : null;
+        const matchedTeacher = pembinaId
+          ? teacherStore.getAllRaw().find((t) => t.id === pembinaId)
+          : undefined;
+
+        const updated = extracurricularStore.updateActivity(req.params.id, {
+          name: String(body.name ?? ''),
+          category: String(body.category ?? ''),
+          schedule: String(body.schedule ?? ''),
+          location: String(body.location ?? ''),
+          description: String(body.description ?? ''),
+          pembinaTeacherId: pembinaId,
+          pembinaName: matchedTeacher?.nama || String(body.pembinaName ?? ''),
+          pembinaNip: matchedTeacher?.nip || String(body.pembinaNip ?? ''),
+          memberStudentIds: Array.isArray(body.memberStudentIds)
+            ? body.memberStudentIds
+            : [],
+          active: body.active !== false,
+        });
+
+        attendanceStore.appendAuditLog({
+          actorName: req.authUser?.fullName || 'Operator',
+          actorRole: 'OPERATOR',
+          targetType: 'EXTRACURRICULAR',
+          targetId: updated.id,
+          targetName: updated.name,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'MANAGE_EKSKUL',
+          details: `Memperbarui ekstrakurikuler "${updated.name}" (${updated.memberStudentIds.length} peserta)`,
+          affectedCount: updated.memberStudentIds.length,
+        });
+        firestoreBridge.schedulePush();
+        res.json({ activity: updated });
+      } catch (err) {
+        if (err instanceof ExtracurricularStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui ekstrakurikuler.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/extracurriculars/:id',
+    requireAuth,
+    requireRole('OPERATOR'),
+    (req: AuthedRequest, res) => {
+      try {
+        const removed = extracurricularStore.deleteActivity(req.params.id);
+        const removedSheetIds = attendanceStore.deleteEkskulSheetsForActivity(removed.id);
+        void firestoreBridge.deleteExtracurricular(removed.id);
+        for (const sid of removedSheetIds) {
+          void firestoreBridge.deleteAttendance(sid);
+        }
+        attendanceStore.appendAuditLog({
+          actorName: req.authUser?.fullName || 'Operator',
+          actorRole: 'OPERATOR',
+          targetType: 'EXTRACURRICULAR',
+          targetId: removed.id,
+          targetName: removed.name,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'MANAGE_EKSKUL',
+          details: `Menghapus ekstrakurikuler "${removed.name}" dan ${removedSheetIds.length} lembar absensi`,
+          affectedCount: removedSheetIds.length,
+        });
+        firestoreBridge.schedulePush();
+        res.json({ ok: true, removedSheetIds });
+      } catch (err) {
+        if (err instanceof ExtracurricularStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus ekstrakurikuler.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/extracurriculars/:id/attendance',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req: AuthedRequest, res) => {
+      try {
+        const activity = extracurricularStore.getById(req.params.id);
+        if (!activity) {
+          res.status(404).json({ error: 'Kegiatan ekstrakurikuler tidak ditemukan.' });
+          return;
+        }
+        if (
+          req.authUser!.role === 'GURU' &&
+          !extracurricularStore.isTeacherPembina(activity, req.authUser!)
+        ) {
+          res.status(403).json({
+            error: `Akses ditolak. Anda bukan Pembina ekstrakurikuler "${activity.name}".`,
+          });
+          return;
+        }
+        const month = typeof req.query.month === 'string' ? req.query.month : '';
+        const rawDays = typeof req.query.schoolDays === 'string' ? req.query.schoolDays : '7';
+        const schoolDaysMode: MonthlySchoolDaysMode =
+          rawDays === '5' || rawDays === '6' ? rawDays : '7';
+        res.json(buildEkskulMonthlyResponse(activity.id, month, schoolDaysMode));
+      } catch (err) {
+        if (err instanceof ExtracurricularStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memuat absensi ekstrakurikuler.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/extracurriculars/:id/attendance',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    express.json({ limit: '2mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const activity = extracurricularStore.getById(req.params.id);
+        if (!activity) {
+          res.status(404).json({ error: 'Kegiatan ekstrakurikuler tidak ditemukan.' });
+          return;
+        }
+        if (
+          req.authUser!.role === 'GURU' &&
+          !extracurricularStore.isTeacherPembina(activity, req.authUser!)
+        ) {
+          res.status(403).json({
+            error: `Akses ditolak. Anda bukan Pembina ekstrakurikuler "${activity.name}".`,
+          });
+          return;
+        }
+
+        const changes = Array.isArray(req.body?.changes) ? req.body.changes : [];
+        if (changes.length === 0) {
+          res.status(400).json({ error: 'Tidak ada perubahan absensi ekstrakurikuler untuk disimpan.' });
+          return;
+        }
+
+        const updatedBy = req.authUser?.fullName || req.authUser?.username || 'Pembina';
+        for (const ch of changes) {
+          if (!ch || typeof ch !== 'object') continue;
+          attendanceStore.patchEkskulSheetEntries({
+            date: String((ch as { date?: unknown }).date ?? ''),
+            ekskulId: activity.id,
+            ekskulName: activity.name,
+            pembinaTeacherId: activity.pembinaTeacherId,
+            pembinaName: activity.pembinaName,
+            pembinaNip: activity.pembinaNip,
+            entries: ((ch as { entries?: unknown }).entries ?? {}) as Record<string, any>,
+            updatedBy,
+            actorRole: req.authUser!.role,
+          });
+        }
+
+        firestoreBridge.schedulePush();
+        res.json({ ok: true, updatedDates: changes.length });
+      } catch (err) {
+        if (
+          err instanceof ExtracurricularStoreError ||
+          err instanceof AttendanceStoreError
+        ) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan absensi ekstrakurikuler.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/extracurriculars/:id/attendance/export/excel',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const activity = extracurricularStore.getById(req.params.id);
+        if (!activity) {
+          res.status(404).json({ error: 'Kegiatan ekstrakurikuler tidak ditemukan.' });
+          return;
+        }
+        if (
+          req.authUser!.role === 'GURU' &&
+          !extracurricularStore.isTeacherPembina(activity, req.authUser!)
+        ) {
+          res.status(403).json({
+            error: `Akses ditolak. Anda bukan Pembina ekstrakurikuler "${activity.name}".`,
+          });
+          return;
+        }
+
+        const month = typeof req.query.month === 'string' ? req.query.month : '';
+        const rawDays = typeof req.query.schoolDays === 'string' ? req.query.schoolDays : '7';
+        const schoolDaysMode: MonthlySchoolDaysMode =
+          rawDays === '5' || rawDays === '6' ? rawDays : '7';
+        const includeRecapCols = req.query.includeRecap !== '0';
+
+        const data = buildEkskulMonthlyResponse(activity.id, month, schoolDaysMode);
+        const buffer = await buildMonthlyAttendanceExcelBuffer(data, { includeRecapCols });
+        const safeName = activity.name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        const filename = `daftar-hadir-ekskul-${safeName || 'kegiatan'}-${data.month}.xlsx`;
+
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${filename}"`
+        );
+        res.send(buffer);
+      } catch {
+        res.status(500).json({ error: 'Gagal membuat file Excel absensi ekstrakurikuler.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // SEMESTER & ANNUAL RECAP ROUTES
+  // =========================================================================
+
+  const MONTH_LABELS_ID = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+  const MONTH_SHORT_ID = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'Mei',
+    'Jun',
+    'Jul',
+    'Agu',
+    'Sep',
+    'Okt',
+    'Nov',
+    'Des',
+  ];
+
+  function parseAcademicYearStart(academicYear: string): number {
+    const m = /(20\d{2})\s*[\/-]\s*(20\d{2})/.exec(academicYear || '');
+    if (m) return Number.parseInt(m[1], 10);
+    const single = /(20\d{2})/.exec(academicYear || '');
+    if (single) return Number.parseInt(single[1], 10);
+    const now = new Date();
+    return now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+  }
+
+  function countMonToFriUpToToday(monthIso: string, todayIso: string): number {
+    const [yStr, mStr] = monthIso.split('-');
+    const y = Number.parseInt(yStr, 10);
+    const m = Number.parseInt(mStr, 10);
+    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    let count = 0;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${monthIso}-${String(d).padStart(2, '0')}`;
+      if (iso > todayIso) break;
+      const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+      if (wd >= 1 && wd <= 5) count++;
+    }
+    return count;
+  }
+
+  function buildPeriodRecapResponse(params: {
+    user: AuthUser;
+    periodKind: 'SEMESTER' | 'ANNUAL';
+    targetType: AttendanceTargetType;
+    targetId: string;
+    academicYear: string;
+    semester: AttendanceSemester;
+  }): PeriodAttendanceRecapResponse {
+    const context = buildAttendanceContext();
+    const academicYear = params.academicYear.trim() || context.academicYear || '2026/2027';
+    const semester: AttendanceSemester =
+      params.semester === 'Genap' ? 'Genap' : 'Ganjil';
+    const startYear = parseAcademicYearStart(academicYear);
+    const endYear = startYear + 1;
+
+    const allMonths: PeriodAttendanceRecapResponse['months'] = [
+      ...[7, 8, 9, 10, 11, 12].map((mNum) => ({
+        month: `${startYear}-${String(mNum).padStart(2, '0')}`,
+        label: `${MONTH_LABELS_ID[mNum - 1]} ${startYear}`,
+        shortLabel: `${MONTH_SHORT_ID[mNum - 1]} ${String(startYear).slice(-2)}`,
+        semester: 'Ganjil' as AttendanceSemester,
+      })),
+      ...[1, 2, 3, 4, 5, 6].map((mNum) => ({
+        month: `${endYear}-${String(mNum).padStart(2, '0')}`,
+        label: `${MONTH_LABELS_ID[mNum - 1]} ${endYear}`,
+        shortLabel: `${MONTH_SHORT_ID[mNum - 1]} ${String(endYear).slice(-2)}`,
+        semester: 'Genap' as AttendanceSemester,
+      })),
+    ];
+
+    const months =
+      params.periodKind === 'ANNUAL'
+        ? allMonths
+        : allMonths.filter((m) => m.semester === semester);
+
+    // Build available targets per RBAC
+    const availableTargets: RecapTargetOption[] = [];
+    if (params.targetType === 'EXTRACURRICULAR') {
+      const list = extracurricularStore.listForUser(params.user);
+      for (const act of list) {
+        availableTargets.push({
+          id: act.id,
+          label: act.name,
+          targetType: 'EXTRACURRICULAR',
+          leaderName: act.pembinaName,
+          leaderNip: act.pembinaNip,
+        });
+      }
+    } else {
+      const allRawRombels = listActiveRombels();
+      const allowedRombels =
+        params.user.role === 'OPERATOR'
+          ? allRawRombels
+          : (() => {
+              const assigned = classAssignment.getEffectiveAssignedClassForAccount(params.user);
+              return assigned ? [assigned] : [];
+            })();
+      for (const r of allowedRombels) {
+        const hm = attendanceStore.getSheet(new Date().toISOString().slice(0, 10), r).homeroom;
+        availableTargets.push({
+          id: r,
+          label: r,
+          targetType: 'CLASS',
+          leaderName: hm.teacherName,
+          leaderNip: hm.teacherNip,
+        });
+      }
+    }
+
+    const matchedTarget =
+      availableTargets.find(
+        (t) =>
+          t.id === params.targetId ||
+          normalizeClassKey(t.id) === normalizeClassKey(params.targetId)
+      ) || availableTargets[0] || null;
+
+    if (!matchedTarget) {
+      return {
+        periodKind: params.periodKind,
+        context,
+        targetType: params.targetType,
+        availableTargets: [],
+        selectedTargetId: '',
+        selectedTargetLabel: '',
+        leaderLabel: params.targetType === 'EXTRACURRICULAR' ? 'Pembina' : 'Wali Kelas',
+        leaderName: '',
+        leaderNip: '',
+        academicYear,
+        semester,
+        months,
+        students: [],
+        summary: {
+          totalStudents: 0,
+          male: 0,
+          female: 0,
+          totalHadir: 0,
+          totalSakit: 0,
+          totalIzin: 0,
+          totalAlpa: 0,
+          totalBelum: 0,
+          attendanceRate: 0,
+        },
+      };
+    }
+
+    const monthStrings = months.map((m) => m.month);
+    const todayIso = getTodayJakartaIso();
+    const allStudents = studentStore.getAllRaw();
+    let participants: typeof allStudents = [];
+    let sheetsByMonth: Record<string, Record<string, { entries: Record<string, AttendanceStudentEntry> }>> = {};
+
+    if (params.targetType === 'EXTRACURRICULAR') {
+      const activity = extracurricularStore.getById(matchedTarget.id);
+      sheetsByMonth = attendanceStore.getEkskulSheetsInMonths(monthStrings, matchedTarget.id);
+      const memberSet = new Set(activity?.memberStudentIds || []);
+      for (const monthMap of Object.values(sheetsByMonth)) {
+        for (const sh of Object.values(monthMap)) {
+          for (const sid of Object.keys(sh.entries || {})) {
+            memberSet.add(sid);
+          }
+        }
+      }
+      participants = allStudents
+        .filter((s) => memberSet.has(s.id))
+        .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+    } else {
+      const classRes = attendanceStore.getClassSheetsInMonths(monthStrings, matchedTarget.id);
+      sheetsByMonth = classRes.sheetsByMonth;
+      const recordedIds = new Set<string>();
+      for (const monthMap of Object.values(sheetsByMonth)) {
+        for (const sh of Object.values(monthMap)) {
+          for (const sid of Object.keys(sh.entries || {})) {
+            recordedIds.add(sid);
+          }
+        }
+      }
+      const key = normalizeClassKey(matchedTarget.id);
+      participants = allStudents
+        .filter(
+          (s) =>
+            normalizeClassKey(s.rombelSaatIni) === key &&
+            (isStudentActive(s) || recordedIds.has(s.id))
+        )
+        .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+    }
+
+    let male = 0;
+    let female = 0;
+    let grandH = 0;
+    let grandS = 0;
+    let grandI = 0;
+    let grandA = 0;
+    let grandBelum = 0;
+
+    const studentRows: RecapStudentRow[] = participants.map((s, idx) => {
+      const jkClean = (s.jk || '').trim().toUpperCase();
+      if (jkClean === 'L') male++;
+      if (jkClean === 'P') female++;
+
+      const monthlyBreakdown: Record<string, RecapMonthCell> = {};
+      const sem1 = { hadir: 0, sakit: 0, izin: 0, alpa: 0, belum: 0, recorded: 0, percentage: 0 };
+      const sem2 = { hadir: 0, sakit: 0, izin: 0, alpa: 0, belum: 0, recorded: 0, percentage: 0 };
+      let h = 0;
+      let sa = 0;
+      let i = 0;
+      let a = 0;
+      let belumTotal = 0;
+
+      for (const m of months) {
+        const monthSheets = sheetsByMonth[m.month] || {};
+        let mh = 0;
+        let ms = 0;
+        let mi = 0;
+        let ma = 0;
+        const recordedDaysInMonth = new Set<string>();
+
+        for (const [dateIso, sh] of Object.entries(monthSheets)) {
+          const entry = sh.entries?.[s.id];
+          if (!entry || !entry.status) continue;
+          recordedDaysInMonth.add(dateIso);
+          if (entry.status === 'H') mh++;
+          else if (entry.status === 'S') ms++;
+          else if (entry.status === 'I') mi++;
+          else if (entry.status === 'A') ma++;
+        }
+
+        const mRecorded = mh + ms + mi + ma;
+        const activeWeekdaysSoFar = countMonToFriUpToToday(m.month, todayIso);
+        const mBelum = Math.max(0, activeWeekdaysSoFar - mRecorded);
+        const mPct = mRecorded > 0 ? Math.round((mh / mRecorded) * 1000) / 10 : 0;
+
+        monthlyBreakdown[m.month] = {
+          hadir: mh,
+          sakit: ms,
+          izin: mi,
+          alpa: ma,
+          belum: mBelum,
+          recorded: mRecorded,
+          percentage: mPct,
+        };
+
+        const semBucket = m.semester === 'Ganjil' ? sem1 : sem2;
+        semBucket.hadir += mh;
+        semBucket.sakit += ms;
+        semBucket.izin += mi;
+        semBucket.alpa += ma;
+        semBucket.belum += mBelum;
+        semBucket.recorded += mRecorded;
+
+        h += mh;
+        sa += ms;
+        i += mi;
+        a += ma;
+        belumTotal += mBelum;
+      }
+
+      sem1.percentage =
+        sem1.recorded > 0 ? Math.round((sem1.hadir / sem1.recorded) * 1000) / 10 : 0;
+      sem2.percentage =
+        sem2.recorded > 0 ? Math.round((sem2.hadir / sem2.recorded) * 1000) / 10 : 0;
+
+      const recorded = h + sa + i + a;
+      const percentage = recorded > 0 ? Math.round((h / recorded) * 1000) / 10 : 0;
+
+      grandH += h;
+      grandS += sa;
+      grandI += i;
+      grandA += a;
+      grandBelum += belumTotal;
+
+      return {
+        id: s.id,
+        noUrut: idx + 1,
+        nisn: s.nisn || '',
+        nipd: s.nipd || '',
+        nama: s.nama || '',
+        jk: jkClean,
+        rombelSaatIni: s.rombelSaatIni || '',
+        monthlyBreakdown,
+        semester1: sem1,
+        semester2: sem2,
+        totals: {
+          hadir: h,
+          sakit: sa,
+          izin: i,
+          alpa: a,
+          belum: belumTotal,
+          recorded,
+          percentage,
+        },
+      };
+    });
+
+    const totalRecorded = grandH + grandS + grandI + grandA;
+    const attendanceRate =
+      totalRecorded > 0 ? Math.round((grandH / totalRecorded) * 1000) / 10 : 0;
+
+    return {
+      periodKind: params.periodKind,
+      context,
+      targetType: params.targetType,
+      availableTargets,
+      selectedTargetId: matchedTarget.id,
+      selectedTargetLabel: matchedTarget.label,
+      leaderLabel: params.targetType === 'EXTRACURRICULAR' ? 'Pembina' : 'Wali Kelas',
+      leaderName: matchedTarget.leaderName,
+      leaderNip: matchedTarget.leaderNip,
+      academicYear,
+      semester,
+      months,
+      students: studentRows,
+      summary: {
+        totalStudents: studentRows.length,
+        male,
+        female,
+        totalHadir: grandH,
+        totalSakit: grandS,
+        totalIzin: grandI,
+        totalAlpa: grandA,
+        totalBelum: grandBelum,
+        attendanceRate,
+      },
+    };
+  }
+
+  app.get(
+    '/api/attendance/recap/period',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req: AuthedRequest, res) => {
+      try {
+        const periodKind = req.query.periodKind === 'ANNUAL' ? 'ANNUAL' : 'SEMESTER';
+        const targetType: AttendanceTargetType =
+          req.query.targetType === 'EXTRACURRICULAR' ? 'EXTRACURRICULAR' : 'CLASS';
+        const targetId = typeof req.query.targetId === 'string' ? req.query.targetId : '';
+        const academicYear =
+          typeof req.query.academicYear === 'string' ? req.query.academicYear : '';
+        const semester: AttendanceSemester =
+          req.query.semester === 'Genap' ? 'Genap' : 'Ganjil';
+
+        const recap = buildPeriodRecapResponse({
+          user: req.authUser!,
+          periodKind,
+          targetType,
+          targetId,
+          academicYear,
+          semester,
+        });
+        res.json(recap);
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat rekap absensi periode.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/attendance/recap/period/export/excel',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const periodKind = req.query.periodKind === 'ANNUAL' ? 'ANNUAL' : 'SEMESTER';
+        const targetType: AttendanceTargetType =
+          req.query.targetType === 'EXTRACURRICULAR' ? 'EXTRACURRICULAR' : 'CLASS';
+        const targetId = typeof req.query.targetId === 'string' ? req.query.targetId : '';
+        const academicYear =
+          typeof req.query.academicYear === 'string' ? req.query.academicYear : '';
+        const semester: AttendanceSemester =
+          req.query.semester === 'Genap' ? 'Genap' : 'Ganjil';
+
+        const recap = buildPeriodRecapResponse({
+          user: req.authUser!,
+          periodKind,
+          targetType,
+          targetId,
+          academicYear,
+          semester,
+        });
+        const buffer = await buildPeriodRecapExcelBuffer(recap);
+        const safeTarget = (recap.selectedTargetLabel || 'semua')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        const filename = `rekap-${periodKind === 'ANNUAL' ? 'tahunan' : `semester-${semester.toLowerCase()}`}-${safeTarget}.xlsx`;
+
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${filename}"`
+        );
+        res.send(buffer);
+      } catch {
+        res.status(500).json({ error: 'Gagal membuat file Excel rekap absensi.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/students/:id/attendance-summary',
+    requireAuth,
+    requireRoles('OPERATOR', 'GURU'),
+    (req: AuthedRequest, res) => {
+      try {
+        const student = studentStore.getAllRaw().find((s) => s.id === req.params.id);
+        if (!student) {
+          res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+          return;
+        }
+        const allEkskuls = extracurricularStore.getAllRaw();
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          const inAssignedClass = Boolean(
+            assigned &&
+              normalizeClassKey(student.rombelSaatIni) === normalizeClassKey(assigned)
+          );
+          const inSupervisedEkskul = allEkskuls.some(
+            (ex) =>
+              ex.memberStudentIds.includes(student.id) &&
+              extracurricularStore.isTeacherPembina(ex, req.authUser!)
+          );
+          if (!inAssignedClass && !inSupervisedEkskul) {
+            res.status(403).json({
+              error: 'Akses ditolak. Siswa berada di luar rombel maupun binaan Anda.',
+            });
+            return;
+          }
+        }
+        res.json(attendanceStore.getStudentAttendanceSummary(student.id, allEkskuls));
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat ringkasan absensi siswa.' });
+      }
+    }
+  );
 
   app.get('/api/attendance/export/excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
     try {
@@ -4390,7 +6009,7 @@ async function startServer() {
         );
         if (!assigned) {
           res.status(403).json({
-            error: 'Anda belum memilih kelas yang dipegang di menu Profil.',
+            error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
           });
           return;
         }
@@ -4438,9 +6057,20 @@ async function startServer() {
     '/api/attendance/:id',
     requireAuth,
     requireRole('OPERATOR'),
-    (req, res) => {
+    (req: AuthedRequest, res) => {
       try {
         attendanceStore.deleteSheet(req.params.id);
+        attendanceStore.appendAuditLog({
+          actorName: req.authUser?.fullName || 'Operator',
+          actorRole: 'OPERATOR',
+          targetType: 'CLASS',
+          targetId: req.params.id,
+          targetName: req.params.id,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'DELETE_SHEET',
+          details: `Menghapus lembar absensi ID ${req.params.id}`,
+          affectedCount: 1,
+        });
         void firestoreBridge.deleteAttendance(req.params.id);
         res.json({ ok: true });
       } catch (err) {
@@ -4926,6 +6556,7 @@ async function startServer() {
         letters: restored.letters,
         sppds: restored.sppds,
         attendance: restored.attendance,
+        extracurriculars: restored.extracurriculars,
         agendas: restored.agendas,
         notifications: restored.notifications,
         kgb: restored.kgb,
@@ -6431,7 +8062,7 @@ async function startServer() {
             if (!parsed.valid) {
               throw new NipdValidationError(
                 400,
-                'NIPD perbaikan harus tepat 10 digit dengan awalan kode tahun ajaran yang valid (contoh: 2122010030 atau 2627-01-0001) dan nomor urut 0001–9999.'
+                'NIPD perbaikan harus berupa angka yang diawali kode tahun ajaran 4 digit yang valid (contoh: 2627-01-0001, 2627010001, atau 212201030).'
               );
             }
             const nextKey = canonicalNipdKey(nextNipd);
@@ -6631,11 +8262,16 @@ async function startServer() {
         }
 
         const settings = readSettings();
+        const attendanceSummary = attendanceStore.getStudentAttendanceSummary(
+          student.id,
+          extracurricularStore.getAllRaw()
+        );
 
         res.json({
           student,
           schoolName: settings.identity.schoolName || '',
           academicYear: settings.identity.academicYear || '',
+          attendanceSummary,
         });
       } catch {
         res.status(500).json({ error: 'Gagal memuat portal siswa.' });

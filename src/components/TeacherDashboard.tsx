@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { AlertCircle, BookOpen, LogOut } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, BookOpen, LogOut, Sparkles } from 'lucide-react';
 import type { AuthUser, PublicSchoolInfo } from '../types/auth';
+import { getExtracurricularOverview } from '../lib/attendanceApi';
 import { SchoolHeader } from './SchoolHeader';
 import { GURU_MENU_ITEMS, MenuGrid, MenuItem } from './MenuGrid';
 import { AdminAvatarIcon } from './MenuIcons';
@@ -29,7 +30,24 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   loggingOut = false,
 }) => {
   const [guideOpen, setGuideOpen] = useState(false);
+  const [supervisedEkskuls, setSupervisedEkskuls] = useState<string[]>([]);
   const assignedClass = (user.assignedClass || '').trim();
+
+  useEffect(() => {
+    let mounted = true;
+    getExtracurricularOverview()
+      .then((res) => {
+        if (mounted) {
+          setSupervisedEkskuls(res.activities.map((a) => a.name));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, [refreshSignal]);
+
+  const hasPembina = supervisedEkskuls.length > 0;
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -63,18 +81,29 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                 </span>
                 <span
                   className={`text-xs font-bold whitespace-nowrap ${
-                    assignedClass ? 'text-[#1D63D8]' : 'text-amber-700'
+                    assignedClass || hasPembina ? 'text-[#1D63D8]' : 'text-amber-700'
                   }`}
                 >
                   {assignedClass
                     ? `Kelas ${assignedClass}`
-                    : 'Belum Pilih Kelas'}
+                    : hasPembina
+                      ? `Pembina: ${supervisedEkskuls.join(', ')}`
+                      : 'Belum Pilih Kelas'}
                 </span>
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-slate-600 tabular-nums">
                 <span>NIP: {user.nip || '-'}</span>
                 <span aria-hidden="true">·</span>
                 <span className="truncate">{user.username}</span>
+                {assignedClass && hasPembina && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-800 font-semibold">
+                      <Sparkles className="w-3 h-3" />
+                      Pembina {supervisedEkskuls.join(', ')}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           </div>
@@ -100,7 +129,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </div>
         </div>
 
-        {!assignedClass && (
+        {!assignedClass && !hasPembina && (
           <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             <div className="flex items-center gap-2 min-w-0">
               <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />

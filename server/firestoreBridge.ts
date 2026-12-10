@@ -22,11 +22,14 @@ import {
   type SppdTransitStage,
 } from '../src/types/sppd.ts';
 import type {
+  AttendanceAuditLogEntry,
   AttendanceSheetRecord,
   AttendanceStatus,
   AttendanceStorePayload,
   AttendanceStudentEntry,
   ClassHomeroomAssignment,
+  ExtracurricularActivity,
+  ExtracurricularSheetRecord,
 } from '../src/types/attendance.ts';
 import {
   DEFAULT_AGENDA_CATEGORIES,
@@ -126,6 +129,7 @@ const __dirname = path.dirname(__filename);
 const SCHOOL_ID = 'main';
 const DEFAULT_OWNER_UID = 'server_admin';
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
+const ATTENDANCE_AUDIT_DOC_ID = 'attendance_audit_latest';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
 const KGB_CONFIG_DOC_ID = 'kgb_config';
 const NIPD_CONFIG_DOC_ID = 'nipd_config';
@@ -159,6 +163,7 @@ export interface BridgeSnapshotPayload {
   letters: LetterRecord[];
   sppds?: SppdRecord[];
   attendance: AttendanceStorePayload;
+  extracurriculars?: ExtracurricularActivity[];
   agendas: AgendaStoreSnapshot;
   notifications: AdminNotificationStoreSnapshot;
   kgb: KgbStoreSnapshot;
@@ -186,6 +191,7 @@ export interface BridgeRestoreIncoming {
   letters: LetterRecord[];
   sppds?: SppdRecord[];
   attendance: AttendanceStorePayload;
+  extracurriculars?: ExtracurricularActivity[];
   agendas: AgendaStoreSnapshot;
   notifications: AdminNotificationStoreSnapshot;
   kgb: KgbStoreSnapshot;
@@ -355,6 +361,8 @@ function buildSchoolPayload(
     department: cut(settings.identity?.department, 200),
     address: cut(settings.identity?.address, 300),
     academicYear: cut(settings.identity?.academicYear, 40),
+    semester: settings.identity?.semester === 'Genap' ? 'Genap' : 'Ganjil',
+    paperSize: settings.identity?.paperSize === 'F4' ? 'F4' : 'A4',
     principalName: cut(settings.principal?.name, 150),
     principalPosition: cut(settings.principal?.position, 150),
     principalNip: cut(settings.principal?.nip, 40),
@@ -779,6 +787,117 @@ function buildAttendanceSheetPayload(
     entries: cleanEntries,
     clientCreatedAt: cut(sheet.createdAt, 64),
     clientUpdatedAt: cut(sheet.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function buildEkskulSheetPayload(
+  sheet: ExtracurricularSheetRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const cleanEntries: Record<string, { status: AttendanceStatus; note: string }> = {};
+  let count = 0;
+  for (const [studentId, entry] of Object.entries(sheet.entries || {})) {
+    if (count >= 300) break;
+    const cleanId = cut(studentId, 128).trim();
+    if (!cleanId || !entry) continue;
+    cleanEntries[cleanId] = {
+      status: sanitizeAttendanceStatus(entry.status),
+      note: cut(entry.note, 200),
+    };
+    count++;
+  }
+
+  return {
+    ownerUid,
+    id: cut(sheet.id, 128),
+    kind: 'EKSKUL_SHEET',
+    date: cut(sheet.date, 40),
+    rombel: cut(sheet.ekskulId, 128),
+    waliKelasId: cut(sheet.pembinaTeacherId, 128),
+    waliKelasName: cut(sheet.pembinaName || sheet.ekskulName, 160),
+    waliKelasNip: cut(sheet.pembinaNip, 50),
+    updatedBy: cut(sheet.updatedBy, 150) || 'Pembina',
+    entries: cleanEntries,
+    clientCreatedAt: cut(sheet.createdAt, 64),
+    clientUpdatedAt: cut(sheet.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function computeAuditsVersion(audits: AttendanceAuditLogEntry[]): string {
+  const top = audits[0];
+  return `${audits.length}:${cut(top?.id, 32)}:${cut(top?.timestamp, 24)}`.slice(0, 64);
+}
+
+function buildAttendanceAuditBatchPayload(
+  audits: AttendanceAuditLogEntry[],
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const entries: Record<string, Record<string, unknown>> = {};
+  for (const a of (audits || []).slice(0, 150)) {
+    if (!a?.id) continue;
+    entries[cut(a.id, 128)] = {
+      id: cut(a.id, 128),
+      timestamp: cut(a.timestamp, 64),
+      actorName: cut(a.actorName, 140),
+      actorRole: cut(a.actorRole, 30),
+      targetType: a.targetType === 'EXTRACURRICULAR' ? 'EXTRACURRICULAR' : 'CLASS',
+      targetId: cut(a.targetId, 128),
+      targetName: cut(a.targetName, 160),
+      date: cut(a.date, 40),
+      action: cut(a.action, 40),
+      details: cut(a.details, 400),
+      affectedCount: Math.max(0, Math.round(Number(a.affectedCount) || 0)),
+    };
+  }
+  return {
+    ownerUid,
+    id: ATTENDANCE_AUDIT_DOC_ID,
+    kind: 'AUDIT_BATCH',
+    date: '',
+    rombel: 'AUDIT',
+    waliKelasId: '',
+    waliKelasName: '',
+    waliKelasNip: '',
+    updatedBy: 'System',
+    entries,
+    clientCreatedAt: 'audits',
+    clientUpdatedAt: computeAuditsVersion(audits),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function buildExtracurricularPayload(
+  act: ExtracurricularActivity,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  const cleanMembers = Array.isArray(act.memberStudentIds)
+    ? Array.from(
+        new Set(act.memberStudentIds.map((m) => cut(m, 128).trim()).filter(Boolean))
+      ).slice(0, 500)
+    : [];
+  return {
+    ownerUid,
+    id: cut(act.id, 128),
+    name: cut(act.name, 160) || 'Ekstrakurikuler',
+    category: cut(act.category, 100),
+    schedule: cut(act.schedule, 160),
+    location: cut(act.location, 160),
+    description: cut(act.description, 400),
+    pembinaTeacherId: cut(act.pembinaTeacherId, 128),
+    pembinaName: cut(act.pembinaName, 160),
+    pembinaNip: cut(act.pembinaNip, 50),
+    memberStudentIds: cleanMembers,
+    active: act.active !== false,
+    clientCreatedAt: cut(act.createdAt, 64),
+    clientUpdatedAt: cut(act.updatedAt, 64),
     createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   };
@@ -1607,6 +1726,97 @@ function fromCloudAttendanceSheet(data: DocumentData): AttendanceSheetRecord {
     waliKelasNip: String(data.waliKelasNip ?? ''),
     entries,
     updatedBy: String(data.updatedBy ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function fromCloudEkskulSheet(
+  data: DocumentData,
+  ekskulNameMap: Map<string, string>
+): ExtracurricularSheetRecord {
+  const rawEntries = (data.entries || {}) as Record<
+    string,
+    Partial<AttendanceStudentEntry>
+  >;
+  const entries: Record<string, AttendanceStudentEntry> = {};
+  for (const [studentId, entry] of Object.entries(rawEntries)) {
+    if (!studentId || !entry) continue;
+    entries[studentId] = {
+      status: sanitizeAttendanceStatus(entry.status),
+      note: String(entry.note ?? ''),
+    };
+  }
+  const ekskulId = String(data.rombel ?? '').trim();
+  return {
+    id: String(data.id ?? ''),
+    ekskulId,
+    ekskulName: ekskulNameMap.get(ekskulId) || String(data.waliKelasName ?? ''),
+    date: String(data.date ?? ''),
+    pembinaTeacherId:
+      typeof data.waliKelasId === 'string' && data.waliKelasId.trim()
+        ? data.waliKelasId.trim()
+        : null,
+    pembinaName: String(data.waliKelasName ?? ''),
+    pembinaNip: String(data.waliKelasNip ?? ''),
+    entries,
+    updatedBy: String(data.updatedBy ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function fromCloudAttendanceAuditBatch(
+  data: DocumentData
+): AttendanceAuditLogEntry[] {
+  const raw = (data.entries || {}) as Record<string, Record<string, unknown>>;
+  const list: AttendanceAuditLogEntry[] = [];
+  for (const [id, item] of Object.entries(raw)) {
+    if (!id || !item || typeof item !== 'object') continue;
+    list.push({
+      id: String(item.id ?? id),
+      timestamp: String(item.timestamp ?? ''),
+      actorName: String(item.actorName ?? 'Pengguna'),
+      actorRole: String(item.actorRole ?? 'OPERATOR'),
+      targetType:
+        item.targetType === 'EXTRACURRICULAR' ? 'EXTRACURRICULAR' : 'CLASS',
+      targetId: String(item.targetId ?? ''),
+      targetName: String(item.targetName ?? ''),
+      date: String(item.date ?? ''),
+      action: String(item.action ?? 'PATCH_MONTHLY') as AttendanceAuditLogEntry['action'],
+      details: String(item.details ?? ''),
+      affectedCount: Math.max(0, Number(item.affectedCount ?? 0) || 0),
+    });
+  }
+  return list.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+}
+
+function fromCloudExtracurricularDoc(
+  data: DocumentData
+): ExtracurricularActivity | null {
+  const id = String(data.id ?? '').trim();
+  const name = String(data.name ?? '').trim();
+  if (!id || !name) return null;
+  const members = Array.isArray(data.memberStudentIds)
+    ? Array.from(
+        new Set(data.memberStudentIds.map((m) => String(m ?? '').trim()).filter(Boolean))
+      )
+    : [];
+  return {
+    id,
+    name,
+    category: String(data.category ?? ''),
+    schedule: String(data.schedule ?? ''),
+    location: String(data.location ?? ''),
+    description: String(data.description ?? ''),
+    pembinaTeacherId:
+      typeof data.pembinaTeacherId === 'string' && data.pembinaTeacherId.trim()
+        ? data.pembinaTeacherId.trim()
+        : null,
+    pembinaName: String(data.pembinaName ?? ''),
+    pembinaNip: String(data.pembinaNip ?? ''),
+    memberStudentIds: members,
+    active: data.active !== false,
     createdAt: String(data.clientCreatedAt ?? ''),
     updatedAt: String(data.clientUpdatedAt ?? ''),
   };
@@ -3216,6 +3426,7 @@ export function createFirestoreBridge(deps: {
         nipdHistoryMap,
         proposalsMap,
         notulenMap,
+        extracurricularsMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -3242,6 +3453,7 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'nipdHistory'),
         fetchCollectionMap(db, 'proposals'),
         fetchCollectionMap(db, 'notulen'),
+        fetchCollectionMap(db, 'extracurriculars'),
       ]);
 
       let restoredCount = 0;
@@ -3309,8 +3521,20 @@ export function createFirestoreBridge(deps: {
           }
         });
 
+        const extracurriculars: ExtracurricularActivity[] = [];
+        const ekskulNameMap = new Map<string, string>();
+        extracurricularsMap.forEach((val) => {
+          const parsed = fromCloudExtracurricularDoc(val);
+          if (parsed) {
+            extracurriculars.push(parsed);
+            ekskulNameMap.set(parsed.id, parsed.name);
+          }
+        });
+
         let homerooms: Record<string, ClassHomeroomAssignment> = {};
         const sheets: AttendanceSheetRecord[] = [];
+        const ekskulSheets: ExtracurricularSheetRecord[] = [];
+        let attendanceAudits: AttendanceAuditLogEntry[] = [];
         attendanceMap.forEach((val, docId) => {
           if (val.kind === 'HOMEROOM_MAP' || docId === HOMEROOM_DOC_ID) {
             homerooms = { ...homerooms, ...fromCloudHomeroomMap(val) };
@@ -3319,6 +3543,19 @@ export function createFirestoreBridge(deps: {
             if (parsed.id && parsed.date && parsed.rombel) {
               sheets.push(parsed);
             }
+          } else if (val.kind === 'EKSKUL_SHEET') {
+            const parsed = fromCloudEkskulSheet(val, ekskulNameMap);
+            if (parsed.id && parsed.date && parsed.ekskulId) {
+              ekskulSheets.push(parsed);
+            }
+          } else if (
+            val.kind === 'AUDIT_BATCH' ||
+            docId === ATTENDANCE_AUDIT_DOC_ID
+          ) {
+            attendanceAudits = [
+              ...attendanceAudits,
+              ...fromCloudAttendanceAuditBatch(val),
+            ];
           }
         });
 
@@ -3493,6 +3730,8 @@ export function createFirestoreBridge(deps: {
             department: String(sd.department ?? ''),
             address: String(sd.address ?? ''),
             academicYear: String(sd.academicYear ?? ''),
+            semester: sd.semester === 'Genap' ? 'Genap' : 'Ganjil',
+            paperSize: sd.paperSize === 'F4' ? 'F4' : 'A4',
           },
           principal: {
             name: String(sd.principalName ?? ''),
@@ -3522,7 +3761,13 @@ export function createFirestoreBridge(deps: {
           teachers,
           letters,
           sppds,
-          attendance: { homerooms, sheets },
+          attendance: {
+            homerooms,
+            sheets,
+            ekskulSheets,
+            audits: attendanceAudits,
+          },
+          extracurriculars,
           agendas: { config: agendaConfig, items: agendaItems },
           notifications: { items: notifications, deletedIds: [] },
           kgb: {
@@ -3570,6 +3815,8 @@ export function createFirestoreBridge(deps: {
         (snapshot.sppds || []).length > 0 ||
         Object.keys(snapshot.attendance.homerooms || {}).length > 0 ||
         (snapshot.attendance.sheets || []).length > 0 ||
+        (snapshot.attendance.ekskulSheets || []).length > 0 ||
+        (snapshot.extracurriculars || []).length > 0 ||
         (snapshot.agendas.items || []).length > 0 ||
         (snapshot.notifications.items || []).length > 0 ||
         (snapshot.kgb.items || []).length > 0 ||
@@ -3759,6 +4006,54 @@ export function createFirestoreBridge(deps: {
             ref: schoolRef.collection('attendance').doc(sheet.id),
             data: buildAttendanceSheetPayload(
               sheet,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const eksSheet of snapshot.attendance?.ekskulSheets || []) {
+          if (!eksSheet?.id) continue;
+          const prev = attendanceMap.get(eksSheet.id);
+          if (prev && prev.clientUpdatedAt === eksSheet.updatedAt) {
+            continue;
+          }
+          ops.push({
+            ref: schoolRef.collection('attendance').doc(eksSheet.id),
+            data: buildEkskulSheetPayload(
+              eksSheet,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        const attAudits = snapshot.attendance?.audits || [];
+        if (attAudits.length > 0) {
+          const prevAud = attendanceMap.get(ATTENDANCE_AUDIT_DOC_ID);
+          const nextAudVer = computeAuditsVersion(attAudits);
+          if (!prevAud || prevAud.clientUpdatedAt !== nextAudVer) {
+            ops.push({
+              ref: schoolRef.collection('attendance').doc(ATTENDANCE_AUDIT_DOC_ID),
+              data: buildAttendanceAuditBatchPayload(
+                attAudits,
+                String(prevAud?.ownerUid || ownerUid),
+                prevAud?.createdAt
+              ),
+            });
+          }
+        }
+
+        for (const act of snapshot.extracurriculars || []) {
+          if (!act?.id || !act?.name) continue;
+          const prev = extracurricularsMap.get(act.id);
+          if (prev && prev.clientUpdatedAt === act.updatedAt) {
+            continue;
+          }
+          ops.push({
+            ref: schoolRef.collection('extracurriculars').doc(act.id),
+            data: buildExtracurricularPayload(
+              act,
               String(prev?.ownerUid || ownerUid),
               prev?.createdAt
             ),
@@ -4603,6 +4898,7 @@ export function createFirestoreBridge(deps: {
     deleteWorkLink: (id: string) => deleteDoc('workLinks', id),
     deleteProposal: (id: string) => deleteDoc('proposals', id),
     deleteNotulen: (id: string) => deleteDoc('notulen', id),
+    deleteExtracurricular: (id: string) => deleteDoc('extracurriculars', id),
     deleteStudentsBulk,
     deleteAccountsBulk,
   };

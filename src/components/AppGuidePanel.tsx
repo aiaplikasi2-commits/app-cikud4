@@ -73,9 +73,9 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
     title: '3. Menu Tanpa NIPD, Generator NIPD & Validasi Dapodik',
     connectedTo: ['Tanpa NIPD', 'Data Siswa', 'Rekap Mutasi', 'Surat Diterima'],
     steps: [
-      'Format standar NIPD baru adalah 10 digit TTTT-KK-NNNN (contoh: 2627-01-0001 untuk TA 2026/2027, kelas awal 01, urut 0001). NIPD bersifat permanen dan tidak berubah saat siswa naik kelas.',
-      'NIPD 10 digit yang berawalan tahun ajaran valid (2122, 2223, 2324, 2425, 2526, 2627, dst.) dinyatakan VALID.',
-      'NIPD kosong, panjang selain 10 digit, NIPD yang tidak berawalan tahun pelajaran valid, serta NIPD ganda antar siswa otomatis ditandai INVALID dan langsung masuk ke Menu Tanpa NIPD.',
+      'Format standar generator NIPD baru adalah 10 digit TTTT-KK-NNNN (contoh: 2627-01-0001 untuk TA 2026/2027, kelas awal 01, urut 0001). NIPD bersifat permanen dan tidak berubah saat siswa naik kelas.',
+      'NIPD lama kurang dari 10 digit (misal 9 digit 212201030 atau format pendek lainnya) tetap dinyatakan VALID selama berawalan kode tahun ajaran yang valid (2122, 2223, 2324, 2425, 2526, 2627, dst.).',
+      'NIPD kosong, NIPD yang tidak berawalan tahun pelajaran valid, serta NIPD ganda antar siswa otomatis ditandai INVALID dan langsung masuk ke Menu Tanpa NIPD.',
       'Di Menu Tanpa NIPD tersedia filter kategori (Semua, Kosong, Non-TA/Invalid, Ganda), pratinjau nomor otomatis TTTT-KK-NNNN, penerbitan satuan maupun massal, serta pencatatan riwayat ke tab Buku Induk & Log Audit (nomor bekas tidak pernah dipakai ulang).',
     ],
   },
@@ -130,7 +130,8 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
     title: '8. Absen Siswa, Piket & Arsip & Sarpras',
     connectedTo: ['Data Siswa', 'Data Guru', 'Laporan Dinas', 'Dashboard TV'],
     steps: [
-      'Absen Siswa (Harian & Rekap Bulanan) terhubung ke daftar siswa aktif dan wali kelas serta mendukung ekspor PDF, Excel, dan WhatsApp.',
+      'Absen Siswa mengikuti format Daftar Hadir Dapodik dengan 6 submenu: Absensi Kelas / Rombel, Absensi Ekstrakurikuler, Rekap Absensi Bulanan, Rekap Absensi Semester, Rekap Absensi Tahunan, serta Laporan dan Cetak Absensi (A4/F4 Landscape).',
+      'Seluruh data Absensi terhubung ke Data Siswa, Data Guru (Wali Kelas & Pembina), Tahun Pelajaran, Semester, Portal Siswa, serta mendukung Impor & Ekspor Excel multi-sheet dan PDF otomatis tanpa mengisi hadir secara sepihak pada tanggal kosong.',
       'Piket & Arsip mencakup Absen PTK & Jadwal Piket (tampil langsung di Dashboard Informasi TV), Buku Tamu, Catatan UKS, dan Brankas Arsip Dokumen dengan generator nomor surat baku.',
       'Sarpras & Buku mencatat Inventaris Barang, Katalog Pustaka, dan Peminjaman Buku (terhubung ke Siswa/PTK serta tombol lapor barang rusak ke Laporan Dinas).',
       'Link Terkait menyimpan pintasan portal kerja penting sekolah untuk Operator dan Guru.',

@@ -50,7 +50,8 @@ type SectionId =
   | 'wali'
   | 'akademik'
   | 'bantuan'
-  | 'kesehatan';
+  | 'kesehatan'
+  | 'kehadiran';
 
 const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'identitas', label: 'Identitas' },
@@ -61,6 +62,7 @@ const SECTIONS: Array<{ id: SectionId; label: string }> = [
   { id: 'akademik', label: 'Akademik' },
   { id: 'bantuan', label: 'KIP / PIP' },
   { id: 'kesehatan', label: 'Kesehatan' },
+  { id: 'kehadiran', label: 'Kehadiran & Ekskul' },
 ];
 
 const DEFAULT_SCHOOL_LOGO_URL = '/assets/aistudio/logo_1128ead8.png';
@@ -307,6 +309,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const handleStartEdit = () => {
     if (!data?.student) return;
     setForm(buildPayloadFromStudent(data.student));
+    if (activeSection === 'kehadiran') {
+      setActiveSection('identitas');
+    }
     setSaveErrorMsg(null);
     setSaveSuccessMsg(null);
     setEditing(true);
@@ -683,7 +688,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             {/* Tab 8 Kategori Data Pribadi */}
             <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 bg-white overflow-x-auto">
               <div className="flex items-center gap-1.5 min-w-max">
-                {SECTIONS.map((sec) => {
+                {SECTIONS.filter((sec) => !(editing && sec.id === 'kehadiran')).map((sec) => {
                   const active = activeSection === sec.id;
                   return (
                     <button
@@ -908,6 +913,94 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                         label="Lingkar Kepala (cm)"
                         value={student.lingkarKepala}
                       />
+                    </div>
+                  )}
+
+                  {activeSection === 'kehadiran' && (
+                    <div className="space-y-4">
+                      {data.attendanceSummary ? (
+                        <>
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+                              <span className="text-[11px] font-bold text-emerald-700 block">
+                                Hadir (H)
+                              </span>
+                              <span className="text-lg font-extrabold text-emerald-900 tabular-nums">
+                                {data.attendanceSummary.totals.H}
+                              </span>
+                            </div>
+                            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
+                              <span className="text-[11px] font-bold text-amber-800 block">
+                                Sakit (S)
+                              </span>
+                              <span className="text-lg font-extrabold text-amber-950 tabular-nums">
+                                {data.attendanceSummary.totals.S}
+                              </span>
+                            </div>
+                            <div className="rounded-xl bg-blue-50 border border-blue-200 p-3">
+                              <span className="text-[11px] font-bold text-blue-800 block">
+                                Izin (I)
+                              </span>
+                              <span className="text-lg font-extrabold text-blue-950 tabular-nums">
+                                {data.attendanceSummary.totals.I}
+                              </span>
+                            </div>
+                            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3">
+                              <span className="text-[11px] font-bold text-rose-700 block">
+                                Alpa (A)
+                              </span>
+                              <span className="text-lg font-extrabold text-rose-900 tabular-nums">
+                                {data.attendanceSummary.totals.A}
+                              </span>
+                            </div>
+                            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3">
+                              <span className="text-[11px] font-bold text-slate-600 block">
+                                % Kehadiran
+                              </span>
+                              <span className="text-lg font-extrabold text-[#17325C] tabular-nums">
+                                {data.attendanceSummary.totals.percentage}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                            <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 text-xs font-extrabold text-[#17325C]">
+                              Ekstrakurikuler Yang Diikuti ({data.attendanceSummary.extracurriculars.length})
+                            </div>
+                            {data.attendanceSummary.extracurriculars.length === 0 ? (
+                              <p className="p-3.5 text-xs text-slate-500">
+                                Anda belum terdaftar pada kegiatan ekstrakurikuler.
+                              </p>
+                            ) : (
+                              <div className="divide-y divide-slate-100">
+                                {data.attendanceSummary.extracurriculars.map((ex) => (
+                                  <div
+                                    key={ex.id}
+                                    className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div>
+                                      <span className="font-bold text-slate-900 block">
+                                        {ex.name}
+                                      </span>
+                                      <span className="text-[11px] text-slate-500">
+                                        Pembina: {ex.pembinaName || '-'}
+                                        {ex.schedule ? ` · ${ex.schedule}` : ''}
+                                      </span>
+                                    </div>
+                                    <span className="font-bold text-[#17325C] tabular-nums text-[11px]">
+                                      H:{ex.H} · S:{ex.S} · I:{ex.I} · A:{ex.A} ({ex.percentage}%)
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="text-xs text-slate-500">
+                          Data kehadiran belum tersedia.
+                        </p>
+                      )}
                     </div>
                   )}
                 </>

@@ -1,18 +1,65 @@
 import type {
+  AttendanceAuditLogEntry,
+  AttendanceImportPreviewResponse,
   AttendanceKetColumnMode,
+  AttendancePaperSize,
+  AttendanceSemester,
   AttendanceSheetRecord,
   AttendanceSheetResponse,
+  AttendanceTargetType,
+  BulkAttendancePayload,
   ClassHomeroomAssignment,
+  ExtracurricularActivity,
+  ExtracurricularOverviewResponse,
+  ExtracurricularUpsertPayload,
   MonthlyAttendanceResponse,
   MonthlySchoolDaysMode,
+  PeriodAttendanceRecapResponse,
   SaveAttendancePayload,
   SaveMonthlyAttendanceChangesPayload,
+  StudentAttendanceFullSummary,
 } from '../types/attendance';
 import { apiFetch, buildAuthHeaders, readJsonSafe } from './authApi';
 import {
   deleteAttendanceFromCloud,
+  deleteExtracurricularFromCloud,
   syncServerSnapshotIfOperator,
 } from './firestoreSync';
+
+async function downloadBinaryResponse(
+  response: Response,
+  fallbackFilename: string,
+  fallbackError: string
+): Promise<void> {
+  if (!response.ok) {
+    let message = fallbackError;
+    try {
+      const text = await response.text();
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed?.error?.trim()) message = parsed.error;
+    } catch {
+      // Keep fallback message
+    }
+    throw new Error(message);
+  }
+
+  const contentDisposition = response.headers.get('content-disposition') || '';
+  const match = /filename="?([^"]+)"?/i.exec(contentDisposition);
+  const filename = match?.[1] || fallbackFilename;
+
+  const blob = await response.blob();
+  const objectUrl = window.URL.createObjectURL(blob);
+  try {
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  } finally {
+    window.URL.revokeObjectURL(objectUrl);
+  }
+}
 
 export async function getAttendanceSheet(params: {
   rombel?: string;
@@ -111,40 +158,15 @@ export async function downloadAttendanceExcel(params: {
       headers: buildAuthHeaders(),
     }
   );
-
-  if (!response.ok) {
-    let message = 'Gagal mengunduh file Excel absensi siswa.';
-    try {
-      const text = await response.text();
-      const parsed = JSON.parse(text) as { error?: string };
-      if (parsed?.error?.trim()) message = parsed.error;
-    } catch {
-      // Keep fallback message
-    }
-    throw new Error(message);
-  }
-
-  const contentDisposition = response.headers.get('content-disposition') || '';
-  const match = /filename="?([^"]+)"?/i.exec(contentDisposition);
   const safeRombel = (params.rombel || 'semua')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  const filename =
-    match?.[1] || `absen-siswa-${safeRombel || 'kelas'}-${params.date}.xlsx`;
-
-  const blob = await response.blob();
-  const objectUrl = window.URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  } finally {
-    window.URL.revokeObjectURL(objectUrl);
-  }
+  await downloadBinaryResponse(
+    response,
+    `absen-siswa-${safeRombel || 'kelas'}-${params.date}.xlsx`,
+    'Gagal mengunduh file Excel absensi siswa.'
+  );
 }
 
 export async function getMonthlyAttendance(params: {
@@ -168,7 +190,7 @@ export async function getMonthlyAttendance(params: {
   );
   return readJsonSafe<MonthlyAttendanceResponse>(
     response,
-    'Gagal memuat rekap absensi bulanan.'
+    'Gagal memuat daftar hadir bulanan.'
   );
 }
 
@@ -183,21 +205,69 @@ export async function saveMonthlyAttendanceChanges(
   });
   const data = await readJsonSafe<{ ok: boolean; updatedDates: number }>(
     response,
-    'Gagal menyimpan perubahan rekap bulanan.'
+    'Gagal menyimpan perubahan absensi bulanan.'
   );
   await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
   return data;
+}
+
+export async function saveBulkAttendance(
+  payload: BulkAttendancePayload
+): Promise<{ ok: boolean; appliedCount: number; updatedDates: number }> {
+  const response = await apiFetch('/api/attendance/bulk', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<{
+    ok: boolean;
+    appliedCount: number;
+    updatedDates: number;
+  }>(response, 'Gagal memproses input absensi massal.');
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data;
+}
+
+export async function getAttendanceAudits(params?: {
+  targetType?: AttendanceTargetType;
+  targetId?: string;
+  limit?: number;
+}): Promise<AttendanceAuditLogEntry[]> {
+  const qs = new URLSearchParams();
+  if (params?.targetType) qs.set('targetType', params.targetType);
+  if (params?.targetId?.trim()) qs.set('targetId', params.targetId.trim());
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+
+  const response = await apiFetch(
+    `/api/attendance/audits${query ? `?${query}` : ''}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  const data = await readJsonSafe<{ audits: AttendanceAuditLogEntry[] }>(
+    response,
+    'Gagal memuat riwayat aktivitas absensi.'
+  );
+  return data.audits || [];
 }
 
 export async function downloadMonthlyAttendanceExcel(params: {
   rombel: string;
   month: string;
   schoolDays: MonthlySchoolDaysMode;
+  includeRecap?: boolean;
+  paperSize?: AttendancePaperSize;
 }): Promise<void> {
   const qs = new URLSearchParams();
   if (params.rombel.trim()) qs.set('rombel', params.rombel.trim());
   if (params.month.trim()) qs.set('month', params.month.trim());
   qs.set('schoolDays', params.schoolDays);
+  qs.set('includeRecap', params.includeRecap === false ? '0' : '1');
+  if (params.paperSize) qs.set('paperSize', params.paperSize);
 
   const response = await apiFetch(
     `/api/attendance/monthly/export/excel?${qs.toString()}`,
@@ -208,38 +278,319 @@ export async function downloadMonthlyAttendanceExcel(params: {
     }
   );
 
-  if (!response.ok) {
-    let message = 'Gagal mengunduh file Excel rekap bulanan.';
-    try {
-      const text = await response.text();
-      const parsed = JSON.parse(text) as { error?: string };
-      if (parsed?.error?.trim()) message = parsed.error;
-    } catch {
-      // Keep fallback message
-    }
-    throw new Error(message);
-  }
-
-  const contentDisposition = response.headers.get('content-disposition') || '';
-  const match = /filename="?([^"]+)"?/i.exec(contentDisposition);
   const safeRombel = (params.rombel || 'semua')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  const filename =
-    match?.[1] || `rekap-absen-${safeRombel || 'kelas'}-${params.month}.xlsx`;
+  await downloadBinaryResponse(
+    response,
+    `daftar-hadir-${safeRombel || 'kelas'}-${params.month}.xlsx`,
+    'Gagal mengunduh file Excel absensi bulanan.'
+  );
+}
 
-  const blob = await response.blob();
-  const objectUrl = window.URL.createObjectURL(blob);
-  try {
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-  } finally {
-    window.URL.revokeObjectURL(objectUrl);
+export async function downloadAllAttendanceSheetsExcel(params: {
+  month: string;
+  schoolDays: MonthlySchoolDaysMode;
+  includeRecap?: boolean;
+}): Promise<void> {
+  const qs = new URLSearchParams();
+  if (params.month.trim()) qs.set('month', params.month.trim());
+  qs.set('schoolDays', params.schoolDays);
+  qs.set('includeRecap', params.includeRecap ? '1' : '0');
+
+  const response = await apiFetch(
+    `/api/attendance/export/all-sheets-excel?${qs.toString()}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  await downloadBinaryResponse(
+    response,
+    `daftar-hadir-lengkap-${params.month}.xlsx`,
+    'Gagal mengunduh workbook semua kelas dan ekstrakurikuler.'
+  );
+}
+
+export async function previewAttendanceExcelImport(params: {
+  file: File;
+  fallbackMonth?: string;
+}): Promise<AttendanceImportPreviewResponse> {
+  const lower = params.file.name.toLowerCase();
+  if (!lower.endsWith('.xlsx') && !lower.endsWith('.xls')) {
+    throw new Error('Format file tidak didukung. Gunakan file XLSX atau XLS.');
+  }
+  const contentType = lower.endsWith('.xls')
+    ? 'application/vnd.ms-excel'
+    : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+    'X-Filename': encodeURIComponent(params.file.name),
+  };
+  if (params.fallbackMonth?.trim()) {
+    headers['X-Fallback-Month'] = params.fallbackMonth.trim();
+  }
+
+  const response = await apiFetch('/api/attendance/import/preview', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders(headers),
+    body: params.file,
+  });
+  return readJsonSafe<AttendanceImportPreviewResponse>(
+    response,
+    'Gagal membaca file Excel absensi.'
+  );
+}
+
+export async function commitAttendanceExcelImport(payload: {
+  previewId: string;
+  sheetNames?: string[];
+  createMissingEkskul?: boolean;
+}): Promise<{
+  ok: boolean;
+  importedSheets: number;
+  importedEntries: number;
+  skippedSheets: Array<{ sheetName: string; reason: string }>;
+}> {
+  const response = await apiFetch('/api/attendance/import/commit', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<{
+    ok: boolean;
+    importedSheets: number;
+    importedEntries: number;
+    skippedSheets: Array<{ sheetName: string; reason: string }>;
+  }>(response, 'Gagal menyimpan hasil import Excel absensi.');
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data;
+}
+
+export async function getExtracurricularOverview(): Promise<ExtracurricularOverviewResponse> {
+  const response = await apiFetch('/api/extracurriculars', {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  return readJsonSafe<ExtracurricularOverviewResponse>(
+    response,
+    'Gagal memuat data ekstrakurikuler.'
+  );
+}
+
+export async function createExtracurricular(
+  payload: ExtracurricularUpsertPayload
+): Promise<ExtracurricularActivity> {
+  const response = await apiFetch('/api/extracurriculars', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<{ activity: ExtracurricularActivity }>(
+    response,
+    'Gagal menambahkan ekstrakurikuler.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data.activity;
+}
+
+export async function updateExtracurricular(
+  id: string,
+  payload: ExtracurricularUpsertPayload
+): Promise<ExtracurricularActivity> {
+  const response = await apiFetch(
+    `/api/extracurriculars/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await readJsonSafe<{ activity: ExtracurricularActivity }>(
+    response,
+    'Gagal memperbarui ekstrakurikuler.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data.activity;
+}
+
+export async function deleteExtracurricular(id: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/extracurriculars/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  const data = await readJsonSafe<{ ok: boolean; removedSheetIds?: string[] }>(
+    response,
+    'Gagal menghapus ekstrakurikuler.'
+  );
+  await deleteExtracurricularFromCloud(id).catch(() => undefined);
+  for (const sid of data.removedSheetIds || []) {
+    await deleteAttendanceFromCloud(sid).catch(() => undefined);
   }
 }
 
+export async function getExtracurricularMonthlyAttendance(params: {
+  ekskulId: string;
+  month?: string;
+  schoolDays?: MonthlySchoolDaysMode;
+}): Promise<MonthlyAttendanceResponse> {
+  const qs = new URLSearchParams();
+  if (params.month?.trim()) qs.set('month', params.month.trim());
+  if (params.schoolDays) qs.set('schoolDays', params.schoolDays);
+  const query = qs.toString();
+
+  const response = await apiFetch(
+    `/api/extracurriculars/${encodeURIComponent(params.ekskulId)}/attendance${query ? `?${query}` : ''}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  return readJsonSafe<MonthlyAttendanceResponse>(
+    response,
+    'Gagal memuat daftar hadir ekstrakurikuler.'
+  );
+}
+
+export async function saveExtracurricularMonthlyAttendance(params: {
+  ekskulId: string;
+  changes: SaveMonthlyAttendanceChangesPayload['changes'];
+}): Promise<{ ok: boolean; updatedDates: number }> {
+  const response = await apiFetch(
+    `/api/extracurriculars/${encodeURIComponent(params.ekskulId)}/attendance`,
+    {
+      method: 'PUT',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ changes: params.changes }),
+    }
+  );
+  const data = await readJsonSafe<{ ok: boolean; updatedDates: number }>(
+    response,
+    'Gagal menyimpan absensi ekstrakurikuler.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data;
+}
+
+export async function downloadExtracurricularMonthlyExcel(params: {
+  ekskulId: string;
+  ekskulName?: string;
+  month: string;
+  schoolDays: MonthlySchoolDaysMode;
+  includeRecap?: boolean;
+}): Promise<void> {
+  const qs = new URLSearchParams();
+  if (params.month.trim()) qs.set('month', params.month.trim());
+  qs.set('schoolDays', params.schoolDays);
+  qs.set('includeRecap', params.includeRecap === false ? '0' : '1');
+
+  const response = await apiFetch(
+    `/api/extracurriculars/${encodeURIComponent(params.ekskulId)}/attendance/export/excel?${qs.toString()}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  const safeName = (params.ekskulName || 'kegiatan')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  await downloadBinaryResponse(
+    response,
+    `daftar-hadir-ekskul-${safeName || 'kegiatan'}-${params.month}.xlsx`,
+    'Gagal mengunduh file Excel absensi ekstrakurikuler.'
+  );
+}
+
+export async function getPeriodAttendanceRecap(params: {
+  periodKind: 'SEMESTER' | 'ANNUAL';
+  targetType: AttendanceTargetType;
+  targetId?: string;
+  academicYear?: string;
+  semester?: AttendanceSemester;
+}): Promise<PeriodAttendanceRecapResponse> {
+  const qs = new URLSearchParams();
+  qs.set('periodKind', params.periodKind);
+  qs.set('targetType', params.targetType);
+  if (params.targetId?.trim()) qs.set('targetId', params.targetId.trim());
+  if (params.academicYear?.trim()) qs.set('academicYear', params.academicYear.trim());
+  if (params.semester) qs.set('semester', params.semester);
+
+  const response = await apiFetch(
+    `/api/attendance/recap/period?${qs.toString()}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  return readJsonSafe<PeriodAttendanceRecapResponse>(
+    response,
+    'Gagal memuat rekap absensi periode.'
+  );
+}
+
+export async function downloadPeriodAttendanceRecapExcel(params: {
+  periodKind: 'SEMESTER' | 'ANNUAL';
+  targetType: AttendanceTargetType;
+  targetId?: string;
+  academicYear?: string;
+  semester?: AttendanceSemester;
+}): Promise<void> {
+  const qs = new URLSearchParams();
+  qs.set('periodKind', params.periodKind);
+  qs.set('targetType', params.targetType);
+  if (params.targetId?.trim()) qs.set('targetId', params.targetId.trim());
+  if (params.academicYear?.trim()) qs.set('academicYear', params.academicYear.trim());
+  if (params.semester) qs.set('semester', params.semester);
+
+  const response = await apiFetch(
+    `/api/attendance/recap/period/export/excel?${qs.toString()}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  const label =
+    params.periodKind === 'ANNUAL'
+      ? 'tahunan'
+      : `semester-${(params.semester || 'ganjil').toLowerCase()}`;
+  await downloadBinaryResponse(
+    response,
+    `rekap-${label}.xlsx`,
+    'Gagal mengunduh file Excel rekap absensi.'
+  );
+}
+
+export async function getStudentAttendanceSummary(
+  studentId: string
+): Promise<StudentAttendanceFullSummary> {
+  const response = await apiFetch(
+    `/api/students/${encodeURIComponent(studentId)}/attendance-summary`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  return readJsonSafe<StudentAttendanceFullSummary>(
+    response,
+    'Gagal memuat ringkasan absensi siswa.'
+  );
+}

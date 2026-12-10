@@ -863,7 +863,7 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
                 </p>
               </div>
               <div className="rounded-xl border border-rose-200 bg-rose-50/75 p-3">
-                <p className="text-[11px] font-bold uppercase text-rose-700">Non-TA / Format</p>
+                <p className="text-[11px] font-bold uppercase text-rose-700">Bukan Awalan TA</p>
                 <p className="mt-1 text-xl font-extrabold text-rose-800 tabular-nums">
                   {nipdValidationStats.invalidFormatCount}
                 </p>

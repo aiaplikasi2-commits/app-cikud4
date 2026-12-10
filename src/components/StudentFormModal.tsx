@@ -458,8 +458,8 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
                     return (
                       <p className="mt-1 text-[11px] font-semibold text-rose-700">
                         {issue.isInvalidYearPrefix
-                          ? 'NIPD tidak berawalan tahun ajaran yang valid (harus 4 digit TA, misal 2122010030 atau 2627-01-0001). Akan ditandai INVALID di Menu Tanpa NIPD.'
-                          : 'NIPD harus 10 digit berawalan tahun ajaran (format TTTT-KK-NNNN atau 10 digit rapat).'}
+                          ? 'NIPD tidak berawalan tahun ajaran yang valid (harus 4 digit TA, misal 212201030 atau 2627-01-0001). Akan ditandai INVALID di Menu Tanpa NIPD.'
+                          : 'NIPD harus berupa angka berawalan tahun ajaran yang valid (format baru 10 digit TTTT-KK-NNNN).'}
                       </p>
                     );
                   })()}

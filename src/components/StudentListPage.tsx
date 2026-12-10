@@ -760,10 +760,10 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                 Terdapat <strong className="tabular-nums">{missingNipdCount}</strong> siswa perlu penertiban NIPD
                 ({nipdIssueStats.emptyCount} kosong
                 {nipdIssueStats.invalidYearCount > 0
-                  ? `, ${nipdIssueStats.invalidYearCount} bukan awalan TA`
+                  ? `, ${nipdIssueStats.invalidYearCount} bukan awalan TA (TTTT)`
                   : ''}
                 {nipdIssueStats.invalidFormatCount > 0
-                  ? `, ${nipdIssueStats.invalidFormatCount} format/panjang invalid`
+                  ? `, ${nipdIssueStats.invalidFormatCount} format non-angka`
                   : ''}
                 {nipdIssueStats.duplicateCount > 0
                   ? `, ${nipdIssueStats.duplicateCount} NIPD ganda`

@@ -142,6 +142,8 @@ export type RowImportDecision = 'AUTO' | 'INSERT' | 'UPDATE' | 'SKIP';
 
 export interface DapodikPreviewRow {
   rowNumber: number;
+  sheetName?: string;
+  sourceRowNumber?: number;
   status: PreviewRowStatus;
   issues: string[];
   matchedStudentId: string | null;

@@ -456,7 +456,7 @@ function buildCompositeHeaders(ws: XLSX.WorkSheet): string[] {
   return headers;
 }
 
-function validateDapodikHeaderStructure(headers: string[]): void {
+function isDapodikHeaderValid(headers: string[]): boolean {
   const bHeader = headers[COL.NAMA]?.toLowerCase() || '';
   const cHeader = headers[COL.NIPD]?.toLowerCase() || '';
   const eHeader = headers[COL.NISN]?.toLowerCase() || '';
@@ -467,12 +467,7 @@ function validateDapodikHeaderStructure(headers: string[]): void {
   const hasNisn = eHeader.includes('nisn');
   const hasRombel = aqHeader.includes('rombel');
 
-  if (!hasNama || (!hasNipd && !hasNisn) || !hasRombel) {
-    throw new DapodikParseError(
-      400,
-      'Struktur kolom Excel tidak sesuai format Dapodik (Sheet1, baris 1–2 header, kolom A–BN dengan Nama, NIPD, NISN, dan Rombel Saat Ini).'
-    );
-  }
+  return Boolean(hasNama && (hasNipd || hasNisn) && hasRombel);
 }
 
 function isRowCompletelyEmpty(ws: XLSX.WorkSheet, rowIdx: number): boolean {
@@ -511,33 +506,33 @@ export function parseDapodikExcelBuffer(
     );
   }
 
-  const sheetKey =
-    workbook.SheetNames.find((name) => name === 'Sheet1') ||
-    workbook.SheetNames.find((name) => name.trim().toLowerCase() === 'sheet1');
+  const matchedSheets: Array<{
+    sheetName: string;
+    ws: XLSX.WorkSheet;
+    range: XLSX.Range;
+  }> = [];
 
-  if (!sheetKey || !workbook.Sheets[sheetKey]) {
+  for (const name of workbook.SheetNames) {
+    const wsCandidate = workbook.Sheets[name];
+    if (!wsCandidate || !wsCandidate['!ref']) continue;
+    const rangeCandidate = XLSX.utils.decode_range(wsCandidate['!ref']);
+    if (rangeCandidate.e.r < 2) continue;
+    const headers = buildCompositeHeaders(wsCandidate);
+    if (isDapodikHeaderValid(headers)) {
+      matchedSheets.push({
+        sheetName: name,
+        ws: wsCandidate,
+        range: rangeCandidate,
+      });
+    }
+  }
+
+  if (matchedSheets.length === 0) {
     throw new DapodikParseError(
       400,
-      'Sheet "Sheet1" tidak ditemukan pada file Excel. Gunakan file hasil ekspor Dapodik asli.'
+      'Tidak ditemukan sheet berformat Dapodik yang valid pada file Excel (baris 1–2 header, kolom A–BN dengan Nama, NIPD, NISN, dan Rombel Saat Ini).'
     );
   }
-
-  const ws = workbook.Sheets[sheetKey];
-  const ref = ws['!ref'];
-  if (!ref) {
-    throw new DapodikParseError(400, 'Sheet1 dalam file Excel kosong.');
-  }
-
-  const range = XLSX.utils.decode_range(ref);
-  if (range.e.r < 2) {
-    throw new DapodikParseError(
-      400,
-      'Belum terdapat baris data siswa pada baris ke-3 ke bawah di Sheet1.'
-    );
-  }
-
-  const headers = buildCompositeHeaders(ws);
-  validateDapodikHeaderStructure(headers);
 
   // Build existing lookup indexes
   const existingByNisn = new Map<string, StudentRecord>();
@@ -555,7 +550,7 @@ export function parseDapodikExcelBuffer(
     }
   }
 
-  // Track duplicates within the uploaded Excel file
+  // Track duplicates within the uploaded Excel file (across all sheets)
   const seenFileNisn = new Map<string, number>();
   const seenFileNipd = new Map<string, number>();
   const seenFileNameDob = new Map<string, number>();
@@ -566,14 +561,23 @@ export function parseDapodikExcelBuffer(
   let duplicateCount = 0;
   let reviewCount = 0;
   let existingMatchCount = 0;
+  let maxColsDetected = 0;
+  let globalRowCounter = 0;
 
-  for (let r = 2; r <= range.e.r; r++) {
-    if (isRowCompletelyEmpty(ws, r)) {
-      continue;
-    }
+  for (const { sheetName, ws, range } of matchedSheets) {
+    maxColsDetected = Math.max(
+      maxColsDetected,
+      Math.min(TOTAL_DAPODIK_COLUMNS, range.e.c + 1)
+    );
+    for (let r = 2; r <= range.e.r; r++) {
+      if (isRowCompletelyEmpty(ws, r)) {
+        continue;
+      }
 
-    const excelRowNum = r + 1;
-    const birthDateParsed = parseBirthDateCell(getCell(ws, r, COL.TANGGAL_LAHIR));
+      const sourceRowNumber = r + 1;
+      globalRowCounter++;
+      const excelRowNum = matchedSheets.length === 1 ? sourceRowNumber : globalRowCounter;
+      const birthDateParsed = parseBirthDateCell(getCell(ws, r, COL.TANGGAL_LAHIR));
 
     const payload: StudentInputPayload = {
       no: extractIdentifierText(getCell(ws, r, COL.NO)),
@@ -796,6 +800,8 @@ export function parseDapodikExcelBuffer(
     rows.push({
       preview: {
         rowNumber: excelRowNum,
+        sheetName,
+        sourceRowNumber,
         status,
         issues,
         matchedStudentId: matchedStudent ? matchedStudent.id : null,
@@ -812,18 +818,22 @@ export function parseDapodikExcelBuffer(
       },
       payload,
     });
+    }
   }
 
   if (rows.length === 0) {
     throw new DapodikParseError(
       400,
-      'Tidak ditemukan baris data siswa pada baris 3 ke bawah di Sheet1.'
+      'Tidak ditemukan baris data siswa pada baris 3 ke bawah pada seluruh sheet Excel.'
     );
   }
 
   return {
-    sheetName: sheetKey,
-    totalColumnsDetected: Math.min(TOTAL_DAPODIK_COLUMNS, range.e.c + 1),
+    sheetName:
+      matchedSheets.length === 1
+        ? matchedSheets[0].sheetName
+        : `${matchedSheets.length} Sheet (${matchedSheets.map((m) => m.sheetName).join(', ')})`,
+    totalColumnsDetected: maxColsDetected,
     summary: {
       totalRows: rows.length,
       validCount,

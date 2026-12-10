@@ -769,6 +769,8 @@ export default function App() {
             <AttendancePage
               userRole="GURU"
               assignedClass={currentUser.assignedClass || ''}
+              settings={settings}
+              currentUser={currentUser}
               onOpenProfil={() => handleSelectTab('profil')}
               onBack={() => {
                 setGuruView('beranda');
@@ -1005,6 +1007,8 @@ export default function App() {
         ) : operatorView === 'absen-siswa' ? (
           <AttendancePage
             userRole="OPERATOR"
+            settings={settings}
+            currentUser={currentUser}
             onBack={() => {
               setOperatorView('beranda');
               setActiveTab('beranda');

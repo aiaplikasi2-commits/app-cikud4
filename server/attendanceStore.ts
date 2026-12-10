@@ -2,11 +2,17 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import type {
+  AttendanceAuditAction,
+  AttendanceAuditLogEntry,
   AttendanceSheetRecord,
   AttendanceStatus,
   AttendanceStorePayload,
   AttendanceStudentEntry,
+  AttendanceTargetType,
   ClassHomeroomAssignment,
+  ExtracurricularActivity,
+  ExtracurricularSheetRecord,
+  StudentAttendanceFullSummary,
 } from '../src/types/attendance.ts';
 
 export class AttendanceStoreError extends Error {
@@ -18,9 +24,9 @@ export class AttendanceStoreError extends Error {
   }
 }
 
-function cleanStr(val: unknown): string {
+function cleanStr(val: unknown, maxLen = 200): string {
   if (typeof val !== 'string') return '';
-  return val.trim();
+  return val.trim().slice(0, maxLen);
 }
 
 function normalizeStatus(val: unknown): AttendanceStatus {
@@ -48,9 +54,12 @@ function sanitizeEntries(
     const cleanId = studentId.trim();
     if (!cleanId || !entry || typeof entry !== 'object') continue;
     const obj = entry as Partial<AttendanceStudentEntry>;
+    const status = normalizeStatus(obj.status);
+    const note = cleanStr(obj.note, 200);
+    if (!status && !note) continue;
     result[cleanId] = {
-      status: normalizeStatus(obj.status),
-      note: cleanStr(obj.note).slice(0, 200),
+      status,
+      note,
     };
   }
   return result;
@@ -72,6 +81,22 @@ export function buildAttendanceSheetId(date: string, rombel: string): string {
   return `att_${safeDate}_${slug || 'kelas'}_${hash}`;
 }
 
+export function buildEkskulSheetId(date: string, ekskulId: string): string {
+  const safeDate = date.replace(/[^0-9-]/g, '').slice(0, 20) || 'nodate';
+  const hash = crypto
+    .createHash('sha1')
+    .update(`ekskul::${safeDate}::${ekskulId.trim()}`)
+    .digest('hex')
+    .slice(0, 12);
+  const slug = ekskulId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 36);
+  return `eks_${safeDate}_${slug || 'kegiatan'}_${hash}`;
+}
+
 export function createAttendanceStore(storageDir: string) {
   const attendanceFile = path.resolve(storageDir, 'attendance.json');
 
@@ -84,7 +109,7 @@ export function createAttendanceStore(storageDir: string) {
   function readAll(): AttendanceStorePayload {
     ensureDir();
     if (!fs.existsSync(attendanceFile)) {
-      return { homerooms: {}, sheets: [] };
+      return { homerooms: {}, sheets: [], ekskulSheets: [], audits: [] };
     }
     try {
       const raw = fs.readFileSync(attendanceFile, 'utf-8');
@@ -95,9 +120,11 @@ export function createAttendanceStore(storageDir: string) {
             ? parsed.homerooms
             : {},
         sheets: Array.isArray(parsed.sheets) ? parsed.sheets : [],
+        ekskulSheets: Array.isArray(parsed.ekskulSheets) ? parsed.ekskulSheets : [],
+        audits: Array.isArray(parsed.audits) ? parsed.audits : [],
       };
     } catch {
-      return { homerooms: {}, sheets: [] };
+      return { homerooms: {}, sheets: [], ekskulSheets: [], audits: [] };
     }
   }
 
@@ -110,6 +137,100 @@ export function createAttendanceStore(storageDir: string) {
 
   function getAllRaw(): AttendanceStorePayload {
     return readAll();
+  }
+
+  function appendAuditInternal(
+    store: AttendanceStorePayload,
+    input: {
+      actorName: string;
+      actorRole: string;
+      targetType: AttendanceTargetType;
+      targetId: string;
+      targetName: string;
+      date: string;
+      action: AttendanceAuditAction;
+      details: string;
+      affectedCount: number;
+    }
+  ): AttendanceAuditLogEntry {
+    const entry: AttendanceAuditLogEntry = {
+      id: `aud_${crypto.randomUUID().slice(0, 12)}`,
+      timestamp: new Date().toISOString(),
+      actorName: cleanStr(input.actorName, 140) || 'Pengguna',
+      actorRole: cleanStr(input.actorRole, 30) || 'OPERATOR',
+      targetType: input.targetType,
+      targetId: cleanStr(input.targetId, 128),
+      targetName: cleanStr(input.targetName, 160),
+      date: cleanStr(input.date, 40),
+      action: input.action,
+      details: cleanStr(input.details, 400),
+      affectedCount: Math.max(0, Number(input.affectedCount) || 0),
+    };
+    const nextAudits = [entry, ...(store.audits || [])].slice(0, 800);
+    store.audits = nextAudits;
+    return entry;
+  }
+
+  function appendAuditLog(input: {
+    actorName: string;
+    actorRole: string;
+    targetType: AttendanceTargetType;
+    targetId: string;
+    targetName: string;
+    date: string;
+    action: AttendanceAuditAction;
+    details: string;
+    affectedCount: number;
+  }): AttendanceAuditLogEntry {
+    const store = readAll();
+    const entry = appendAuditInternal(store, input);
+    writeAllAtomic(store);
+    return entry;
+  }
+
+  function listAuditLogs(params?: {
+    targetType?: AttendanceTargetType;
+    targetId?: string;
+    limit?: number;
+  }): AttendanceAuditLogEntry[] {
+    const store = readAll();
+    const limit = Math.max(1, Math.min(300, params?.limit ?? 80));
+    const targetType = params?.targetType;
+    const targetIdKey = params?.targetId ? normalizeRombelKey(params.targetId) : '';
+    return (store.audits || [])
+      .filter((a) => {
+        if (targetType && a.targetType !== targetType) return false;
+        if (targetIdKey) {
+          const matchesId = normalizeRombelKey(a.targetId) === targetIdKey;
+          const matchesName = normalizeRombelKey(a.targetName) === targetIdKey;
+          if (!matchesId && !matchesName) return false;
+        }
+        return true;
+      })
+      .slice(0, limit);
+  }
+
+  function resolveHomeroom(
+    store: AttendanceStorePayload,
+    rombel: string
+  ): ClassHomeroomAssignment {
+    const cleanRombel = rombel.trim();
+    const targetRombelKey = normalizeRombelKey(cleanRombel);
+    let savedHomeroom: ClassHomeroomAssignment = store.homerooms[cleanRombel] || {
+      rombel: cleanRombel,
+      teacherId: null,
+      teacherName: '',
+      teacherNip: '',
+    };
+    if (!store.homerooms[cleanRombel] && targetRombelKey) {
+      for (const [key, hm] of Object.entries(store.homerooms)) {
+        if (normalizeRombelKey(key) === targetRombelKey) {
+          savedHomeroom = { ...hm, rombel: cleanRombel || hm.rombel };
+          break;
+        }
+      }
+    }
+    return savedHomeroom;
   }
 
   function getSheet(
@@ -130,21 +251,7 @@ export function createAttendanceStore(storageDir: string) {
     const targetRombelKey = normalizeRombelKey(cleanRombel);
     const store = readAll();
 
-    let savedHomeroom: ClassHomeroomAssignment = store.homerooms[cleanRombel] || {
-      rombel: cleanRombel,
-      teacherId: null,
-      teacherName: '',
-      teacherNip: '',
-    };
-    if (!store.homerooms[cleanRombel] && targetRombelKey) {
-      for (const [key, hm] of Object.entries(store.homerooms)) {
-        if (normalizeRombelKey(key) === targetRombelKey) {
-          savedHomeroom = { ...hm, rombel: cleanRombel || hm.rombel };
-          break;
-        }
-      }
-    }
-
+    const savedHomeroom = resolveHomeroom(store, cleanRombel);
     const sheet =
       store.sheets.find(
         (s) =>
@@ -182,21 +289,7 @@ export function createAttendanceStore(storageDir: string) {
     const targetRombelKey = normalizeRombelKey(cleanRombel);
     const store = readAll();
 
-    let savedHomeroom: ClassHomeroomAssignment = store.homerooms[cleanRombel] || {
-      rombel: cleanRombel,
-      teacherId: null,
-      teacherName: '',
-      teacherNip: '',
-    };
-    if (!store.homerooms[cleanRombel] && targetRombelKey) {
-      for (const [key, hm] of Object.entries(store.homerooms)) {
-        if (normalizeRombelKey(key) === targetRombelKey) {
-          savedHomeroom = { ...hm, rombel: cleanRombel || hm.rombel };
-          break;
-        }
-      }
-    }
-
+    const savedHomeroom = resolveHomeroom(store, cleanRombel);
     const sheetsByDate: Record<string, AttendanceSheetRecord> = {};
     for (const s of store.sheets) {
       if (
@@ -213,6 +306,32 @@ export function createAttendanceStore(storageDir: string) {
     };
   }
 
+  function getClassSheetsInMonths(
+    months: string[],
+    rombel: string
+  ): {
+    homeroom: ClassHomeroomAssignment;
+    sheetsByMonth: Record<string, Record<string, AttendanceSheetRecord>>;
+  } {
+    const cleanRombel = rombel.trim();
+    const targetRombelKey = normalizeRombelKey(cleanRombel);
+    const store = readAll();
+    const homeroom = resolveHomeroom(store, cleanRombel);
+    const monthSet = new Set(months.map((m) => m.trim()));
+    const sheetsByMonth: Record<string, Record<string, AttendanceSheetRecord>> = {};
+    for (const m of monthSet) sheetsByMonth[m] = {};
+
+    for (const s of store.sheets) {
+      if (normalizeRombelKey(s.rombel) !== targetRombelKey) continue;
+      const ym = s.date.slice(0, 7);
+      if (monthSet.has(ym)) {
+        sheetsByMonth[ym][s.date] = s;
+      }
+    }
+
+    return { homeroom, sheetsByMonth };
+  }
+
   function patchSheetEntries(input: {
     date: string;
     rombel: string;
@@ -221,9 +340,12 @@ export function createAttendanceStore(storageDir: string) {
     waliKelasNip?: string;
     entries: Record<string, AttendanceStudentEntry>;
     updatedBy: string;
+    actorRole?: string;
+    auditAction?: AttendanceAuditAction;
+    skipAudit?: boolean;
   }): AttendanceSheetRecord {
-    const cleanDate = cleanStr(input.date);
-    const cleanRombel = cleanStr(input.rombel);
+    const cleanDate = cleanStr(input.date, 20);
+    const cleanRombel = cleanStr(input.rombel, 80);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
       throw new AttendanceStoreError(400, 'Tanggal absensi tidak valid.');
     }
@@ -241,8 +363,27 @@ export function createAttendanceStore(storageDir: string) {
     const existing = existingIdx >= 0 ? store.sheets[existingIdx] : null;
     const mergedEntries: Record<string, AttendanceStudentEntry> = {
       ...(existing?.entries || {}),
-      ...sanitizeEntries(input.entries),
     };
+
+    const incomingRaw = input.entries && typeof input.entries === 'object' ? input.entries : {};
+    let touchedCount = 0;
+    for (const [studentId, rawEntry] of Object.entries(incomingRaw)) {
+      const cleanId = studentId.trim();
+      if (!cleanId) continue;
+      if (!rawEntry || typeof rawEntry !== 'object') {
+        delete mergedEntries[cleanId];
+        touchedCount++;
+        continue;
+      }
+      const st = normalizeStatus((rawEntry as Partial<AttendanceStudentEntry>).status);
+      const nt = cleanStr((rawEntry as Partial<AttendanceStudentEntry>).note, 200);
+      if (!st && !nt) {
+        delete mergedEntries[cleanId];
+      } else {
+        mergedEntries[cleanId] = { status: st, note: nt };
+      }
+      touchedCount++;
+    }
 
     const existingHomeroom = Object.entries(store.homerooms).find(
       ([k]) => normalizeRombelKey(k) === targetRombelKey
@@ -255,13 +396,13 @@ export function createAttendanceStore(storageDir: string) {
         ? input.waliKelasId.trim()
         : null);
     const waliKelasName =
-      cleanStr(existing?.waliKelasName) ||
-      cleanStr(existingHomeroom?.teacherName) ||
-      cleanStr(input.waliKelasName);
+      cleanStr(existing?.waliKelasName, 160) ||
+      cleanStr(existingHomeroom?.teacherName, 160) ||
+      cleanStr(input.waliKelasName, 160);
     const waliKelasNip =
-      cleanStr(existing?.waliKelasNip) ||
-      cleanStr(existingHomeroom?.teacherNip) ||
-      cleanStr(input.waliKelasNip);
+      cleanStr(existing?.waliKelasNip, 50) ||
+      cleanStr(existingHomeroom?.teacherNip, 50) ||
+      cleanStr(input.waliKelasNip, 50);
 
     const nowIso = new Date().toISOString();
     const sheetId = existing?.id || buildAttendanceSheetId(cleanDate, cleanRombel);
@@ -273,7 +414,7 @@ export function createAttendanceStore(storageDir: string) {
       waliKelasName,
       waliKelasNip,
       entries: mergedEntries,
-      updatedBy: cleanStr(input.updatedBy) || 'Pengguna',
+      updatedBy: cleanStr(input.updatedBy, 140) || 'Pengguna',
       createdAt: existing?.createdAt || nowIso,
       updatedAt: nowIso,
     };
@@ -282,6 +423,20 @@ export function createAttendanceStore(storageDir: string) {
       store.sheets[existingIdx] = record;
     } else {
       store.sheets.push(record);
+    }
+
+    if (!input.skipAudit && touchedCount > 0) {
+      appendAuditInternal(store, {
+        actorName: cleanStr(input.updatedBy, 140) || 'Pengguna',
+        actorRole: cleanStr(input.actorRole, 30) || 'OPERATOR',
+        targetType: 'CLASS',
+        targetId: cleanRombel,
+        targetName: cleanRombel,
+        date: cleanDate,
+        action: input.auditAction || 'PATCH_MONTHLY',
+        details: `Pembaruan absensi kelas ${cleanRombel} tanggal ${cleanDate} (${touchedCount} entri siswa)`,
+        affectedCount: touchedCount,
+      });
     }
 
     writeAllAtomic(store);
@@ -296,12 +451,13 @@ export function createAttendanceStore(storageDir: string) {
     waliKelasNip?: string;
     entries: Record<string, AttendanceStudentEntry>;
     updatedBy: string;
+    actorRole?: string;
   }): {
     sheet: AttendanceSheetRecord;
     homeroom: ClassHomeroomAssignment;
   } {
-    const cleanDate = cleanStr(input.date);
-    const cleanRombel = cleanStr(input.rombel);
+    const cleanDate = cleanStr(input.date, 20);
+    const cleanRombel = cleanStr(input.rombel, 80);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
       throw new AttendanceStoreError(400, 'Tanggal absensi tidak valid.');
     }
@@ -311,14 +467,22 @@ export function createAttendanceStore(storageDir: string) {
 
     const store = readAll();
     const nowIso = new Date().toISOString();
-    const sheetId = buildAttendanceSheetId(cleanDate, cleanRombel);
+    const targetRombelKey = normalizeRombelKey(cleanRombel);
+    const existingIdx = store.sheets.findIndex(
+      (s) =>
+        s.date === cleanDate && normalizeRombelKey(s.rombel) === targetRombelKey
+    );
+    const sheetId =
+      existingIdx >= 0
+        ? store.sheets[existingIdx].id
+        : buildAttendanceSheetId(cleanDate, cleanRombel);
 
     const waliKelasId =
       typeof input.waliKelasId === 'string' && input.waliKelasId.trim()
         ? input.waliKelasId.trim()
         : null;
-    const waliKelasName = cleanStr(input.waliKelasName);
-    const waliKelasNip = cleanStr(input.waliKelasNip);
+    const waliKelasName = cleanStr(input.waliKelasName, 160);
+    const waliKelasNip = cleanStr(input.waliKelasNip, 50);
     const entries = sanitizeEntries(input.entries);
 
     const homeroom: ClassHomeroomAssignment = {
@@ -330,19 +494,15 @@ export function createAttendanceStore(storageDir: string) {
     };
     store.homerooms[cleanRombel] = homeroom;
 
-    const existingIdx = store.sheets.findIndex(
-      (s) => s.id === sheetId || (s.date === cleanDate && s.rombel === cleanRombel)
-    );
-
     const record: AttendanceSheetRecord = {
-      id: existingIdx >= 0 ? store.sheets[existingIdx].id : sheetId,
+      id: sheetId,
       date: cleanDate,
       rombel: cleanRombel,
       waliKelasId,
       waliKelasName,
       waliKelasNip,
       entries,
-      updatedBy: cleanStr(input.updatedBy) || 'Pengguna',
+      updatedBy: cleanStr(input.updatedBy, 140) || 'Pengguna',
       createdAt:
         existingIdx >= 0 ? store.sheets[existingIdx].createdAt : nowIso,
       updatedAt: nowIso,
@@ -354,8 +514,201 @@ export function createAttendanceStore(storageDir: string) {
       store.sheets.push(record);
     }
 
+    const recordedCount = Object.values(entries).filter((e) => Boolean(e.status)).length;
+    appendAuditInternal(store, {
+      actorName: cleanStr(input.updatedBy, 140) || 'Pengguna',
+      actorRole: cleanStr(input.actorRole, 30) || 'OPERATOR',
+      targetType: 'CLASS',
+      targetId: cleanRombel,
+      targetName: cleanRombel,
+      date: cleanDate,
+      action: 'SAVE_DAILY',
+      details: `Simpan absensi harian kelas ${cleanRombel} tanggal ${cleanDate} (${recordedCount} siswa terisi)`,
+      affectedCount: recordedCount,
+    });
+
     writeAllAtomic(store);
     return { sheet: record, homeroom };
+  }
+
+  // --- EXTRACURRICULAR SHEETS ---
+  function getEkskulSheet(
+    date: string,
+    ekskulId: string
+  ): {
+    sheet: ExtracurricularSheetRecord | null;
+    savedDates: Array<{
+      id: string;
+      date: string;
+      updatedAt: string;
+      updatedBy: string;
+    }>;
+  } {
+    const cleanDate = date.trim();
+    const cleanId = ekskulId.trim();
+    const store = readAll();
+    const list = store.ekskulSheets || [];
+    const sheet =
+      list.find((s) => s.ekskulId === cleanId && s.date === cleanDate) || null;
+    const savedDates = list
+      .filter((s) => s.ekskulId === cleanId)
+      .sort((a, b) => b.date.localeCompare(a.date))
+      .slice(0, 60)
+      .map((s) => ({
+        id: s.id,
+        date: s.date,
+        updatedAt: s.updatedAt,
+        updatedBy: s.updatedBy,
+      }));
+    return { sheet, savedDates };
+  }
+
+  function getEkskulMonthlySheets(
+    month: string,
+    ekskulId: string
+  ): Record<string, ExtracurricularSheetRecord> {
+    const cleanMonth = month.trim();
+    const cleanId = ekskulId.trim();
+    const store = readAll();
+    const byDate: Record<string, ExtracurricularSheetRecord> = {};
+    for (const s of store.ekskulSheets || []) {
+      if (s.ekskulId === cleanId && s.date.startsWith(`${cleanMonth}-`)) {
+        byDate[s.date] = s;
+      }
+    }
+    return byDate;
+  }
+
+  function getEkskulSheetsInMonths(
+    months: string[],
+    ekskulId: string
+  ): Record<string, Record<string, ExtracurricularSheetRecord>> {
+    const cleanId = ekskulId.trim();
+    const monthSet = new Set(months.map((m) => m.trim()));
+    const byMonth: Record<string, Record<string, ExtracurricularSheetRecord>> = {};
+    for (const m of monthSet) byMonth[m] = {};
+    const store = readAll();
+    for (const s of store.ekskulSheets || []) {
+      if (s.ekskulId !== cleanId) continue;
+      const ym = s.date.slice(0, 7);
+      if (monthSet.has(ym)) {
+        byMonth[ym][s.date] = s;
+      }
+    }
+    return byMonth;
+  }
+
+  function patchEkskulSheetEntries(input: {
+    date: string;
+    ekskulId: string;
+    ekskulName: string;
+    pembinaTeacherId?: string | null;
+    pembinaName?: string;
+    pembinaNip?: string;
+    entries: Record<string, AttendanceStudentEntry>;
+    updatedBy: string;
+    actorRole?: string;
+    auditAction?: AttendanceAuditAction;
+    skipAudit?: boolean;
+  }): ExtracurricularSheetRecord {
+    const cleanDate = cleanStr(input.date, 20);
+    const cleanEkskulId = cleanStr(input.ekskulId, 128);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      throw new AttendanceStoreError(400, 'Tanggal absensi tidak valid.');
+    }
+    if (!cleanEkskulId) {
+      throw new AttendanceStoreError(400, 'Ekstrakurikuler wajib dipilih.');
+    }
+
+    const store = readAll();
+    const list = store.ekskulSheets || [];
+    const existingIdx = list.findIndex(
+      (s) => s.ekskulId === cleanEkskulId && s.date === cleanDate
+    );
+    const existing = existingIdx >= 0 ? list[existingIdx] : null;
+    const mergedEntries: Record<string, AttendanceStudentEntry> = {
+      ...(existing?.entries || {}),
+    };
+
+    const incomingRaw = input.entries && typeof input.entries === 'object' ? input.entries : {};
+    let touchedCount = 0;
+    for (const [studentId, rawEntry] of Object.entries(incomingRaw)) {
+      const cleanId = studentId.trim();
+      if (!cleanId) continue;
+      if (!rawEntry || typeof rawEntry !== 'object') {
+        delete mergedEntries[cleanId];
+        touchedCount++;
+        continue;
+      }
+      const st = normalizeStatus((rawEntry as Partial<AttendanceStudentEntry>).status);
+      const nt = cleanStr((rawEntry as Partial<AttendanceStudentEntry>).note, 200);
+      if (!st && !nt) {
+        delete mergedEntries[cleanId];
+      } else {
+        mergedEntries[cleanId] = { status: st, note: nt };
+      }
+      touchedCount++;
+    }
+
+    const nowIso = new Date().toISOString();
+    const sheetId = existing?.id || buildEkskulSheetId(cleanDate, cleanEkskulId);
+    const record: ExtracurricularSheetRecord = {
+      id: sheetId,
+      ekskulId: cleanEkskulId,
+      ekskulName: cleanStr(input.ekskulName, 160) || existing?.ekskulName || '',
+      date: cleanDate,
+      pembinaTeacherId:
+        typeof input.pembinaTeacherId === 'string' && input.pembinaTeacherId.trim()
+          ? input.pembinaTeacherId.trim()
+          : existing?.pembinaTeacherId ?? null,
+      pembinaName: cleanStr(input.pembinaName, 160) || existing?.pembinaName || '',
+      pembinaNip: cleanStr(input.pembinaNip, 50) || existing?.pembinaNip || '',
+      entries: mergedEntries,
+      updatedBy: cleanStr(input.updatedBy, 140) || 'Pengguna',
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    if (existingIdx >= 0) {
+      list[existingIdx] = record;
+    } else {
+      list.push(record);
+    }
+    store.ekskulSheets = list;
+
+    if (!input.skipAudit && touchedCount > 0) {
+      appendAuditInternal(store, {
+        actorName: cleanStr(input.updatedBy, 140) || 'Pengguna',
+        actorRole: cleanStr(input.actorRole, 30) || 'GURU',
+        targetType: 'EXTRACURRICULAR',
+        targetId: cleanEkskulId,
+        targetName: record.ekskulName || cleanEkskulId,
+        date: cleanDate,
+        action: input.auditAction || 'PATCH_MONTHLY',
+        details: `Pembaruan absensi ekskul ${record.ekskulName} tanggal ${cleanDate} (${touchedCount} peserta)`,
+        affectedCount: touchedCount,
+      });
+    }
+
+    writeAllAtomic(store);
+    return record;
+  }
+
+  function deleteEkskulSheetsForActivity(ekskulId: string): string[] {
+    const cleanId = cleanStr(ekskulId, 128);
+    const store = readAll();
+    const removedIds: string[] = [];
+    store.ekskulSheets = (store.ekskulSheets || []).filter((s) => {
+      if (s.ekskulId === cleanId) {
+        removedIds.push(s.id);
+        return false;
+      }
+      return true;
+    });
+    if (removedIds.length > 0) {
+      writeAllAtomic(store);
+    }
+    return removedIds;
   }
 
   function saveHomeroom(input: {
@@ -364,7 +717,7 @@ export function createAttendanceStore(storageDir: string) {
     teacherName?: string;
     teacherNip?: string;
   }): ClassHomeroomAssignment {
-    const cleanRombel = cleanStr(input.rombel);
+    const cleanRombel = cleanStr(input.rombel, 80);
     if (!cleanRombel) {
       throw new AttendanceStoreError(400, 'Kelas / Rombel wajib dipilih.');
     }
@@ -375,8 +728,8 @@ export function createAttendanceStore(storageDir: string) {
         typeof input.teacherId === 'string' && input.teacherId.trim()
           ? input.teacherId.trim()
           : null,
-      teacherName: cleanStr(input.teacherName),
-      teacherNip: cleanStr(input.teacherNip),
+      teacherName: cleanStr(input.teacherName, 160),
+      teacherNip: cleanStr(input.teacherNip, 50),
       updatedAt: new Date().toISOString(),
     };
     store.homerooms[cleanRombel] = homeroom;
@@ -385,12 +738,12 @@ export function createAttendanceStore(storageDir: string) {
   }
 
   function clearHomeroom(rombel: string): void {
-    const targetKey = rombel.trim().replace(/\s+/g, ' ').toLowerCase();
+    const targetKey = normalizeRombelKey(rombel);
     if (!targetKey) return;
     const store = readAll();
     let changed = false;
     for (const key of Object.keys(store.homerooms)) {
-      if (key.trim().replace(/\s+/g, ' ').toLowerCase() === targetKey) {
+      if (normalizeRombelKey(key) === targetKey) {
         delete store.homerooms[key];
         changed = true;
       }
@@ -407,13 +760,13 @@ export function createAttendanceStore(storageDir: string) {
   }): void {
     const tid = (opts.teacherId || '').trim();
     const tname = (opts.teacherName || '').trim().toLowerCase();
-    const exceptKey = (opts.exceptRombel || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    const exceptKey = normalizeRombelKey(opts.exceptRombel);
     if (!tid && !tname) return;
 
     const store = readAll();
     let changed = false;
     for (const [key, hm] of Object.entries(store.homerooms)) {
-      const normKey = key.trim().replace(/\s+/g, ' ').toLowerCase();
+      const normKey = normalizeRombelKey(key);
       if (exceptKey && normKey === exceptKey) continue;
       const matchesId = Boolean(tid && hm.teacherId && hm.teacherId === tid);
       const matchesName = Boolean(
@@ -434,17 +787,24 @@ export function createAttendanceStore(storageDir: string) {
 
   function deleteSheet(id: string): void {
     const store = readAll();
-    const remaining = store.sheets.filter((s) => s.id !== id);
-    if (remaining.length === store.sheets.length) {
+    const remainingClass = store.sheets.filter((s) => s.id !== id);
+    const remainingEkskul = (store.ekskulSheets || []).filter((s) => s.id !== id);
+    if (
+      remainingClass.length === store.sheets.length &&
+      remainingEkskul.length === (store.ekskulSheets || []).length
+    ) {
       throw new AttendanceStoreError(404, 'Data absensi tidak ditemukan.');
     }
-    store.sheets = remaining;
+    store.sheets = remainingClass;
+    store.ekskulSheets = remainingEkskul;
     writeAllAtomic(store);
   }
 
   function restoreRawAttendance(payload: {
     homerooms?: Record<string, ClassHomeroomAssignment>;
     sheets?: unknown[];
+    ekskulSheets?: unknown[];
+    audits?: unknown[];
   }): { homerooms: number; sheetsRestored: number; sheetsUpdated: number } {
     const store = readAll();
     let homeroomsCount = 0;
@@ -454,7 +814,7 @@ export function createAttendanceStore(storageDir: string) {
     if (payload.homerooms && typeof payload.homerooms === 'object') {
       for (const [rombelKey, rawHm] of Object.entries(payload.homerooms)) {
         if (!rawHm || typeof rawHm !== 'object') continue;
-        const rombel = cleanStr(rawHm.rombel || rombelKey);
+        const rombel = cleanStr(rawHm.rombel || rombelKey, 80);
         if (!rombel) continue;
         const existing = store.homerooms[rombel];
         const incomingTime = rawHm.updatedAt
@@ -470,9 +830,9 @@ export function createAttendanceStore(storageDir: string) {
               typeof rawHm.teacherId === 'string' && rawHm.teacherId.trim()
                 ? rawHm.teacherId.trim()
                 : null,
-            teacherName: cleanStr(rawHm.teacherName),
-            teacherNip: cleanStr(rawHm.teacherNip),
-            updatedAt: cleanStr(rawHm.updatedAt) || new Date().toISOString(),
+            teacherName: cleanStr(rawHm.teacherName, 160),
+            teacherNip: cleanStr(rawHm.teacherNip, 50),
+            updatedAt: cleanStr(rawHm.updatedAt, 64) || new Date().toISOString(),
           };
           homeroomsCount++;
         }
@@ -486,9 +846,9 @@ export function createAttendanceStore(storageDir: string) {
       for (const raw of payload.sheets) {
         if (!raw || typeof raw !== 'object') continue;
         const item = raw as Partial<AttendanceSheetRecord>;
-        const id = cleanStr(item.id);
-        const date = cleanStr(item.date);
-        const rombel = cleanStr(item.rombel);
+        const id = cleanStr(item.id, 128);
+        const date = cleanStr(item.date, 20);
+        const rombel = cleanStr(item.rombel, 80);
         if (!id || !date || !rombel) continue;
         const nowIso = new Date().toISOString();
         const normalized: AttendanceSheetRecord = {
@@ -499,12 +859,12 @@ export function createAttendanceStore(storageDir: string) {
             typeof item.waliKelasId === 'string' && item.waliKelasId.trim()
               ? item.waliKelasId.trim()
               : null,
-          waliKelasName: cleanStr(item.waliKelasName),
-          waliKelasNip: cleanStr(item.waliKelasNip),
+          waliKelasName: cleanStr(item.waliKelasName, 160),
+          waliKelasNip: cleanStr(item.waliKelasNip, 50),
           entries: sanitizeEntries(item.entries),
-          updatedBy: cleanStr(item.updatedBy) || 'Sync',
-          createdAt: cleanStr(item.createdAt) || nowIso,
-          updatedAt: cleanStr(item.updatedAt) || nowIso,
+          updatedBy: cleanStr(item.updatedBy, 140) || 'Sync',
+          createdAt: cleanStr(item.createdAt, 64) || nowIso,
+          updatedAt: cleanStr(item.updatedAt, 64) || nowIso,
         };
 
         const idx = byId.get(id);
@@ -523,6 +883,78 @@ export function createAttendanceStore(storageDir: string) {
       }
     }
 
+    if (Array.isArray(payload.ekskulSheets)) {
+      const list = store.ekskulSheets || [];
+      const byId = new Map<string, number>();
+      list.forEach((s, idx) => byId.set(s.id, idx));
+      for (const raw of payload.ekskulSheets) {
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Partial<ExtracurricularSheetRecord>;
+        const id = cleanStr(item.id, 128);
+        const date = cleanStr(item.date, 20);
+        const ekskulId = cleanStr(item.ekskulId, 128);
+        if (!id || !date || !ekskulId) continue;
+        const nowIso = new Date().toISOString();
+        const normalized: ExtracurricularSheetRecord = {
+          id,
+          ekskulId,
+          ekskulName: cleanStr(item.ekskulName, 160),
+          date,
+          pembinaTeacherId:
+            typeof item.pembinaTeacherId === 'string' && item.pembinaTeacherId.trim()
+              ? item.pembinaTeacherId.trim()
+              : null,
+          pembinaName: cleanStr(item.pembinaName, 160),
+          pembinaNip: cleanStr(item.pembinaNip, 50),
+          entries: sanitizeEntries(item.entries),
+          updatedBy: cleanStr(item.updatedBy, 140) || 'Sync',
+          createdAt: cleanStr(item.createdAt, 64) || nowIso,
+          updatedAt: cleanStr(item.updatedAt, 64) || nowIso,
+        };
+        const idx = byId.get(id);
+        if (idx === undefined) {
+          byId.set(id, list.length);
+          list.push(normalized);
+          sheetsRestored++;
+        } else {
+          const existingTime = Date.parse(list[idx].updatedAt) || 0;
+          const incomingTime = Date.parse(normalized.updatedAt) || 0;
+          if (incomingTime > existingTime) {
+            list[idx] = normalized;
+            sheetsUpdated++;
+          }
+        }
+      }
+      store.ekskulSheets = list;
+    }
+
+    if (Array.isArray(payload.audits)) {
+      const existingIds = new Set((store.audits || []).map((a) => a.id));
+      const mergedAudits = [...(store.audits || [])];
+      for (const raw of payload.audits) {
+        if (!raw || typeof raw !== 'object') continue;
+        const a = raw as Partial<AttendanceAuditLogEntry>;
+        const id = cleanStr(a.id, 128);
+        if (!id || existingIds.has(id)) continue;
+        existingIds.add(id);
+        mergedAudits.push({
+          id,
+          timestamp: cleanStr(a.timestamp, 64) || new Date().toISOString(),
+          actorName: cleanStr(a.actorName, 140) || 'Pengguna',
+          actorRole: cleanStr(a.actorRole, 30) || 'OPERATOR',
+          targetType: a.targetType === 'EXTRACURRICULAR' ? 'EXTRACURRICULAR' : 'CLASS',
+          targetId: cleanStr(a.targetId, 128),
+          targetName: cleanStr(a.targetName, 160),
+          date: cleanStr(a.date, 40),
+          action: a.action || 'SAVE_DAILY',
+          details: cleanStr(a.details, 400),
+          affectedCount: Number(a.affectedCount) || 0,
+        });
+      }
+      mergedAudits.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      store.audits = mergedAudits.slice(0, 800);
+    }
+
     if (homeroomsCount > 0 || sheetsRestored > 0 || sheetsUpdated > 0) {
       writeAllAtomic(store);
     }
@@ -530,28 +962,25 @@ export function createAttendanceStore(storageDir: string) {
     return { homerooms: homeroomsCount, sheetsRestored, sheetsUpdated };
   }
 
-  function getStudentAttendanceSummary(studentId: string): {
-    totals: { H: number; S: number; I: number; A: number; totalRecorded: number };
-    records: Array<{
-      date: string;
-      rombel: string;
-      status: AttendanceStatus;
-      note: string;
-    }>;
-  } {
-    const cleanId = cleanStr(studentId);
-    const totals = { H: 0, S: 0, I: 0, A: 0, totalRecorded: 0 };
+  function getStudentAttendanceSummary(
+    studentId: string,
+    extracurriculars: ExtracurricularActivity[] = []
+  ): StudentAttendanceFullSummary {
+    const cleanId = cleanStr(studentId, 128);
+    const totals = {
+      H: 0,
+      S: 0,
+      I: 0,
+      A: 0,
+      totalRecorded: 0,
+      percentage: 0,
+    };
     if (!cleanId) {
-      return { totals, records: [] };
+      return { totals, records: [], extracurriculars: [] };
     }
 
     const store = readAll();
-    const records: Array<{
-      date: string;
-      rombel: string;
-      status: AttendanceStatus;
-      note: string;
-    }> = [];
+    const records: StudentAttendanceFullSummary['records'] = [];
 
     for (const sheet of store.sheets) {
       const entry = sheet.entries?.[cleanId];
@@ -564,26 +993,96 @@ export function createAttendanceStore(storageDir: string) {
       records.push({
         date: sheet.date,
         rombel: sheet.rombel,
+        targetType: 'CLASS',
+        targetName: `Kelas ${sheet.rombel}`,
+        status: entry.status,
+        note: entry.note || '',
+      });
+    }
+    totals.percentage =
+      totals.totalRecorded > 0
+        ? Math.round((totals.H / totals.totalRecorded) * 1000) / 10
+        : 0;
+
+    const joinedEkskuls = extracurriculars.filter((act) =>
+      act.memberStudentIds.includes(cleanId)
+    );
+    const ekskulStatsMap = new Map<
+      string,
+      { H: number; S: number; I: number; A: number; recorded: number }
+    >();
+    for (const act of joinedEkskuls) {
+      ekskulStatsMap.set(act.id, { H: 0, S: 0, I: 0, A: 0, recorded: 0 });
+    }
+
+    for (const sheet of store.ekskulSheets || []) {
+      const entry = sheet.entries?.[cleanId];
+      if (!entry || !entry.status) continue;
+      const bucket = ekskulStatsMap.get(sheet.ekskulId);
+      if (bucket) {
+        if (entry.status === 'H') bucket.H++;
+        else if (entry.status === 'S') bucket.S++;
+        else if (entry.status === 'I') bucket.I++;
+        else if (entry.status === 'A') bucket.A++;
+        bucket.recorded++;
+      }
+      records.push({
+        date: sheet.date,
+        rombel: sheet.ekskulName,
+        targetType: 'EXTRACURRICULAR',
+        targetName: `Ekskul ${sheet.ekskulName}`,
         status: entry.status,
         note: entry.note || '',
       });
     }
 
+    const ekskulSummaries = joinedEkskuls.map((act) => {
+      const st = ekskulStatsMap.get(act.id) || {
+        H: 0,
+        S: 0,
+        I: 0,
+        A: 0,
+        recorded: 0,
+      };
+      return {
+        id: act.id,
+        name: act.name,
+        category: act.category,
+        schedule: act.schedule,
+        pembinaName: act.pembinaName,
+        ...st,
+        percentage:
+          st.recorded > 0 ? Math.round((st.H / st.recorded) * 1000) / 10 : 0,
+      };
+    });
+
     records.sort((a, b) => b.date.localeCompare(a.date));
-    return { totals, records: records.slice(0, 120) };
+    return {
+      totals,
+      records: records.slice(0, 120),
+      extracurriculars: ekskulSummaries,
+    };
   }
 
   return {
     getAllRaw,
     getSheet,
     getMonthlySheets,
-    getStudentAttendanceSummary,
+    getClassSheetsInMonths,
     saveSheet,
     patchSheetEntries,
+    getEkskulSheet,
+    getEkskulMonthlySheets,
+    getEkskulSheetsInMonths,
+    patchEkskulSheetEntries,
+    deleteEkskulSheetsForActivity,
     saveHomeroom,
     clearHomeroom,
     clearHomeroomsForTeacher,
     deleteSheet,
     restoreRawAttendance,
+    appendAuditLog,
+    listAuditLogs,
+    getStudentAttendanceSummary,
   };
 }

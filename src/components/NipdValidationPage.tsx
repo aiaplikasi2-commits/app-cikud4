@@ -1143,7 +1143,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
             </h1>
             <p className="text-xs text-blue-50 mt-0.5 font-medium truncate">
               {activeTab === 'TANPA_NIPD'
-                ? `Kosong: ${noNipdBreakdown.emptyCount} • Non-TA/Format Invalid: ${noNipdBreakdown.invalidFormatCount} • Ganda: ${noNipdBreakdown.duplicateCount}`
+                ? `Kosong: ${noNipdBreakdown.emptyCount} • Bukan Awalan TA (TTTT): ${noNipdBreakdown.invalidFormatCount} • Ganda: ${noNipdBreakdown.duplicateCount}`
                 : `Diperiksa: ${formatDateTimeId(report?.lastValidatedAt)}`}
             </p>
           </div>
@@ -1449,13 +1449,13 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
             </div>
             <div className="rounded-2xl border border-orange-200 bg-orange-50/75 p-3.5">
               <p className="text-[11px] font-bold uppercase tracking-wider text-orange-800">
-                Non-TA / Format Invalid
+                Awalan Bukan TA (TTTT)
               </p>
               <p className="mt-1 text-2xl font-extrabold text-orange-900 tabular-nums">
                 {noNipdBreakdown.invalidFormatCount}
               </p>
               <p className="text-[11px] text-orange-800 mt-0.5">
-                Bukan awalan TA / bukan 10 digit
+                Awalan tidak sesuai tahun ajaran TTTT
               </p>
             </div>
             <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3.5">
@@ -1480,7 +1480,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                   { id: 'KOSONG', label: 'NIPD Kosong', count: noNipdBreakdown.emptyCount },
                   {
                     id: 'FORMAT_TAHUN',
-                    label: 'Non-TA / Format Invalid',
+                    label: 'Awalan Bukan TA',
                     count: noNipdBreakdown.invalidFormatCount,
                   },
                   { id: 'GANDA', label: 'NIPD Ganda', count: noNipdBreakdown.duplicateCount },
@@ -2164,11 +2164,6 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
                                       >
                                         • {iss.title}
                                       </span>
-                                      {iss.description && (
-                                        <span className="block text-[11px] text-slate-600 pl-2.5">
-                                          {iss.description}
-                                        </span>
-                                      )}
                                     </li>
                                   ))}
                                   {row.issues.length > 3 && (

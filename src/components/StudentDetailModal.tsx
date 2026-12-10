@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
-import { FileText, Pencil, User } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { FileText, Loader2, Pencil, User } from 'lucide-react';
 import type { StudentRecord } from '../types/student';
+import type { StudentAttendanceFullSummary } from '../types/attendance';
 import type { UserRole } from '../types/auth';
+import { getStudentAttendanceSummary } from '../lib/attendanceApi';
 import { ModalShell } from './ModalShell';
 
 interface StudentDetailModalProps {
@@ -12,13 +14,14 @@ interface StudentDetailModalProps {
   onCreateLetter?: () => void;
 }
 
-type DetailTabId = 'ringkasan' | 'identitas' | 'keluarga' | 'akademik';
+type DetailTabId = 'ringkasan' | 'identitas' | 'keluarga' | 'akademik' | 'absensi';
 
 const TABS: Array<{ id: DetailTabId; label: string }> = [
   { id: 'ringkasan', label: 'Ringkasan' },
   { id: 'identitas', label: 'Identitas & Alamat' },
   { id: 'keluarga', label: 'Orang Tua & Wali' },
   { id: 'akademik', label: 'Akademik & KIP' },
+  { id: 'absensi', label: 'Kehadiran & Ekskul' },
 ];
 
 function formatDateId(value: string): string {
@@ -100,6 +103,25 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
   onCreateLetter,
 }) => {
   const [activeTab, setActiveTab] = useState<DetailTabId>('ringkasan');
+  const [attendanceSummary, setAttendanceSummary] =
+    useState<StudentAttendanceFullSummary | null>(null);
+  const [loadingAttendance, setLoadingAttendance] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    setLoadingAttendance(true);
+    getStudentAttendanceSummary(student.id)
+      .then((res) => {
+        if (mounted) setAttendanceSummary(res);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (mounted) setLoadingAttendance(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [student.id]);
 
   const rtRw = [student.rt, student.rw].filter(Boolean).join(' / ');
   const fullAddress = [
@@ -432,6 +454,128 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
             </section>
           )}
         </>
+      )}
+
+      {activeTab === 'absensi' && (
+        <div className="space-y-3">
+          {loadingAttendance ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin text-[#1D63D8]" />
+              Memuat rekap kehadiran dan ekstrakurikuler...
+            </div>
+          ) : attendanceSummary ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
+                  <div className="text-[11px] font-bold text-emerald-700">Hadir (H)</div>
+                  <div className="text-lg font-extrabold text-emerald-900 tabular-nums">
+                    {attendanceSummary.totals.H}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-2.5">
+                  <div className="text-[11px] font-bold text-amber-800">Sakit (S)</div>
+                  <div className="text-lg font-extrabold text-amber-950 tabular-nums">
+                    {attendanceSummary.totals.S}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-2.5">
+                  <div className="text-[11px] font-bold text-blue-800">Izin (I)</div>
+                  <div className="text-lg font-extrabold text-blue-950 tabular-nums">
+                    {attendanceSummary.totals.I}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-2.5">
+                  <div className="text-[11px] font-bold text-rose-700">Alpa (A)</div>
+                  <div className="text-lg font-extrabold text-rose-900 tabular-nums">
+                    {attendanceSummary.totals.A}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+                  <div className="text-[11px] font-bold text-slate-600">% Kehadiran</div>
+                  <div className="text-lg font-extrabold text-[#17325C] tabular-nums">
+                    {attendanceSummary.totals.percentage}%
+                  </div>
+                </div>
+              </div>
+
+              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <div className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-200">
+                  <h3 className="text-xs font-extrabold text-[#17325C]">
+                    Ekstrakurikuler Yang Diikuti ({attendanceSummary.extracurriculars.length})
+                  </h3>
+                </div>
+                {attendanceSummary.extracurriculars.length === 0 ? (
+                  <p className="px-3.5 py-4 text-xs text-slate-500">
+                    Siswa belum terdaftar pada kegiatan ekstrakurikuler.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {attendanceSummary.extracurriculars.map((ex) => (
+                      <div
+                        key={ex.id}
+                        className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900">{ex.name}</div>
+                          <div className="text-[11px] text-slate-500">
+                            Pembina: {ex.pembinaName || '-'}
+                            {ex.schedule ? ` · ${ex.schedule}` : ''}
+                          </div>
+                        </div>
+                        <div className="text-[11px] font-bold text-[#17325C] tabular-nums">
+                          H:{ex.H} · S:{ex.S} · I:{ex.I} · A:{ex.A} ({ex.percentage}%)
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+                <div className="px-3.5 py-2 bg-slate-50/90 border-b border-slate-200">
+                  <h3 className="text-xs font-extrabold text-[#17325C]">
+                    Catatan Kehadiran Terbaru ({attendanceSummary.records.length})
+                  </h3>
+                </div>
+                {attendanceSummary.records.length === 0 ? (
+                  <p className="px-3.5 py-4 text-xs text-slate-500">
+                    Belum ada catatan absensi tersimpan.
+                  </p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                    {attendanceSummary.records.slice(0, 30).map((rec, i) => (
+                      <div
+                        key={`${rec.targetType}-${rec.date}-${i}`}
+                        className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <span className="font-mono font-bold text-slate-800">
+                            {formatDateId(rec.date)}
+                          </span>{' '}
+                          <span className="text-slate-500">
+                            · {rec.targetType === 'EXTRACURRICULAR' ? `Ekskul ${rec.targetName}` : `Kelas ${rec.targetName}`}
+                          </span>
+                          {rec.note && (
+                            <span className="block text-[11px] text-slate-500">
+                              Ket: {rec.note}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-extrabold text-[#17325C]">
+                          {rec.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
+          ) : (
+            <p className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500 text-center">
+              Ringkasan kehadiran tidak tersedia.
+            </p>
+          )}
+        </div>
       )}
     </ModalShell>
   );

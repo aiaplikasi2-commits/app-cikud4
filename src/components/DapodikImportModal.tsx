@@ -186,9 +186,9 @@ export const DapodikImportModal: React.FC<DapodikImportModalProps> = ({
       title="Import Data Dapodik"
       subtitle={
         step === 'UPLOAD'
-          ? 'Unggah file Excel hasil ekspor Dapodik (Sheet1, A–BN)'
+          ? 'Unggah file Excel hasil ekspor Dapodik (mendukung pembacaan multi-sheet)'
           : step === 'PREVIEW'
-            ? `Preview ${previewData?.filename ?? ''} · Sheet: ${previewData?.sheetName ?? 'Sheet1'}`
+            ? `Preview ${previewData?.filename ?? ''} · ${previewData?.sheetName ?? 'Sheet1'}`
             : 'Ringkasan Hasil Import Data Siswa'
       }
       titleId="dapodik-import-title"
@@ -379,7 +379,7 @@ export const DapodikImportModal: React.FC<DapodikImportModalProps> = ({
               <div className="rounded-xl bg-blue-50/70 border border-blue-200/80 px-4 py-3 text-xs text-slate-700 space-y-1">
                 <p className="font-bold text-[#17325C]">Ketentuan Pembacaan Dapodik:</p>
                 <p>
-                  Sistem membaca <strong>Sheet1</strong> (baris 1–2 sebagai header bertingkat dan baris 3 ke bawah sebagai data siswa pada kolom <strong>A–BN</strong> / 66 kolom) serta melakukan pemeriksaan preview sebelum data disimpan.
+                  Sistem membaca <strong>semua sheet yang sesuai format Dapodik</strong> (baris 1–2 header bertingkat dan baris 3 ke bawah data siswa kolom <strong>A–BN</strong>) serta menampilkan preview per baris sebelum disimpan.
                 </p>
               </div>
             </div>
@@ -525,7 +525,7 @@ export const DapodikImportModal: React.FC<DapodikImportModalProps> = ({
                   <table className="w-full text-left border-collapse text-xs">
                     <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200 text-[11px] font-bold uppercase text-slate-600">
                       <tr>
-                        <th className="px-3 py-2.5">Br</th>
+                        <th className="px-3 py-2.5">Br / Sheet</th>
                         <th className="px-3 py-2.5">Nama Siswa</th>
                         <th className="px-3 py-2.5">NIPD</th>
                         <th className="px-3 py-2.5">NISN</th>
@@ -542,8 +542,13 @@ export const DapodikImportModal: React.FC<DapodikImportModalProps> = ({
                         const decision = perRowDecisions[row.rowNumber] || 'AUTO';
                         return (
                           <tr key={row.rowNumber} className="hover:bg-slate-50/70">
-                            <td className="px-3 py-2 text-slate-400 font-mono">
-                              {row.rowNumber}
+                            <td className="px-3 py-2 text-slate-500 font-mono whitespace-nowrap">
+                              <div>{row.sourceRowNumber ?? row.rowNumber}</div>
+                              {row.sheetName && (
+                                <div className="text-[10px] font-sans text-slate-400 truncate max-w-[90px]">
+                                  {row.sheetName}
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-2 font-bold text-slate-900">
                               {row.summary.nama || <span className="text-rose-500">(Kosong)</span>}
@@ -613,7 +618,8 @@ export const DapodikImportModal: React.FC<DapodikImportModalProps> = ({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <span className="text-[11px] text-slate-400">
-                            Baris {row.rowNumber}
+                            Baris {row.sourceRowNumber ?? row.rowNumber}
+                            {row.sheetName ? ` · ${row.sheetName}` : ''}
                           </span>
                           <p className="font-bold text-slate-900 truncate">
                             {row.summary.nama || '(Nama kosong)'}

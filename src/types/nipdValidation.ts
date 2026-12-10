@@ -68,7 +68,7 @@ export interface ParsedStandardNipd {
   sequenceNumber: number;
   comboKey: string;
   digitCount?: number;
-  formatKind?: 'STANDARD_DASHED' | 'COMPACT_10_DIGIT' | 'INVALID';
+  formatKind?: 'STANDARD_DASHED' | 'COMPACT_10_DIGIT' | 'LEGACY_SHORT' | 'INVALID';
   invalidReason?: 'FORMAT_OR_LENGTH' | 'INVALID_ACADEMIC_YEAR_PREFIX' | 'INVALID_SEQUENCE';
 }
 
@@ -239,70 +239,114 @@ export function isValidNipdAcademicYearPrefix(yearCode: string): boolean {
 export function parseStandardNipd(nipd: string): ParsedStandardNipd {
   const trimmed = String(nipd ?? '').trim();
   const digitsOnly = trimmed.replace(/\D/g, '');
-  const dashedMatch = /^(\d{4})-(\d{2})-(\d{4})$/.exec(trimmed);
-  const compactMatch = /^(\d{4})(\d{2})(\d{4})$/.exec(trimmed);
-  const match = dashedMatch || compactMatch;
-  if (!match) {
+  if (!trimmed) {
     return {
       valid: false,
       yearCode: '',
       classCode: '',
       sequenceNumber: 0,
       comboKey: '',
-      digitCount: digitsOnly.length,
+      digitCount: 0,
       formatKind: 'INVALID',
       invalidReason: 'FORMAT_OR_LENGTH',
     };
   }
-  const yearCode = match[1];
-  const classCode = match[2];
-  const sequenceNumber = Number.parseInt(match[3], 10);
-  const formatKind: ParsedStandardNipd['formatKind'] = dashedMatch
-    ? 'STANDARD_DASHED'
-    : 'COMPACT_10_DIGIT';
+
+  // Izinkan angka serta pemisah wajar (-, spasi, .) tanpa huruf/simbol aneh
+  const hasOnlyDigitsAndSeparators = /^[\d\s.-]+$/.test(trimmed);
+  const compactChars = trimmed.replace(/[\s.-]+/g, '');
+  const leadingYearMatch = /^(\d{4})/.exec(compactChars);
+
+  if (!hasOnlyDigitsAndSeparators || !leadingYearMatch || compactChars.length < 4) {
+    const guessedYear = leadingYearMatch ? leadingYearMatch[1] : digitsOnly.slice(0, 4);
+    const nonTa = !guessedYear || !isValidNipdAcademicYearPrefix(guessedYear);
+    return {
+      valid: false,
+      yearCode: guessedYear,
+      classCode: '',
+      sequenceNumber: 0,
+      comboKey: '',
+      digitCount: digitsOnly.length,
+      formatKind: 'INVALID',
+      invalidReason:
+        !hasOnlyDigitsAndSeparators && !nonTa
+          ? 'FORMAT_OR_LENGTH'
+          : 'INVALID_ACADEMIC_YEAR_PREFIX',
+    };
+  }
+
+  const yearCode = leadingYearMatch[1];
   if (!isValidNipdAcademicYearPrefix(yearCode)) {
     return {
       valid: false,
       yearCode,
-      classCode,
-      sequenceNumber,
-      comboKey: `${yearCode}-${classCode}`,
-      digitCount: digitsOnly.length,
+      classCode: compactChars.slice(4, 6),
+      sequenceNumber: Number.parseInt(compactChars.slice(6), 10) || 0,
+      comboKey: compactChars.length >= 6 ? `${yearCode}-${compactChars.slice(4, 6)}` : yearCode,
+      digitCount: compactChars.length,
       formatKind: 'INVALID',
       invalidReason: 'INVALID_ACADEMIC_YEAR_PREFIX',
     };
   }
-  if (sequenceNumber < 1 || sequenceNumber > 9999) {
+
+  // 1. Format standar baru 10 digit: TTTT-KK-NNNN atau TTTTKKNNNN
+  const dashed10 = /^(\d{4})-(\d{2})-(\d{4})$/.exec(trimmed);
+  const compact10 = /^(\d{4})(\d{2})(\d{4})$/.exec(compactChars);
+  const match10 = dashed10 || compact10;
+  if (match10) {
+    const classCode = match10[2];
+    const sequenceNumber = Number.parseInt(match10[3], 10);
     return {
-      valid: false,
+      valid: true,
       yearCode,
       classCode,
       sequenceNumber,
       comboKey: `${yearCode}-${classCode}`,
-      digitCount: digitsOnly.length,
-      formatKind: 'INVALID',
-      invalidReason: 'INVALID_SEQUENCE',
+      digitCount: 10,
+      formatKind: dashed10 ? 'STANDARD_DASHED' : 'COMPACT_10_DIGIT',
     };
   }
+
+  // 2. NIPD 9 digit: TTTT-KK-NNN atau TTTTKKNNN (tetap VALID selama awalan TTTT sesuai tahun ajaran)
+  const dashed9 = /^(\d{4})-(\d{2})-(\d{3})$/.exec(trimmed);
+  const compact9 = /^(\d{4})(\d{2})(\d{3})$/.exec(compactChars);
+  const match9 = dashed9 || compact9;
+  if (match9) {
+    const classCode = match9[2];
+    const sequenceNumber = Number.parseInt(match9[3], 10);
+    return {
+      valid: true,
+      yearCode,
+      classCode,
+      sequenceNumber,
+      comboKey: `${yearCode}-${classCode}`,
+      digitCount: 9,
+      formatKind: dashed9 ? 'STANDARD_DASHED' : 'LEGACY_SHORT',
+    };
+  }
+
+  // 3. Format numerik lain yang awalan TTTT-nya valid (misal kurang dari 10 digit) -> tetap VALID
+  const restDigits = compactChars.slice(4);
+  const classCode =
+    restDigits.length >= 2 ? restDigits.slice(0, 2) : restDigits.padStart(2, '0');
+  const seqDigits = restDigits.length > 2 ? restDigits.slice(2) : '';
+  const sequenceNumber = seqDigits ? Number.parseInt(seqDigits, 10) || 0 : 0;
+
   return {
     valid: true,
     yearCode,
     classCode,
     sequenceNumber,
-    comboKey: `${yearCode}-${classCode}`,
-    digitCount: 10,
-    formatKind,
+    comboKey: classCode ? `${yearCode}-${classCode}` : yearCode,
+    digitCount: compactChars.length,
+    formatKind: 'LEGACY_SHORT',
   };
 }
 
 export function canonicalNipdKeyClient(nipd: string): string {
   const clean = String(nipd ?? '').trim();
   if (!clean) return '';
-  const parsed = parseStandardNipd(clean);
-  if (parsed.valid) {
-    return `${parsed.yearCode}${parsed.classCode}${String(parsed.sequenceNumber).padStart(4, '0')}`;
-  }
-  return clean.replace(/[\s-]+/g, '').toUpperCase();
+  return clean.replace(/[\s.-]+/g, '').toUpperCase();
 }
 
 export interface NipdQuickIssueSummary {
@@ -344,8 +388,7 @@ export function classifyNipdIssueClient(
   } else if (isInvalidYearPrefix) {
     shortLabel = 'Bukan Awalan TA';
   } else if (isInvalidFormat) {
-    shortLabel =
-      (parsed.digitCount ?? 0) !== 10 ? 'Bukan 10 Digit' : 'Format Invalid';
+    shortLabel = 'Format Invalid';
   }
 
   return {

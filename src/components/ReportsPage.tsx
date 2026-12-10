@@ -1013,7 +1013,7 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
               onChange={(e) =>
                 setFormState((p) => ({ ...p, documentName: e.target.value }))
               }
-              placeholder="Contoh: Laporan Bulanan Sekolah / SPJ Dana BOS"
+              placeholder="Contoh: Laporan Bulanan Sekolah / Rekap Absensi Bulanan"
               className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/15"
             />
           </div>

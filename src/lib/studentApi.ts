@@ -12,6 +12,7 @@ import type {
   StudentListItem,
   StudentRecord,
 } from '../types/student';
+import type { StudentAttendanceFullSummary } from '../types/attendance';
 import { apiFetch, buildAuthHeaders, readJsonSafe } from './authApi';
 import {
   deleteAccountsFromCloud,
@@ -310,6 +311,7 @@ export interface StudentPortalMeResponse {
   student: StudentRecord;
   schoolName: string;
   academicYear: string;
+  attendanceSummary?: StudentAttendanceFullSummary;
 }
 
 export async function fetchStudentPortalMe(): Promise<StudentPortalMeResponse> {

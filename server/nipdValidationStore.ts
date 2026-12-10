@@ -46,11 +46,7 @@ function normalizeIdValue(val: string): string {
 export function canonicalNipdKey(val: string): string {
   const clean = cleanStr(val, 40);
   if (!clean) return '';
-  const parsed = parseStandardNipd(clean);
-  if (parsed.valid) {
-    return `${parsed.yearCode}${parsed.classCode}${String(parsed.sequenceNumber).padStart(4, '0')}`;
-  }
-  return clean.replace(/[\s-]+/g, '').toUpperCase();
+  return clean.replace(/[\s.-]+/g, '').toUpperCase();
 }
 
 export function createNipdValidationStore(storageDir: string) {
@@ -492,7 +488,6 @@ export function createNipdValidationStore(storageDir: string) {
     const students = params.students;
     const byNipd = new Map<string, StudentRecord[]>();
     const byNisn = new Map<string, StudentRecord[]>();
-    const byComboSeq = new Map<string, StudentRecord[]>();
     const byNameDob = new Map<string, StudentRecord[]>();
 
     for (const s of students) {
@@ -508,14 +503,6 @@ export function createNipdValidationStore(storageDir: string) {
         const list = byNisn.get(nisnKey) || [];
         list.push(s);
         byNisn.set(nisnKey, list);
-      }
-
-      const parsed = parseStandardNipd(s.nipd);
-      if (parsed.valid) {
-        const seqKey = `${parsed.comboKey}:${parsed.sequenceNumber}`;
-        const list = byComboSeq.get(seqKey) || [];
-        list.push(s);
-        byComboSeq.set(seqKey, list);
       }
 
       const nameKey = normalizeName(s.nama);
@@ -573,25 +560,13 @@ export function createNipdValidationStore(storageDir: string) {
         }
 
         if (!parsedNipd.valid) {
-          const digitsOnly = nipdClean.replace(/\D/g, '');
-          const hasInvalidChars = !/^[\d-]+$/.test(nipdClean);
-          let formatTitle = 'Format NIPD Tidak Valid';
-          let formatDesc = `NIPD "${nipdClean}" tidak sesuai format 10 digit yang valid (contoh: 2122010030 atau ${defaultYearCode}-01-0001).`;
+          const hasInvalidChars = !/^[\d\s.-]+$/.test(nipdClean);
+          let formatTitle = 'NIPD Tidak Berawalan Tahun Ajaran (TTTT)';
+          let formatDesc = `NIPD "${nipdClean}" tidak diawali kode tahun ajaran 4 digit TTTT yang valid (awalan ditemukan: "${parsedNipd.yearCode || nipdClean.slice(0, 4)}"; contoh yang valid: 2122, 2223, 2324, 2425, 2526, ${defaultYearCode}).`;
 
           if (hasInvalidChars) {
-            formatDesc = `NIPD "${nipdClean}" mengandung karakter selain angka. NIPD valid harus berjumlah tepat 10 digit angka dengan awalan tahun ajaran (contoh: 2122010030 atau ${defaultYearCode}-01-0001).`;
-          } else if (digitsOnly.length < 10) {
-            formatTitle = 'NIPD Kurang dari 10 Digit';
-            formatDesc = `NIPD "${nipdClean}" hanya ${digitsOnly.length} digit (kurang dari 10 digit). NIPD valid harus berjumlah 10 digit dengan awalan tahun ajaran.`;
-          } else if (digitsOnly.length > 10) {
-            formatTitle = 'NIPD Lebih dari 10 Digit';
-            formatDesc = `NIPD "${nipdClean}" berjumlah ${digitsOnly.length} digit (lebih dari 10 digit). NIPD valid harus berjumlah 10 digit dengan awalan tahun ajaran.`;
-          } else if (parsedNipd.invalidReason === 'INVALID_ACADEMIC_YEAR_PREFIX') {
-            formatTitle = 'NIPD Tidak Berawalan Tahun Ajaran';
-            formatDesc = `NIPD "${nipdClean}" tidak diawali kode tahun ajaran 4 digit yang valid (awalan ditemukan: "${parsedNipd.yearCode}"; contoh yang valid: 2122, 2223, 2324, 2425, 2526, ${defaultYearCode}).`;
-          } else if (parsedNipd.invalidReason === 'INVALID_SEQUENCE') {
-            formatTitle = 'Nomor Urut NIPD Tidak Valid';
-            formatDesc = `NIPD "${nipdClean}" memiliki nomor urut 0000 di luar rentang 0001–9999.`;
+            formatTitle = 'Format NIPD Tidak Valid';
+            formatDesc = `NIPD "${nipdClean}" mengandung karakter selain angka. NIPD valid harus diawali kode tahun ajaran TTTT (contoh: 212201030 atau ${defaultYearCode}-01-0001).`;
           }
 
           issues.push({
@@ -602,29 +577,9 @@ export function createNipdValidationStore(storageDir: string) {
             conflictingStudentIds: [],
             conflictingNames: [],
             suggestedAction:
-              'Terbitkan NIPD baru atau perbaiki di Menu Tanpa NIPD agar tepat 10 digit berawalan tahun ajaran (TTTT-KK-NNNN).',
+              'Terbitkan NIPD baru atau perbaiki di Menu Tanpa NIPD agar berawalan tahun ajaran TTTT yang valid (format baru TTTT-KK-NNNN).',
           });
           summary.invalidFormatCount++;
-        } else {
-          const seqKey = `${parsedNipd.comboKey}:${parsedNipd.sequenceNumber}`;
-          const seqList = byComboSeq.get(seqKey) || [];
-          const normalizedConflict = seqList.filter(
-            (o) =>
-              o.id !== s.id &&
-              canonicalNipdKey(o.nipd) !== canonicalNipdKey(nipdClean)
-          );
-          if (normalizedConflict.length > 0) {
-            issues.push({
-              category: 'NOMOR_URUT_BENTROK',
-              severity: 'INVALID',
-              title: 'Nomor Urut NIPD Bentrok',
-              description: `Kombinasi ${parsedNipd.comboKey} nomor urut ${String(parsedNipd.sequenceNumber).padStart(4, '0')} bentrok dengan ${normalizedConflict.map((o) => o.nama).join(', ')}.`,
-              conflictingStudentIds: normalizedConflict.map((o) => o.id),
-              conflictingNames: normalizedConflict.map((o) => o.nama),
-              suggestedAction: 'Tetapkan nomor urut baru yang belum pernah digunakan.',
-            });
-            summary.sequenceConflictCount++;
-          }
         }
       } else if (isActive) {
         issues.push({

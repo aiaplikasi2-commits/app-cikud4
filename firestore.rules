@@ -54,6 +54,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerUid', 'schoolName', 'city', 'department', 'address', 'academicYear',
+          'semester', 'paperSize',
           'principalName', 'principalPosition', 'principalNip',
           'operatorName', 'operatorPosition', 'operatorNip',
           'logoUrl', 'createdAt', 'updatedAt'
@@ -64,6 +65,8 @@ service cloud.firestore {
         && isValidStr(data.department, 200)
         && isValidStr(data.address, 300)
         && isValidStr(data.academicYear, 40)
+        && (!('semester' in data) || data.semester in ['Ganjil', 'Genap'])
+        && (!('paperSize' in data) || data.paperSize in ['A4', 'F4'])
         && isValidStr(data.principalName, 150)
         && isValidStr(data.principalPosition, 150)
         && isValidStr(data.principalNip, 40)
@@ -283,14 +286,46 @@ service cloud.firestore {
         ])
         && isValidId(data.ownerUid)
         && isValidId(data.id)
-        && data.kind in ['HOMEROOM_MAP', 'DAILY_SHEET']
+        && data.kind in ['HOMEROOM_MAP', 'DAILY_SHEET', 'EKSKUL_SHEET', 'AUDIT_BATCH']
         && isValidStr(data.date, 40)
-        && isValidStr(data.rombel, 80)
+        && isValidStr(data.rombel, 128)
         && isValidStr(data.waliKelasId, 128)
-        && isValidStr(data.waliKelasName, 150)
-        && isValidStr(data.waliKelasNip, 40)
+        && isValidStr(data.waliKelasName, 160)
+        && isValidStr(data.waliKelasNip, 50)
         && isValidStr(data.updatedBy, 150)
-        && data.entries is map && data.entries.size() <= 150
+        && data.entries is map && data.entries.size() <= 300
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExtracurricular(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'name', 'category', 'schedule', 'location',
+          'description', 'pembinaTeacherId', 'pembinaName', 'pembinaNip',
+          'memberStudentIds', 'active', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'name', 'category', 'schedule', 'location',
+          'description', 'pembinaTeacherId', 'pembinaName', 'pembinaNip',
+          'memberStudentIds', 'active', 'clientCreatedAt', 'clientUpdatedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.name, 160) && data.name.size() > 0
+        && isValidStr(data.category, 100)
+        && isValidStr(data.schedule, 160)
+        && isValidStr(data.location, 160)
+        && isValidStr(data.description, 400)
+        && isValidStr(data.pembinaTeacherId, 128)
+        && isValidStr(data.pembinaName, 160)
+        && isValidStr(data.pembinaNip, 50)
+        && data.memberStudentIds is list && data.memberStudentIds.size() <= 500
+        && (data.memberStudentIds.size() == 0 || data.memberStudentIds[0] is string)
+        && data.active is bool
         && isValidStr(data.clientCreatedAt, 64)
         && isValidStr(data.clientUpdatedAt, 64)
         && data.createdAt is timestamp
@@ -1023,6 +1058,7 @@ service cloud.firestore {
           isAdmin() ||
           (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
             'schoolName', 'city', 'department', 'address', 'academicYear',
+            'semester', 'paperSize',
             'principalName', 'principalPosition', 'principalNip',
             'operatorName', 'operatorPosition', 'operatorNip',
             'logoUrl', 'updatedAt'
@@ -1659,6 +1695,31 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(notulenId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /extracurriculars/{ekskulId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(ekskulId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(ekskulId) && isValidExtracurricular(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == ekskulId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(ekskulId) && isValidExtracurricular(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'schedule', 'location', 'description',
+              'pembinaTeacherId', 'pembinaName', 'pembinaNip',
+              'memberStudentIds', 'active', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(ekskulId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

@@ -143,6 +143,35 @@ import type {
   RecapStudentRow,
   RecapTargetOption,
 } from './src/types/attendance.ts';
+import {
+  createRolePermissionStore,
+  RolePermissionStoreError,
+} from './server/rolePermissionStore.ts';
+import {
+  AcademicStoreError,
+  createAcademicStore,
+} from './server/academicStore.ts';
+import {
+  createStudentAffairsStore,
+  StudentAffairsStoreError,
+} from './server/studentAffairsStore.ts';
+import {
+  CalendarStoreError,
+  createCalendarStore,
+} from './server/calendarStore.ts';
+import type { StaffRole } from './src/types/auth.ts';
+import type {
+  AppMenuId,
+  RolePermissionProfile,
+} from './src/types/rolePermissions.ts';
+import type {
+  SchoolDashboardSummary,
+} from './src/types/dashboardInfo.ts';
+import type {
+  AlumniLiveViewItem,
+  StudentAchievementRecord,
+} from './src/types/studentAffairs.ts';
+import type { StudentRaporLiveRow } from './src/types/academic.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -441,6 +470,10 @@ async function startServer() {
   const nipdValidationStore = createNipdValidationStore(STORAGE_DIR);
   const proposalStore = createProposalStore(STORAGE_DIR);
   const notulenStore = createNotulenStore(STORAGE_DIR);
+  const rolePermissionStore = createRolePermissionStore(STORAGE_DIR);
+  const academicStore = createAcademicStore(STORAGE_DIR);
+  const studentAffairsStore = createStudentAffairsStore(STORAGE_DIR);
+  const calendarStore = createCalendarStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -510,6 +543,10 @@ async function startServer() {
       nipdHistory: nipdValidationStore.getSnapshot(),
       proposals: proposalStore.getAllRaw(),
       notulen: notulenStore.getAllRaw(),
+      academicData: academicStore.getSnapshot(),
+      studentAffairs: studentAffairsStore.getSnapshot(),
+      eduCalendar: calendarStore.getSnapshot(),
+      rolePermissions: rolePermissionStore.getMatrix(),
     };
   }
 
@@ -567,6 +604,10 @@ async function startServer() {
       nipdHistory?: Record<string, any>;
       proposals?: unknown[];
       notulen?: unknown[];
+      academicData?: Record<string, any>;
+      studentAffairs?: Record<string, any>;
+      eduCalendar?: Record<string, any>;
+      rolePermissions?: Record<string, any>;
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -791,6 +832,22 @@ async function startServer() {
     const notulenRes = Array.isArray(body.notulen)
       ? notulenStore.restoreFromCloud(body.notulen as any[])
       : { restored: 0, updated: 0 };
+    const academicDataRes =
+      body.academicData && typeof body.academicData === 'object'
+        ? academicStore.restoreFromCloud(body.academicData as any)
+        : { restored: 0, updated: 0 };
+    const studentAffairsRes =
+      body.studentAffairs && typeof body.studentAffairs === 'object'
+        ? studentAffairsStore.restoreFromCloud(body.studentAffairs as any)
+        : { restored: 0, updated: 0 };
+    const eduCalendarRes =
+      body.eduCalendar && typeof body.eduCalendar === 'object'
+        ? calendarStore.restoreFromCloud(body.eduCalendar as any)
+        : { restored: 0, updated: 0 };
+    const rolePermissionsUpdated =
+      body.rolePermissions && typeof body.rolePermissions === 'object'
+        ? rolePermissionStore.restoreFromCloud(body.rolePermissions as any)
+        : 0;
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -834,7 +891,14 @@ async function startServer() {
       (proposalsRes.restored || 0) +
       (proposalsRes.updated || 0) +
       (notulenRes.restored || 0) +
-      (notulenRes.updated || 0);
+      (notulenRes.updated || 0) +
+      (academicDataRes.restored || 0) +
+      (academicDataRes.updated || 0) +
+      (studentAffairsRes.restored || 0) +
+      (studentAffairsRes.updated || 0) +
+      (eduCalendarRes.restored || 0) +
+      (eduCalendarRes.updated || 0) +
+      rolePermissionsUpdated;
 
     return {
       settingsUpdated,
@@ -858,6 +922,10 @@ async function startServer() {
       nipdHistory: nipdHistoryRes,
       proposals: proposalsRes,
       notulen: notulenRes,
+      academicData: academicDataRes,
+      studentAffairs: studentAffairsRes,
+      eduCalendar: eduCalendarRes,
+      rolePermissions: rolePermissionsUpdated,
       totalRestoredCount,
     };
   }
@@ -991,13 +1059,56 @@ async function startServer() {
     next();
   }
 
+  const STAFF_ROLES: UserRole[] = [
+    'OPERATOR',
+    'ADMIN_SISTEM',
+    'KEPALA_SEKOLAH',
+    'TATA_USAHA',
+    'GURU',
+  ];
+
+  function isAdminRole(role: UserRole): boolean {
+    return role === 'OPERATOR' || role === 'ADMIN_SISTEM';
+  }
+
+  function isSchoolWideManagerRole(role: UserRole): boolean {
+    return (
+      role === 'OPERATOR' ||
+      role === 'ADMIN_SISTEM' ||
+      role === 'KEPALA_SEKOLAH' ||
+      role === 'TATA_USAHA'
+    );
+  }
+
+  type RoleCapabilityFlag =
+    | 'canManageSettings'
+    | 'canManageAccounts'
+    | 'canManagePermissions'
+    | 'canEditAcademic'
+    | 'canEditStudents'
+    | 'canEditOffice'
+    | 'canApproveDocuments';
+
+  function hasStaffCapability(
+    role: UserRole,
+    capability: RoleCapabilityFlag
+  ): boolean {
+    if (isAdminRole(role)) return true;
+    const profile = rolePermissionStore.getProfileForRole(role);
+    return Boolean(profile && profile[capability]);
+  }
+
   function requireRole(role: UserRole) {
     return (req: AuthedRequest, res: Response, next: NextFunction): void => {
       if (!req.authUser) {
         res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
         return;
       }
-      if (req.authUser.role !== role) {
+      const allowed =
+        role === 'OPERATOR'
+          ? isAdminRole(req.authUser.role)
+          : req.authUser.role === role;
+      if (!allowed) {
         res.status(403).json({
           error: 'Akses ditolak. Anda tidak memiliki kewenangan untuk membuka sumber daya ini.',
         });
@@ -1016,6 +1127,38 @@ async function startServer() {
       if (!roles.includes(req.authUser.role)) {
         res.status(403).json({
           error: 'Akses ditolak. Anda tidak memiliki kewenangan untuk membuka sumber daya ini.',
+        });
+        return;
+      }
+      next();
+    };
+  }
+
+  function requireStaffPermission(
+    menuId: AppMenuId,
+    capability?: RoleCapabilityFlag
+  ) {
+    return (req: AuthedRequest, res: Response, next: NextFunction): void => {
+      if (!req.authUser) {
+        res.status(401).json({ error: 'Silakan login terlebih dahulu.' });
+        return;
+      }
+      if (!STAFF_ROLES.includes(req.authUser.role)) {
+        res.status(403).json({
+          error: 'Akses ditolak. Hanya akun pegawai/staf yang dapat mengakses menu ini.',
+        });
+        return;
+      }
+      if (isAdminRole(req.authUser.role)) {
+        next();
+        return;
+      }
+      const profile = rolePermissionStore.getProfileForRole(req.authUser.role);
+      const hasMenu = Boolean(profile && profile.allowedMenus.includes(menuId));
+      const hasCap = !capability || Boolean(profile && profile[capability]);
+      if (!hasMenu || !hasCap) {
+        res.status(403).json({
+          error: 'Akses ditolak. Peran akun Anda tidak memiliki izin untuk aksi atau menu ini.',
         });
         return;
       }
@@ -1070,6 +1213,7 @@ async function startServer() {
       needsInitialSetup: authStore.needsInitialOperatorSetup(),
       authenticated: Boolean(user),
       user,
+      permissions: user ? rolePermissionStore.getProfileForRole(user.role) : null,
       school: getPublicSchoolInfo(),
       cloudSync: firestoreBridge.getStatus(),
     });
@@ -1081,7 +1225,10 @@ async function startServer() {
       const result = authStore.setupInitialOperator(req.body || {});
       setSessionCookie(req, res, result.token);
       firestoreBridge.schedulePush();
-      res.status(201).json(result);
+      res.status(201).json({
+        ...result,
+        permissions: rolePermissionStore.getProfileForRole(result.user.role),
+      });
     } catch (err) {
       if (err instanceof AuthError) {
         res.status(err.statusCode).json({ error: err.message });
@@ -1091,7 +1238,7 @@ async function startServer() {
     }
   });
 
-  // Login (Operator & Guru)
+  // Login (Operator & Guru & Staf)
   app.post('/api/auth/login', express.json({ limit: '1mb' }), (req, res) => {
     try {
       const result = authStore.login({
@@ -1102,9 +1249,11 @@ async function startServer() {
       const cookieMaxAge =
         result.user.role === 'DASHBOARD_INFO' ? 60 * 60 * 24 * 30 : 60 * 60 * 12;
       setSessionCookie(req, res, result.token, cookieMaxAge);
+      const enrichedUser = classAssignment.enrichAuthUser(result.user);
       res.json({
         ...result,
-        user: classAssignment.enrichAuthUser(result.user),
+        user: enrichedUser,
+        permissions: rolePermissionStore.getProfileForRole(enrichedUser.role),
       });
     } catch (err) {
       if (err instanceof AuthError) {
@@ -1127,7 +1276,12 @@ async function startServer() {
 
   // Current authenticated user profile
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
-    res.json({ user: req.authUser });
+    res.json({
+      user: req.authUser,
+      permissions: req.authUser
+        ? rolePermissionStore.getProfileForRole(req.authUser.role)
+        : null,
+    });
   });
 
   function findLinkedTeacherForUser(user: AuthUser) {
@@ -1147,7 +1301,7 @@ async function startServer() {
   }
 
   // Get detailed own profile (account + masked linked TeacherRecord)
-  app.get('/api/auth/me/profile', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.get('/api/auth/me/profile', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const linked = findLinkedTeacherForUser(req.authUser!);
       const teacherProfile = linked
@@ -1166,11 +1320,11 @@ async function startServer() {
     }
   });
 
-  // Update own profile (Guru & Operator) and notify Admin on Guru profile updates
+  // Update own profile (Staff) and notify Admin on Guru profile updates
   app.put(
     '/api/auth/me/profile',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -1279,8 +1433,8 @@ async function startServer() {
     }
   );
 
-  // Available classes & occupation status (OPERATOR & GURU)
-  app.get('/api/classes', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  // Available classes & occupation status (All staff roles)
+  app.get('/api/classes', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'), (req: AuthedRequest, res) => {
     res.json({ classes: classAssignment.listClassOptions(req.authUser!) });
   });
 
@@ -1288,7 +1442,7 @@ async function startServer() {
   app.put(
     '/api/auth/me/class',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'),
     express.json({ limit: '256kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -1319,11 +1473,11 @@ async function startServer() {
     }
   );
 
-  // Change own password (used for Operator, Guru, and Siswa accounts)
+  // Change own password (used for all Staff and Siswa accounts)
   app.post(
     '/api/auth/change-password',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU', 'SISWA'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU', 'SISWA'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -1730,8 +1884,8 @@ async function startServer() {
     }
   );
 
-  // GET current school settings (OPERATOR ONLY)
-  app.get('/api/settings', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+  // GET current school settings (All staff roles read-only; writes stay Operator/Admin)
+  app.get('/api/settings', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'), (_req, res) => {
     const settings = readSettings();
     res.json(settings);
   });
@@ -1893,8 +2047,8 @@ async function startServer() {
   // STUDENT DATA & DAPODIK IMPORT ROUTES
   // =========================================================================
 
-  // List students (OPERATOR sees all; GURU strictly isolated to assignedClass)
-  app.get('/api/students', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  // List students (School managers see all; GURU strictly isolated to assignedClass)
+  app.get('/api/students', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'), (req: AuthedRequest, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
 
@@ -1928,8 +2082,8 @@ async function startServer() {
     res.json(studentStore.listStudents({ search, rombel }));
   });
 
-  // Get single student profile grouped (OPERATOR unmasked, GURU masked sensitive IDs & class isolated)
-  app.get('/api/students/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  // Get single student profile grouped (Managers unmasked, GURU masked sensitive IDs & class isolated)
+  app.get('/api/students/:id', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const student = studentStore.getStudentById(
         req.params.id,
@@ -1962,11 +2116,11 @@ async function startServer() {
     }
   });
 
-  // Create student manually (OPERATOR ONLY)
+  // Create student manually (Operator, Admin, or permitted Tata Usaha)
   app.post(
     '/api/students',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('siswa', 'canEditStudents'),
     express.json({ limit: '1mb' }),
     async (req: AuthedRequest, res) => {
       try {
@@ -2036,11 +2190,11 @@ async function startServer() {
     }
   );
 
-  // Update student (OPERATOR edits any; GURU strictly isolated to assignedClass & triggers Admin notification)
+  // Update student (Managers edit per permission; GURU isolated to assignedClass & triggers notification)
   app.put(
     '/api/students/:id',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -2092,6 +2246,13 @@ async function startServer() {
 
           firestoreBridge.schedulePush();
           res.json({ student, changedFields });
+          return;
+        }
+
+        if (!hasStaffCapability(req.authUser!.role, 'canEditStudents')) {
+          res.status(403).json({
+            error: 'Akses ditolak. Peran akun Anda hanya memiliki izin baca pada data siswa.',
+          });
           return;
         }
 
@@ -2387,8 +2548,8 @@ async function startServer() {
   // TEACHER MASTER DATA (DATA GURU) & EXCEL IMPORT/EXPORT ROUTES
   // =========================================================================
 
-  // List teachers (OPERATOR & GURU — non-sensitive summary + login link status)
-  app.get('/api/teachers', requireAuth, requireRoles('OPERATOR', 'GURU'), (req, res) => {
+  // List teachers (All staff roles)
+  app.get('/api/teachers', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'), (req, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     const statusKepegawaian =
       typeof req.query.statusKepegawaian === 'string'
@@ -2405,11 +2566,11 @@ async function startServer() {
     );
   });
 
-  // Teacher dropdown data for Pengaturan -> Tambah Akun Guru (OPERATOR ONLY)
+  // Teacher dropdown data for Pengaturan -> Tambah Akun Guru (Admin / Pengelola Akun)
   app.get(
     '/api/teachers/for-account-creation',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     (_req, res) => {
       const accounts = authStore.listTeacherAccounts();
       res.json({
@@ -2418,7 +2579,7 @@ async function startServer() {
     }
   );
 
-  // Download Excel Template matching Daftar guru header row 5 (OPERATOR ONLY)
+  // Download Excel Template matching Daftar guru header row 5 (OPERATOR / ADMIN)
   app.get(
     '/api/teachers/template',
     requireAuth,
@@ -2442,11 +2603,11 @@ async function startServer() {
     }
   );
 
-  // Export all stored Data Guru to Excel (OPERATOR ONLY)
+  // Export all stored Data Guru to Excel (All staff permitted to view Guru/Tendik)
   app.get(
     '/api/teachers/export',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'),
     (_req, res) => {
       try {
         const settings = readSettings();
@@ -2632,8 +2793,8 @@ async function startServer() {
     }
   );
 
-  // Get single teacher profile (OPERATOR unmasked, GURU masked NIK/KK/NPWP/Rekening)
-  app.get('/api/teachers/:id', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  // Get single teacher profile (Managers unmasked, GURU masked NIK/KK/NPWP/Rekening)
+  app.get('/api/teachers/:id', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU'), (req: AuthedRequest, res) => {
     try {
       const accounts = authStore.listTeacherAccounts();
       const teacher = teacherStore.getTeacherById(
@@ -2809,7 +2970,7 @@ async function startServer() {
   // KENAIKAN GAJI BERKALA (KGB) ROUTES & ARCHIVE (OPERATOR ONLY)
   // =========================================================================
 
-  app.get('/api/kgb', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+  app.get('/api/kgb', requireAuth, requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA'), (_req, res) => {
     try {
       res.json(kgbStore.getOverview(teacherStore.getAllRaw()));
     } catch {
@@ -2836,7 +2997,7 @@ async function startServer() {
   app.get(
     '/api/kgb/export/excel',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA'),
     async (_req, res) => {
       try {
         const teachers = teacherStore.getAllRaw();
@@ -2866,7 +3027,7 @@ async function startServer() {
   app.get(
     '/api/teachers/:id/kgb',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA'),
     (req, res) => {
       try {
         const teacher = teacherStore.getTeacherById(
@@ -2890,7 +3051,7 @@ async function startServer() {
   app.get(
     '/api/teachers/:id/kgb/pdf',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireRoles('OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA'),
     (req, res) => {
       try {
         const teacher = teacherStore.getTeacherById(
@@ -3088,13 +3249,13 @@ async function startServer() {
   // OFFICIAL SCHOOL LETTERS & ARCHIVE (PERSURATAN) ROUTES (OPERATOR ONLY)
   // =========================================================================
 
-  app.get('/api/letters', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  app.get('/api/letters', requireAuth, requireStaffPermission('surat'), (req, res) => {
     const type = typeof req.query.type === 'string' ? req.query.type : '';
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     res.json(letterStore.listLetters({ type, search }));
   });
 
-  app.get('/api/letters/:id', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  app.get('/api/letters/:id', requireAuth, requireStaffPermission('surat'), (req, res) => {
     try {
       const letter = letterStore.getLetterById(req.params.id);
       res.json({ letter });
@@ -3341,7 +3502,7 @@ async function startServer() {
   app.post(
     '/api/letters',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('surat', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -3367,7 +3528,7 @@ async function startServer() {
   app.put(
     '/api/letters/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('surat', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -3393,7 +3554,7 @@ async function startServer() {
   app.delete(
     '/api/letters/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('surat', 'canEditOffice'),
     (req, res) => {
       try {
         letterStore.deleteLetter(req.params.id);
@@ -3430,7 +3591,7 @@ async function startServer() {
     };
   }
 
-  app.get('/api/sppds', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
+  app.get('/api/sppds', requireAuth, requireStaffPermission('sppd'), (req: AuthedRequest, res) => {
     const search = typeof req.query.search === 'string' ? req.query.search : '';
     const result = sppdStore.listSppds({ search });
     const kopContext = buildSppdKopContext();
@@ -3440,7 +3601,7 @@ async function startServer() {
     });
   });
 
-  app.get('/api/sppds/:id', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
+  app.get('/api/sppds/:id', requireAuth, requireStaffPermission('sppd'), (req: AuthedRequest, res) => {
     try {
       const sppd = sppdStore.getSppdById(req.params.id);
       res.json({ sppd, kopContext: buildSppdKopContext() });
@@ -3456,7 +3617,7 @@ async function startServer() {
   app.post(
     '/api/sppds',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sppd', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -3476,7 +3637,7 @@ async function startServer() {
   app.put(
     '/api/sppds/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sppd', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -3496,7 +3657,7 @@ async function startServer() {
   app.delete(
     '/api/sppds/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sppd', 'canEditOffice'),
     (req, res) => {
       try {
         sppdStore.deleteSppd(req.params.id);
@@ -3513,10 +3674,10 @@ async function startServer() {
   );
 
   // =========================================================================
-  // PROPOSAL OTOMATIS AI ROUTES (OPERATOR ONLY)
+  // PROPOSAL OTOMATIS AI ROUTES
   // =========================================================================
 
-  app.get('/api/proposals', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  app.get('/api/proposals', requireAuth, requireStaffPermission('proposal'), (req, res) => {
     try {
       const search = typeof req.query.search === 'string' ? req.query.search : '';
       const type = typeof req.query.type === 'string' ? req.query.type : '';
@@ -3527,7 +3688,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/proposals/:id', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  app.get('/api/proposals/:id', requireAuth, requireStaffPermission('proposal'), (req, res) => {
     try {
       const proposal = proposalStore.getProposalById(req.params.id);
       res.json({ proposal });
@@ -3543,7 +3704,7 @@ async function startServer() {
   app.post(
     '/api/proposals/generate',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('proposal', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     async (req, res) => {
       try {
@@ -3595,7 +3756,7 @@ async function startServer() {
   app.post(
     '/api/proposals',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('proposal', 'canEditOffice'),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -3617,7 +3778,7 @@ async function startServer() {
   app.put(
     '/api/proposals/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('proposal', 'canEditOffice'),
     express.json({ limit: '2mb' }),
     (req, res) => {
       try {
@@ -3637,7 +3798,7 @@ async function startServer() {
   app.delete(
     '/api/proposals/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('proposal', 'canEditOffice'),
     (req, res) => {
       try {
         proposalStore.deleteProposal(req.params.id);
@@ -3654,10 +3815,10 @@ async function startServer() {
   );
 
   // =========================================================================
-  // NOTULEN RAPAT ROUTES (OPERATOR ONLY)
+  // NOTULEN RAPAT ROUTES
   // =========================================================================
 
-  app.get('/api/notulen', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  app.get('/api/notulen', requireAuth, requireStaffPermission('notulen-rapat'), (req, res) => {
     try {
       const search = typeof req.query.search === 'string' ? req.query.search : '';
       const year = typeof req.query.year === 'string' ? req.query.year : '';
@@ -3668,7 +3829,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/notulen/:id', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  app.get('/api/notulen/:id', requireAuth, requireStaffPermission('notulen-rapat'), (req, res) => {
     try {
       const item = notulenStore.getNotulenById(req.params.id);
       res.json({ item });
@@ -3684,7 +3845,7 @@ async function startServer() {
   app.post(
     '/api/notulen',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('notulen-rapat', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -3706,7 +3867,7 @@ async function startServer() {
   app.put(
     '/api/notulen/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('notulen-rapat', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -3726,7 +3887,7 @@ async function startServer() {
   app.delete(
     '/api/notulen/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('notulen-rapat', 'canEditOffice'),
     (req, res) => {
       try {
         notulenStore.deleteNotulen(req.params.id);
@@ -3913,7 +4074,7 @@ async function startServer() {
     };
   }
 
-  app.get('/api/attendance', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.get('/api/attendance', requireAuth, requireStaffPermission('absen-siswa'), (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const date = typeof req.query.date === 'string' ? req.query.date : '';
@@ -3945,7 +4106,7 @@ async function startServer() {
   app.put(
     '/api/attendance',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('absen-siswa'),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -3992,6 +4153,13 @@ async function startServer() {
           return;
         }
 
+        if (!hasStaffCapability(req.authUser!.role, 'canEditStudents')) {
+          res.status(403).json({
+            error: 'Peran Anda hanya memiliki akses lihat pada absensi siswa.',
+          });
+          return;
+        }
+
         if (reqRombel && (body.waliKelasId || String(body.waliKelasName ?? '').trim())) {
           classAssignment.assignHomeroomByOperator({
             rombel: reqRombel,
@@ -4030,7 +4198,7 @@ async function startServer() {
   app.put(
     '/api/attendance/homeroom',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('absen-siswa', 'canEditStudents'),
     express.json({ limit: '512kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -4465,7 +4633,7 @@ async function startServer() {
     };
   }
 
-  app.get('/api/attendance/monthly', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.get('/api/attendance/monthly', requireAuth, requireRoles(...STAFF_ROLES), (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const month = typeof req.query.month === 'string' ? req.query.month : '';
@@ -4502,7 +4670,7 @@ async function startServer() {
   app.put(
     '/api/attendance/monthly',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -4528,6 +4696,12 @@ async function startServer() {
           }
           targetRombel = assigned;
         } else {
+          if (!hasStaffCapability(req.authUser!.role, 'canEditStudents')) {
+            res.status(403).json({
+              error: 'Peran Anda hanya memiliki akses lihat pada rekap absensi bulanan.',
+            });
+            return;
+          }
           targetRombel = classAssignment.resolveCanonicalClassName(reqRombel);
         }
 
@@ -4544,6 +4718,7 @@ async function startServer() {
 
         const updatedBy =
           req.authUser?.fullName || req.authUser?.username || 'Pengguna';
+        const auditActorRole = req.authUser?.role === 'GURU' ? 'GURU' : 'OPERATOR';
         for (const ch of changes) {
           if (!ch || typeof ch !== 'object') continue;
           attendanceStore.patchSheetEntries({
@@ -4551,7 +4726,7 @@ async function startServer() {
             rombel: targetRombel,
             entries: ((ch as { entries?: unknown }).entries ?? {}) as Record<string, any>,
             updatedBy,
-            actorRole: req.authUser?.role || 'OPERATOR',
+            actorRole: auditActorRole,
           });
         }
 
@@ -4573,7 +4748,7 @@ async function startServer() {
   app.post(
     '/api/attendance/bulk',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -4598,6 +4773,13 @@ async function startServer() {
 
         const updatedBy = req.authUser?.fullName || req.authUser?.username || 'Pengguna';
         const actorRole = req.authUser!.role;
+        const auditActorRole = actorRole === 'GURU' ? 'GURU' : 'OPERATOR';
+        if (actorRole !== 'GURU' && !hasStaffCapability(actorRole, 'canEditStudents')) {
+          res.status(403).json({
+            error: 'Peran Anda hanya memiliki akses lihat pada input absensi massal.',
+          });
+          return;
+        }
         const requestedIds: string[] = Array.isArray(body.studentIds)
           ? body.studentIds.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
           : [];
@@ -4647,7 +4829,7 @@ async function startServer() {
                 pembinaNip: activity.pembinaNip,
                 entries: entriesPatch,
                 updatedBy,
-                actorRole,
+                actorRole: auditActorRole,
                 auditAction: 'BULK_INPUT',
                 skipAudit: true,
               });
@@ -4656,7 +4838,7 @@ async function startServer() {
 
           attendanceStore.appendAuditLog({
             actorName: updatedBy,
-            actorRole,
+            actorRole: auditActorRole,
             targetType: 'EXTRACURRICULAR',
             targetId: activity.id,
             targetName: activity.name,
@@ -4730,7 +4912,7 @@ async function startServer() {
               rombel: targetRombel,
               entries: entriesPatch,
               updatedBy,
-              actorRole,
+              actorRole: auditActorRole,
               auditAction: 'BULK_INPUT',
               skipAudit: true,
             });
@@ -4739,7 +4921,7 @@ async function startServer() {
 
         attendanceStore.appendAuditLog({
           actorName: updatedBy,
-          actorRole,
+          actorRole: auditActorRole,
           targetType: 'CLASS',
           targetId: targetRombel,
           targetName: targetRombel,
@@ -4766,7 +4948,7 @@ async function startServer() {
   app.get(
     '/api/attendance/audits',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     (req: AuthedRequest, res) => {
       try {
         const targetType =
@@ -4782,7 +4964,7 @@ async function startServer() {
         let audits = attendanceStore.listAuditLogs({
           targetType,
           targetId,
-          limit: req.authUser!.role === 'OPERATOR' ? limit : 200,
+          limit: isSchoolWideManagerRole(req.authUser!.role) ? limit : 200,
         });
 
         if (req.authUser!.role === 'GURU') {
@@ -4811,7 +4993,7 @@ async function startServer() {
     }
   );
 
-  app.get('/api/attendance/monthly/export/excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
+  app.get('/api/attendance/monthly/export/excel', requireAuth, requireRoles(...STAFF_ROLES), async (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const month = typeof req.query.month === 'string' ? req.query.month : '';
@@ -4863,7 +5045,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/attendance/export/all-sheets-excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
+  app.get('/api/attendance/export/all-sheets-excel', requireAuth, requireRoles(...STAFF_ROLES), async (req: AuthedRequest, res) => {
     try {
       const month = typeof req.query.month === 'string' ? req.query.month : '';
       const rawDays = typeof req.query.schoolDays === 'string' ? req.query.schoolDays : '5';
@@ -4874,7 +5056,7 @@ async function startServer() {
       const sheetsData: Array<{ tabName: string; data: MonthlyAttendanceResponse }> = [];
       let tabIndex = 1;
 
-      if (req.authUser!.role === 'OPERATOR') {
+      if (isSchoolWideManagerRole(req.authUser!.role)) {
         for (const r of listActiveRombels()) {
           const data = buildMonthlyAttendanceResponse(r, month, schoolDaysMode);
           sheetsData.push({ tabName: `${tabIndex++}. ${r}`, data });
@@ -4923,7 +5105,7 @@ async function startServer() {
   app.post(
     '/api/attendance/import/preview',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     express.raw({
       type: [
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -4978,13 +5160,22 @@ async function startServer() {
   app.post(
     '/api/attendance/import/commit',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
+        if (
+          req.authUser!.role !== 'GURU' &&
+          !hasStaffCapability(req.authUser!.role, 'canEditStudents')
+        ) {
+          res.status(403).json({
+            error: 'Peran Anda hanya memiliki akses lihat dan tidak dapat mengimpor absensi.',
+          });
+          return;
+        }
         const previewId = String(req.body?.previewId ?? '').trim();
         const createMissingEkskul =
-          req.authUser!.role === 'OPERATOR' && req.body?.createMissingEkskul === true;
+          isAdminRole(req.authUser!.role) && req.body?.createMissingEkskul === true;
         const selectedSheetNames = Array.isArray(req.body?.sheetNames)
           ? new Set(
               req.body.sheetNames.map((s: unknown) => String(s ?? '').trim()).filter(Boolean)
@@ -5001,6 +5192,7 @@ async function startServer() {
 
         const actorName = req.authUser?.fullName || req.authUser?.username || 'Pengguna';
         const actorRole = req.authUser!.role;
+        const auditActorRole = actorRole === 'GURU' ? 'GURU' : 'OPERATOR';
         const assignedClass =
           actorRole === 'GURU'
             ? classAssignment.getEffectiveAssignedClassForAccount(req.authUser!)
@@ -5093,7 +5285,7 @@ async function startServer() {
                 pembinaNip: act.pembinaNip,
                 entries,
                 updatedBy: actorName,
-                actorRole,
+                actorRole: auditActorRole,
                 auditAction: 'IMPORT_EXCEL',
                 skipAudit: true,
               });
@@ -5101,7 +5293,7 @@ async function startServer() {
 
             attendanceStore.appendAuditLog({
               actorName,
-              actorRole,
+              actorRole: auditActorRole,
               targetType: 'EXTRACURRICULAR',
               targetId: act.id,
               targetName: act.name,
@@ -5147,7 +5339,7 @@ async function startServer() {
                 rombel: canonicalRombel,
                 entries,
                 updatedBy: actorName,
-                actorRole,
+                actorRole: auditActorRole,
                 auditAction: 'IMPORT_EXCEL',
                 skipAudit: true,
               });
@@ -5155,7 +5347,7 @@ async function startServer() {
 
             attendanceStore.appendAuditLog({
               actorName,
-              actorRole,
+              actorRole: auditActorRole,
               targetType: 'CLASS',
               targetId: canonicalRombel,
               targetName: canonicalRombel,
@@ -5199,13 +5391,16 @@ async function startServer() {
   app.get(
     '/api/extracurriculars',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('absensi-ekskul'),
     (req: AuthedRequest, res) => {
       try {
         const context = buildAttendanceContext();
         const activities = extracurricularStore.listForUser(req.authUser!);
-        const isOperator = req.authUser!.role === 'OPERATOR';
-        const teachers = isOperator
+        const isManager = isSchoolWideManagerRole(req.authUser!.role);
+        const canManageMaster =
+          isAdminRole(req.authUser!.role) ||
+          hasStaffCapability(req.authUser!.role, 'canEditStudents');
+        const teachers = isManager
           ? teacherStore
               .getAllRaw()
               .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
@@ -5232,8 +5427,8 @@ async function startServer() {
         const payload: ExtracurricularOverviewResponse = {
           context,
           activities,
-          supervisedOnly: !isOperator,
-          canManageMaster: isOperator,
+          supervisedOnly: !isManager,
+          canManageMaster,
           teachers,
           students,
         };
@@ -5247,7 +5442,7 @@ async function startServer() {
   app.post(
     '/api/extracurriculars',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('absensi-ekskul', 'canEditStudents'),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -5301,7 +5496,7 @@ async function startServer() {
   app.put(
     '/api/extracurriculars/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('absensi-ekskul', 'canEditStudents'),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -5355,7 +5550,7 @@ async function startServer() {
   app.delete(
     '/api/extracurriculars/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('absensi-ekskul', 'canEditStudents'),
     (req: AuthedRequest, res) => {
       try {
         const removed = extracurricularStore.deleteActivity(req.params.id);
@@ -5390,7 +5585,7 @@ async function startServer() {
   app.get(
     '/api/extracurriculars/:id/attendance',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('absensi-ekskul'),
     (req: AuthedRequest, res) => {
       try {
         const activity = extracurricularStore.getById(req.params.id);
@@ -5425,7 +5620,7 @@ async function startServer() {
   app.put(
     '/api/extracurriculars/:id/attendance',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('absensi-ekskul'),
     express.json({ limit: '2mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -5443,6 +5638,15 @@ async function startServer() {
           });
           return;
         }
+        if (
+          req.authUser!.role !== 'GURU' &&
+          !hasStaffCapability(req.authUser!.role, 'canEditStudents')
+        ) {
+          res.status(403).json({
+            error: 'Peran Anda hanya memiliki akses lihat pada absensi ekstrakurikuler.',
+          });
+          return;
+        }
 
         const changes = Array.isArray(req.body?.changes) ? req.body.changes : [];
         if (changes.length === 0) {
@@ -5451,6 +5655,7 @@ async function startServer() {
         }
 
         const updatedBy = req.authUser?.fullName || req.authUser?.username || 'Pembina';
+        const auditActorRole = req.authUser!.role === 'GURU' ? 'GURU' : 'OPERATOR';
         for (const ch of changes) {
           if (!ch || typeof ch !== 'object') continue;
           attendanceStore.patchEkskulSheetEntries({
@@ -5462,7 +5667,7 @@ async function startServer() {
             pembinaNip: activity.pembinaNip,
             entries: ((ch as { entries?: unknown }).entries ?? {}) as Record<string, any>,
             updatedBy,
-            actorRole: req.authUser!.role,
+            actorRole: auditActorRole,
           });
         }
 
@@ -5484,7 +5689,7 @@ async function startServer() {
   app.get(
     '/api/extracurriculars/:id/attendance/export/excel',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('absensi-ekskul'),
     async (req: AuthedRequest, res) => {
       try {
         const activity = extracurricularStore.getById(req.params.id);
@@ -5639,7 +5844,7 @@ async function startServer() {
     } else {
       const allRawRombels = listActiveRombels();
       const allowedRombels =
-        params.user.role === 'OPERATOR'
+        isSchoolWideManagerRole(params.user.role)
           ? allRawRombels
           : (() => {
               const assigned = classAssignment.getEffectiveAssignedClassForAccount(params.user);
@@ -5876,7 +6081,7 @@ async function startServer() {
   app.get(
     '/api/attendance/recap/period',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     (req: AuthedRequest, res) => {
       try {
         const periodKind = req.query.periodKind === 'ANNUAL' ? 'ANNUAL' : 'SEMESTER';
@@ -5906,7 +6111,7 @@ async function startServer() {
   app.get(
     '/api/attendance/recap/period/export/excel',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     async (req: AuthedRequest, res) => {
       try {
         const periodKind = req.query.periodKind === 'ANNUAL' ? 'ANNUAL' : 'SEMESTER';
@@ -5951,7 +6156,7 @@ async function startServer() {
   app.get(
     '/api/students/:id/attendance-summary',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     (req: AuthedRequest, res) => {
       try {
         const student = studentStore.getAllRaw().find((s) => s.id === req.params.id);
@@ -5987,7 +6192,7 @@ async function startServer() {
     }
   );
 
-  app.get('/api/attendance/export/excel', requireAuth, requireRoles('OPERATOR', 'GURU'), async (req: AuthedRequest, res) => {
+  app.get('/api/attendance/export/excel', requireAuth, requireRoles(...STAFF_ROLES), async (req: AuthedRequest, res) => {
     try {
       const rombel = typeof req.query.rombel === 'string' ? req.query.rombel : '';
       const date = typeof req.query.date === 'string' ? req.query.date : '';
@@ -6056,7 +6261,7 @@ async function startServer() {
   app.delete(
     '/api/attendance/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('absen-siswa', 'canEditStudents'),
     (req: AuthedRequest, res) => {
       try {
         attendanceStore.deleteSheet(req.params.id);
@@ -6087,7 +6292,7 @@ async function startServer() {
   // AGENDA HARIAN ROUTES (OPERATOR & GURU / TENDIK INTEGRATED)
   // =========================================================================
 
-  app.get('/api/agenda', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
+  app.get('/api/agenda', requireAuth, requireStaffPermission('agenda-harian'), (req: AuthedRequest, res) => {
     try {
       const teachers = teacherStore.getAllRaw();
       const result = agendaStore.listAgendasForUser(req.authUser!, teachers, {
@@ -6109,7 +6314,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/agenda/summary', requireAuth, requireRoles('OPERATOR', 'GURU'), (req: AuthedRequest, res) => {
+  app.get('/api/agenda/summary', requireAuth, requireRoles(...STAFF_ROLES), (req: AuthedRequest, res) => {
     try {
       const result = agendaStore.getSummaryForUser(req.authUser!);
       res.json(result);
@@ -6121,7 +6326,7 @@ async function startServer() {
   app.post(
     '/api/agenda',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('agenda-harian'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -6190,7 +6395,7 @@ async function startServer() {
   app.put(
     '/api/agenda/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('agenda-harian'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -6213,7 +6418,7 @@ async function startServer() {
     }
   );
 
-  app.delete('/api/agenda/:id', requireAuth, requireRole('OPERATOR'), (req: AuthedRequest, res) => {
+  app.delete('/api/agenda/:id', requireAuth, requireStaffPermission('agenda-harian'), (req: AuthedRequest, res) => {
     try {
       agendaStore.deleteAgenda(req.params.id, req.authUser!);
       void firestoreBridge.deleteAgenda(req.params.id);
@@ -6234,7 +6439,7 @@ async function startServer() {
   app.get(
     '/api/dashboard-info',
     requireAuth,
-    requireRoles('DASHBOARD_INFO', 'OPERATOR'),
+    requireRoles('DASHBOARD_INFO', 'OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA'),
     (_req, res) => {
       try {
         res.setHeader(
@@ -6270,7 +6475,7 @@ async function startServer() {
   app.post(
     '/api/dashboard-info/voice-reminder',
     requireAuth,
-    requireRoles('DASHBOARD_INFO', 'OPERATOR'),
+    requireRoles('DASHBOARD_INFO', 'OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA'),
     express.json({ limit: '64kb' }),
     async (req, res) => {
       try {
@@ -6297,7 +6502,7 @@ async function startServer() {
   app.get(
     '/api/dinas-reports',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('laporan'),
     (_req, res) => {
       try {
         res.json({ reports: dinasReportStore.listReports() });
@@ -6310,7 +6515,7 @@ async function startServer() {
   app.post(
     '/api/dinas-reports',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('laporan', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -6330,7 +6535,7 @@ async function startServer() {
   app.put(
     '/api/dinas-reports/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('laporan', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -6350,7 +6555,7 @@ async function startServer() {
   app.delete(
     '/api/dinas-reports/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('laporan', 'canEditOffice'),
     (req, res) => {
       try {
         dinasReportStore.deleteReport(req.params.id);
@@ -6370,7 +6575,7 @@ async function startServer() {
   // ADMIN NOTIFICATION CENTER ROUTES (OPERATOR ONLY)
   // =========================================================================
 
-  app.get('/api/notifications', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+  app.get('/api/notifications', requireAuth, requireStaffPermission('notifikasi-admin'), (_req, res) => {
     try {
       res.json(notificationStore.listNotifications());
     } catch {
@@ -6381,7 +6586,7 @@ async function startServer() {
   app.get(
     '/api/notifications/unread-count',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireRoles(...STAFF_ROLES),
     (_req, res) => {
       try {
         res.json({ unreadCount: notificationStore.getUnreadCount() });
@@ -6394,7 +6599,7 @@ async function startServer() {
   app.patch(
     '/api/notifications/:id/read',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('notifikasi-admin'),
     (req, res) => {
       try {
         const notification = notificationStore.markAsRead(req.params.id);
@@ -6508,9 +6713,9 @@ async function startServer() {
       const token = extractToken(req);
       const user = authStore.getUserFromToken(token);
       if (user) {
-        if (user.role !== 'OPERATOR') {
+        if (!isAdminRole(user.role)) {
           res.status(403).json({
-            error: 'Akses ditolak. Hanya Operator yang dapat memulihkan snapshot data.',
+            error: 'Akses ditolak. Hanya Operator/Admin Sistem yang dapat memulihkan snapshot data.',
           });
           return;
         }
@@ -6570,6 +6775,10 @@ async function startServer() {
         nipdHistory: restored.nipdHistory,
         proposals: restored.proposals,
         notulen: restored.notulen,
+        academicData: restored.academicData,
+        studentAffairs: restored.studentAffairs,
+        eduCalendar: restored.eduCalendar,
+        rolePermissions: restored.rolePermissions,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -6703,7 +6912,7 @@ async function startServer() {
   app.get(
     '/api/sarpras/inventory',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras'),
     (req, res) => {
       try {
         const allItems = sarprasStore.listInventory();
@@ -6728,7 +6937,7 @@ async function startServer() {
   app.get(
     '/api/sarpras/inventory/export-excel',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras'),
     async (req, res) => {
       try {
         const condition =
@@ -6766,7 +6975,7 @@ async function startServer() {
   app.post(
     '/api/sarpras/inventory',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -6786,7 +6995,7 @@ async function startServer() {
   app.put(
     '/api/sarpras/inventory/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -6806,7 +7015,7 @@ async function startServer() {
   app.delete(
     '/api/sarpras/inventory/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     (req, res) => {
       try {
         sarprasStore.removeInventory(req.params.id);
@@ -6825,7 +7034,7 @@ async function startServer() {
   app.get(
     '/api/sarpras/books',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras'),
     (req, res) => {
       try {
         const search = typeof req.query.search === 'string' ? req.query.search : '';
@@ -6839,7 +7048,7 @@ async function startServer() {
   app.post(
     '/api/sarpras/books',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -6859,7 +7068,7 @@ async function startServer() {
   app.put(
     '/api/sarpras/books/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -6879,7 +7088,7 @@ async function startServer() {
   app.delete(
     '/api/sarpras/books/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     (req, res) => {
       try {
         sarprasStore.removeBook(req.params.id);
@@ -6898,7 +7107,7 @@ async function startServer() {
   app.get(
     '/api/sarpras/loans',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras'),
     (req, res) => {
       try {
         const loans = sarprasStore.listLoans({
@@ -6915,7 +7124,7 @@ async function startServer() {
   app.post(
     '/api/sarpras/loans',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     express.json({ limit: '512kb' }),
     (req, res) => {
       try {
@@ -6935,7 +7144,7 @@ async function startServer() {
   app.put(
     '/api/sarpras/loans/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -6955,7 +7164,7 @@ async function startServer() {
   app.delete(
     '/api/sarpras/loans/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('sarpras', 'canEditOffice'),
     (req, res) => {
       try {
         sarprasStore.removeLoan(req.params.id);
@@ -6978,7 +7187,7 @@ async function startServer() {
   app.get(
     '/api/school-ops/staff-attendance',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     (req, res) => {
       try {
         const date =
@@ -7005,7 +7214,7 @@ async function startServer() {
   app.put(
     '/api/school-ops/staff-attendance',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -7030,7 +7239,7 @@ async function startServer() {
   app.get(
     '/api/school-ops/staff-attendance/export-excel',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('layanan-arsip'),
     async (req, res) => {
       try {
         const rawMonth = typeof req.query.month === 'string' ? req.query.month.trim() : '';
@@ -7064,7 +7273,7 @@ async function startServer() {
   app.get(
     '/api/school-ops/guests',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     (req, res) => {
       try {
         const search = typeof req.query.search === 'string' ? req.query.search : '';
@@ -7078,7 +7287,7 @@ async function startServer() {
   app.post(
     '/api/school-ops/guests',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     express.json({ limit: '512kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -7101,7 +7310,7 @@ async function startServer() {
   app.delete(
     '/api/school-ops/guests/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('layanan-arsip', 'canEditOffice'),
     (req, res) => {
       try {
         schoolOpsStore.removeGuest(req.params.id);
@@ -7120,7 +7329,7 @@ async function startServer() {
   app.get(
     '/api/school-ops/incidents',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     (req, res) => {
       try {
         const incidents = schoolOpsStore.listIncidents({
@@ -7138,7 +7347,7 @@ async function startServer() {
   app.post(
     '/api/school-ops/incidents',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     express.json({ limit: '512kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -7161,7 +7370,7 @@ async function startServer() {
   app.delete(
     '/api/school-ops/incidents/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('layanan-arsip', 'canEditOffice'),
     (req, res) => {
       try {
         schoolOpsStore.removeIncident(req.params.id);
@@ -7180,7 +7389,7 @@ async function startServer() {
   app.get(
     '/api/school-ops/documents',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     (req, res) => {
       try {
         const documents = schoolOpsStore.listDocuments({
@@ -7198,7 +7407,7 @@ async function startServer() {
   app.post(
     '/api/school-ops/documents',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('layanan-arsip', 'canEditOffice'),
     express.json({ limit: '10mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -7222,7 +7431,7 @@ async function startServer() {
   app.get(
     '/api/school-ops/documents/:id/file',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireStaffPermission('layanan-arsip'),
     (req, res) => {
       try {
         const fileInfo = schoolOpsStore.getDocumentFile(req.params.id);
@@ -7252,7 +7461,7 @@ async function startServer() {
   app.delete(
     '/api/school-ops/documents/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('layanan-arsip', 'canEditOffice'),
     (req, res) => {
       try {
         schoolOpsStore.removeDocument(req.params.id);
@@ -7272,7 +7481,7 @@ async function startServer() {
   // STUDENT MUTATIONS (REKAP SISWA KELUAR MASUK) & NIPD CONFIG ROUTES
   // =========================================================================
 
-  app.get('/api/nipd/config', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+  app.get('/api/nipd/config', requireAuth, requireStaffPermission('nipd-validasi'), (_req, res) => {
     try {
       const config = mutationStore.getConfig();
       const settings = readSettings();
@@ -7294,7 +7503,7 @@ async function startServer() {
   app.put(
     '/api/nipd/config',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('nipd-validasi', 'canEditStudents'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -7321,7 +7530,7 @@ async function startServer() {
     }
   );
 
-  app.get('/api/nipd/preview', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  app.get('/api/nipd/preview', requireAuth, requireStaffPermission('nipd-validasi'), (req, res) => {
     try {
       const settings = readSettings();
       const academicYear =
@@ -7364,7 +7573,7 @@ async function startServer() {
   app.get(
     '/api/nipd-validation/check-identifiers',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     (req, res) => {
       try {
         const result = studentStore.checkIdentifierConflicts({
@@ -7389,7 +7598,7 @@ async function startServer() {
   app.get(
     '/api/nipd-validation/report',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('nipd-validasi'),
     (_req, res) => {
       try {
         const settings = readSettings();
@@ -7409,7 +7618,7 @@ async function startServer() {
   app.post(
     '/api/nipd-validation/scan',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('nipd-validasi'),
     (_req, res) => {
       try {
         const settings = readSettings();
@@ -7430,7 +7639,7 @@ async function startServer() {
   app.get(
     '/api/nipd-validation/preview',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('nipd-validasi'),
     (req, res) => {
       try {
         const settings = readSettings();
@@ -7465,7 +7674,7 @@ async function startServer() {
   app.post(
     '/api/nipd-validation/generate-single',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('nipd-validasi', 'canEditStudents'),
     express.json({ limit: '512kb' }),
     async (req: AuthedRequest, res) => {
       try {
@@ -7790,7 +7999,7 @@ async function startServer() {
   app.post(
     '/api/nipd-validation/generate-batch',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('nipd-validasi', 'canEditStudents'),
     express.json({ limit: '512kb' }),
     async (req: AuthedRequest, res) => {
       try {
@@ -7962,7 +8171,7 @@ async function startServer() {
   app.post(
     '/api/nipd-validation/repair',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('nipd-validasi', 'canEditStudents'),
     express.json({ limit: '512kb' }),
     async (req: AuthedRequest, res) => {
       try {
@@ -8342,7 +8551,7 @@ async function startServer() {
   app.get(
     '/api/mutations',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('mutasi-siswa'),
     (req, res) => {
       try {
         const data = mutationStore.listMutations({
@@ -8365,7 +8574,7 @@ async function startServer() {
   app.post(
     '/api/mutations',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('mutasi-siswa', 'canEditStudents'),
     express.json({ limit: '512kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -8454,7 +8663,7 @@ async function startServer() {
   app.put(
     '/api/mutations/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('mutasi-siswa', 'canEditStudents'),
     express.json({ limit: '512kb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -8531,7 +8740,7 @@ async function startServer() {
   app.delete(
     '/api/mutations/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('mutasi-siswa', 'canEditStudents'),
     (req, res) => {
       try {
         mutationStore.deleteMutation(req.params.id);
@@ -8550,7 +8759,7 @@ async function startServer() {
   app.post(
     '/api/mutations/:id/restore-student',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('mutasi-siswa', 'canEditStudents'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -8579,7 +8788,7 @@ async function startServer() {
   app.get(
     '/api/mutations/export/excel',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('mutasi-siswa'),
     async (req, res) => {
       try {
         const type = typeof req.query.type === 'string' ? req.query.type : '';
@@ -8635,12 +8844,12 @@ async function startServer() {
   app.get(
     '/api/announcements',
     requireAuth,
-    requireRoles('OPERATOR', 'DASHBOARD_INFO'),
+    requireRoles(...STAFF_ROLES, 'DASHBOARD_INFO'),
     (req: AuthedRequest, res) => {
       try {
         const result = announcementStore.listAnnouncements({
           status:
-            req.authUser?.role === 'DASHBOARD_INFO'
+            req.authUser?.role === 'DASHBOARD_INFO' || req.authUser?.role === 'GURU'
               ? 'AKTIF'
               : typeof req.query.status === 'string'
                 ? req.query.status
@@ -8658,7 +8867,7 @@ async function startServer() {
   app.post(
     '/api/announcements',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('pengumuman', 'canEditOffice'),
     express.json({ limit: '10mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -8683,7 +8892,7 @@ async function startServer() {
   app.put(
     '/api/announcements/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('pengumuman', 'canEditOffice'),
     express.json({ limit: '10mb' }),
     (req, res) => {
       try {
@@ -8709,7 +8918,7 @@ async function startServer() {
   app.delete(
     '/api/announcements/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('pengumuman', 'canEditOffice'),
     (req, res) => {
       try {
         const { deletedFileId } = announcementStore.deleteAnnouncement(req.params.id);
@@ -8728,7 +8937,7 @@ async function startServer() {
   app.get(
     '/api/announcements/:id/attachment',
     requireAuth,
-    requireRoles('OPERATOR', 'DASHBOARD_INFO'),
+    requireRoles(...STAFF_ROLES, 'DASHBOARD_INFO'),
     (req, res) => {
       try {
         const fileInfo = announcementStore.getAttachmentFile(req.params.id);
@@ -8756,7 +8965,7 @@ async function startServer() {
   app.get(
     '/api/work-links',
     requireAuth,
-    requireRoles('OPERATOR', 'GURU'),
+    requireRoles(...STAFF_ROLES),
     (req, res) => {
       try {
         const result = workLinkStore.listLinks({
@@ -8773,7 +8982,7 @@ async function startServer() {
   app.post(
     '/api/work-links',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('link-terkait', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
@@ -8795,7 +9004,7 @@ async function startServer() {
   app.put(
     '/api/work-links/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('link-terkait', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -8815,7 +9024,7 @@ async function startServer() {
   app.delete(
     '/api/work-links/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('link-terkait', 'canEditOffice'),
     (req, res) => {
       try {
         workLinkStore.deleteLink(req.params.id);
@@ -8827,6 +9036,1794 @@ async function startServer() {
           return;
         }
         res.status(500).json({ error: 'Gagal menghapus link terkait.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // ROLE PERMISSIONS MATRIX, MULTI-ROLE STAFF ACCOUNTS & INTEGRATED SUMMARY
+  // =========================================================================
+
+  app.get(
+    '/api/role-permissions',
+    requireAuth,
+    requireRoles(...STAFF_ROLES),
+    (_req, res) => {
+      try {
+        res.json({ matrix: rolePermissionStore.getMatrix() });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat matriks hak akses.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/role-permissions/:role',
+    requireAuth,
+    requireStaffPermission('hak-akses', 'canManagePermissions'),
+    express.json({ limit: '256kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const targetRole = String(req.params.role ?? '').trim().toUpperCase() as StaffRole;
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Admin';
+        const matrix = rolePermissionStore.updateRoleProfile(
+          targetRole,
+          req.body || {},
+          actorName
+        );
+        firestoreBridge.schedulePush();
+        res.json({ matrix, profile: matrix.roles[targetRole] });
+      } catch (err) {
+        if (err instanceof RolePermissionStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui hak akses peran.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/role-permissions/:role/reset',
+    requireAuth,
+    requireStaffPermission('hak-akses', 'canManagePermissions'),
+    (req: AuthedRequest, res) => {
+      try {
+        const targetRole = String(req.params.role ?? '').trim().toUpperCase() as StaffRole;
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Admin';
+        const matrix = rolePermissionStore.resetRoleToDefault(
+          targetRole,
+          actorName
+        );
+        firestoreBridge.schedulePush();
+        res.json({ matrix, profile: matrix.roles[targetRole] });
+      } catch (err) {
+        if (err instanceof RolePermissionStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mengatur ulang hak akses default.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/staff-accounts',
+    requireAuth,
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
+    (req, res) => {
+      try {
+        const roleFilter = typeof req.query.role === 'string' ? req.query.role : '';
+        res.json({ accounts: authStore.listStaffAccounts(roleFilter) });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat daftar akun pengguna.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/staff-accounts',
+    requireAuth,
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const body = req.body || {};
+        const roleRaw = String(body.role ?? 'GURU').trim().toUpperCase() as StaffRole;
+        const teacherRecordId =
+          typeof body.teacherRecordId === 'string' && body.teacherRecordId.trim()
+            ? body.teacherRecordId.trim()
+            : null;
+        let requestedClass =
+          roleRaw === 'GURU' && body.assignedClass !== undefined
+            ? String(body.assignedClass ?? '').trim()
+            : '';
+        if (roleRaw === 'GURU' && body.assignedClass === undefined && teacherRecordId) {
+          const linkedTeacher = teacherStore
+            .getAllRaw()
+            .find((t) => t.id === teacherRecordId);
+          requestedClass = String(linkedTeacher?.assignedClass ?? '').trim();
+        }
+        if (roleRaw === 'GURU' && requestedClass) {
+          classAssignment.assertClassClaimAvailable({
+            nextClassRaw: requestedClass,
+            actorTeacherId: teacherRecordId,
+            actorNip: String(body.nip ?? ''),
+            actorName: String(body.fullName ?? ''),
+          });
+        }
+
+        const created = authStore.createStaffAccount({
+          ...body,
+          role: roleRaw,
+          teacherRecordId,
+          assignedClass: requestedClass,
+        });
+        if (created.teacherRecordId) {
+          try {
+            teacherStore.setLinkedAccountId(created.teacherRecordId, {
+              ...created,
+              role: 'GURU',
+            });
+          } catch {
+            // Optional link sync
+          }
+        }
+        if (roleRaw === 'GURU' && (requestedClass || created.teacherRecordId)) {
+          classAssignment.assignClassToAccount(created.id, requestedClass);
+        }
+        firestoreBridge.schedulePush();
+        res.status(201).json({ account: created });
+      } catch (err) {
+        if (err instanceof ClassAssignmentError || err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membuat akun pengguna baru.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/staff-accounts/:id',
+    requireAuth,
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const existingAcc = authStore.getUserById(req.params.id);
+        if (!existingAcc) {
+          res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+          return;
+        }
+        const nextRole = String(body.role ?? existingAcc.role)
+          .trim()
+          .toUpperCase() as StaffRole;
+        const requestedClass =
+          nextRole === 'GURU' && body.assignedClass !== undefined
+            ? String(body.assignedClass ?? '').trim()
+            : nextRole === 'GURU'
+              ? String(existingAcc.assignedClass ?? '').trim()
+              : '';
+
+        if (nextRole === 'GURU' && requestedClass) {
+          classAssignment.assertClassClaimAvailable({
+            nextClassRaw: requestedClass,
+            actorAccountId: existingAcc.id,
+            actorTeacherId: existingAcc.teacherRecordId ?? null,
+            actorNip: String(body.nip ?? existingAcc.nip),
+            actorName: String(body.fullName ?? existingAcc.fullName),
+          });
+        }
+
+        const account = authStore.updateStaffAccount(
+          req.params.id,
+          req.authUser!.id,
+          {
+            ...body,
+            role: nextRole,
+            assignedClass: requestedClass,
+          }
+        );
+
+        if (nextRole === 'GURU' && body.assignedClass !== undefined) {
+          classAssignment.assignClassToAccount(req.params.id, requestedClass);
+        } else if (existingAcc.role === 'GURU' && nextRole !== 'GURU') {
+          classAssignment.assignClassToAccount(req.params.id, '');
+        }
+        firestoreBridge.schedulePush();
+        res.json({ account });
+      } catch (err) {
+        if (err instanceof ClassAssignmentError || err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui akun pengguna.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/staff-accounts/:id/reset-password',
+    requireAuth,
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const account = authStore.resetStaffPassword(req.params.id, {
+          password: req.body?.password,
+          confirmPassword: req.body?.confirmPassword,
+          mustChangePassword: Boolean(req.body?.mustChangePassword),
+        });
+        firestoreBridge.schedulePush();
+        res.json({ account });
+      } catch (err) {
+        if (err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mereset password akun.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/staff-accounts/:id/status',
+    requireAuth,
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
+    express.json({ limit: '256kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const status =
+          req.body?.status === 'INACTIVE'
+            ? 'INACTIVE'
+            : req.body?.status === 'ACTIVE'
+              ? 'ACTIVE'
+              : null;
+        if (!status) {
+          res.status(400).json({ error: 'Status akun tidak valid.' });
+          return;
+        }
+        const account = authStore.setStaffStatus(
+          req.params.id,
+          req.authUser!.id,
+          status
+        );
+        firestoreBridge.schedulePush();
+        res.json({ account });
+      } catch (err) {
+        if (err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal mengubah status akun.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/staff-accounts/:id',
+    requireAuth,
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existingUser = authStore.getUserById(req.params.id);
+        authStore.deleteStaffAccount(req.params.id, req.authUser!.id);
+        classAssignment.cleanupOnAccountDelete(existingUser);
+        void firestoreBridge.deleteAccount(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof AuthError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menghapus akun pengguna.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/dashboard/school-summary',
+    requireAuth,
+    requireRoles(...STAFF_ROLES),
+    (_req, res) => {
+      try {
+        const settings = readSettings();
+        const todayDate = getTodayJakartaIso();
+        const allStudents = studentStore.getAllRaw();
+        const activeStudentsList = allStudents.filter(isStudentActive);
+        const rombelSet = new Set<string>();
+        let maleStudents = 0;
+        let femaleStudents = 0;
+        for (const s of activeStudentsList) {
+          if (s.rombelSaatIni.trim()) rombelSet.add(s.rombelSaatIni.trim());
+          if (String(s.jk).toUpperCase() === 'L') maleStudents++;
+          else if (String(s.jk).toUpperCase() === 'P') femaleStudents++;
+        }
+
+        const allTeachers = teacherStore.getAllRaw();
+        const tendikList = allTeachers.filter((t) => {
+          const j = `${t.jenisPtk} ${t.jabatan}`.toLowerCase();
+          return (
+            j.includes('tendik') ||
+            j.includes('tenaga') ||
+            j.includes('tata usaha') ||
+            j.includes('administrasi') ||
+            j.includes('pustakawan') ||
+            j.includes('operator') ||
+            j.includes('penjaga') ||
+            j.includes('kebersihan')
+          );
+        });
+
+        const mutations = mutationStore.getSnapshot().items;
+        const nipdReport = nipdValidationStore.runValidationScan({
+          students: allStudents,
+          mutations,
+          defaultAcademicYear: settings.identity.academicYear || '',
+          persistTimestamp: false,
+        });
+        const ppdbAll = studentAffairsStore.listPpdb();
+        const achievementsAll = studentAffairsStore.listAchievements();
+        const alumniTotal = allStudents.filter(
+          (s) => String(s.statusMutasi).toUpperCase() === 'LULUS'
+        ).length;
+        const academicSnap = academicStore.getSnapshot();
+        const kgbOverview = kgbStore.getOverview(allTeachers);
+        const todayStaffSheet = schoolOpsStore.getStaffSheet(todayDate);
+        const dashboardPayload = buildDashboardInfoPayload({
+          school: getPublicSchoolInfo(),
+          agendaSnapshot: agendaStore.getAllRaw(),
+          letters: letterStore.getAllRaw(),
+          students: allStudents,
+          mutations,
+          dinasManualReports: dinasReportStore.listReports(),
+          kgbReminders: kgbOverview.reminders,
+          todayStaffSheet,
+          teachersCount: allTeachers.length,
+          announcements: announcementStore.listActiveForDashboard(todayDate),
+        });
+
+        const upcomingCalendar = calendarStore
+          .listEvents()
+          .filter((ev) => (ev.endDate || ev.startDate) >= todayDate)
+          .slice(0, 6)
+          .map((ev) => ({
+            id: ev.id,
+            title: ev.title,
+            startDate: ev.startDate,
+            endDate: ev.endDate,
+            category: ev.category,
+            isHoliday:
+              ev.category === 'LIBUR_NASIONAL' || ev.category === 'LIBUR_SEMESTER',
+          }));
+
+        const summary: SchoolDashboardSummary = {
+          todayDate,
+          academicYear: settings.identity.academicYear || '2026/2027',
+          semester: settings.identity.semester === 'Genap' ? 'Genap' : 'Ganjil',
+          counts: {
+            activeStudents: activeStudentsList.length,
+            maleStudents,
+            femaleStudents,
+            rombels: rombelSet.size,
+            teachers: Math.max(0, allTeachers.length - tendikList.length),
+            tendik: tendikList.length,
+            ppdbTotal: ppdbAll.length,
+            ppdbPending: ppdbAll.filter((p) => p.status === 'MENUNGGU_VERIFIKASI').length,
+            nipdIssues:
+              nipdReport.summary.invalidCount + nipdReport.summary.warningCount,
+            mutationsTotal: mutations.length,
+            alumniTotal,
+            achievementsTotal: achievementsAll.length,
+            assignmentsTotal: academicSnap.teachingAssignments.length,
+            materialsPendingApproval: academicSnap.learningMaterials.filter(
+              (m) => m.approvalStatus === 'DIAJUKAN'
+            ).length,
+            dinasUrgent: dashboardPayload.warnings.urgentItems.length,
+            agendasToday: dashboardPayload.stats.agendaTodayCount,
+            activeAnnouncements: dashboardPayload.stats.announcementActiveCount,
+            unreadNotifications: notificationStore.getUnreadCount(),
+            raporCompleted: academicSnap.raporEntries.length,
+          },
+          upcomingCalendar,
+          urgentDinasItems: dashboardPayload.warnings.urgentItems.slice(0, 6),
+        };
+
+        res.json({ summary });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat ringkasan dasbor sekolah.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/reports/center/:category',
+    requireAuth,
+    requireStaffPermission('laporan'),
+    (req, res) => {
+      try {
+        const category = String(req.params.category ?? '').trim().toLowerCase();
+        const settings = readSettings();
+        const schoolName = settings.identity.schoolName || 'Sekolah';
+        const academicYear = settings.identity.academicYear || '2026/2027';
+        const generatedAt = new Date().toISOString();
+
+        if (category === 'kesiswaan') {
+          const allStudents = studentStore.getAllRaw();
+          const active = allStudents.filter(isStudentActive);
+          const rombelCounts = new Map<string, { L: number; P: number; total: number }>();
+          for (const s of active) {
+            const key = s.rombelSaatIni.trim() || 'Belum Ada Rombel';
+            const cur = rombelCounts.get(key) || { L: 0, P: 0, total: 0 };
+            if (String(s.jk).toUpperCase() === 'L') cur.L++;
+            else if (String(s.jk).toUpperCase() === 'P') cur.P++;
+            cur.total++;
+            rombelCounts.set(key, cur);
+          }
+          const rows = Array.from(rombelCounts.entries())
+            .sort((a, b) => a[0].localeCompare(b[0], 'id', { numeric: true }))
+            .map(([rombel, c], i) => ({
+              no: i + 1,
+              rombel,
+              lakiLaki: c.L,
+              perempuan: c.P,
+              total: c.total,
+            }));
+          res.json({
+            category,
+            title: 'Laporan Rekapitulasi Siswa Aktif per Rombel',
+            schoolName,
+            academicYear,
+            generatedAt,
+            columns: ['No', 'Rombel', 'L', 'P', 'Jumlah Siswa'],
+            rows,
+            summary: {
+              totalAktif: active.length,
+              totalKeluar: allStudents.filter((s) => s.statusMutasi === 'KELUAR').length,
+              totalLulus: allStudents.filter((s) => s.statusMutasi === 'LULUS').length,
+              ppdbPendaftar: studentAffairsStore.listPpdb().length,
+              prestasiPembinaan: studentAffairsStore.listAchievements().length,
+            },
+          });
+          return;
+        }
+
+        if (category === 'guru' || category === 'kepegawaian') {
+          const teachers = teacherStore.getAllRaw();
+          const kgbOverview = kgbStore.getOverview(teachers);
+          const assignments = academicStore.listTeachingAssignments();
+          const rows = teachers.map((t, i) => ({
+            no: i + 1,
+            nama: t.nama,
+            nip: t.nip || '-',
+            statusKepegawaian: t.statusKepegawaian || '-',
+            jenisPtk: t.jenisPtk || t.jabatan || '-',
+            rombel: t.assignedClass || '-',
+            jamMengajar: assignments
+              .filter((a) => a.teacherId === t.id)
+              .reduce((acc, a) => acc + (a.weeklyHours || 0), 0),
+          }));
+          res.json({
+            category,
+            title:
+              category === 'kepegawaian'
+                ? 'Laporan Kepegawaian, PTK & Pengingat KGB'
+                : 'Laporan Guru, Tendik & Beban Mengajar',
+            schoolName,
+            academicYear,
+            generatedAt,
+            columns: ['No', 'Nama PTK', 'NIP', 'Status', 'Jenis PTK', 'Wali Kelas', 'JP/Minggu'],
+            rows,
+            summary: {
+              totalPtk: teachers.length,
+              totalPenugasan: assignments.length,
+              totalKgbPengingat: kgbOverview.reminders.length,
+              perangkatMenungguSetuju: academicStore
+                .listLearningMaterials()
+                .filter((m) => m.approvalStatus === 'DIAJUKAN').length,
+            },
+          });
+          return;
+        }
+
+        if (category === 'tata-usaha') {
+          const letters = letterStore.getAllRaw();
+          const sppds = sppdStore.getAllRaw();
+          const proposals = proposalStore.getAllRaw();
+          const notulens = notulenStore.getAllRaw();
+          const rows = [
+            ...letters.map((l) => ({
+              jenis:
+                l.type === 'SUKET_SISWA_DITERIMA'
+                  ? 'Surat Ket. Diterima'
+                  : l.type === 'SUKET_PINDAH_SEKOLAH'
+                    ? 'Surat Pindah'
+                    : l.type === 'SURAT_TUGAS'
+                      ? 'Surat Tugas'
+                      : 'Surat Lain-lain',
+              nomor: l.letterNumber || '-',
+              tanggal: l.letterDate || '-',
+              perihal: l.data?.customSubject || l.title || '-',
+              tujuanAtauAsal: l.recipientName || '-',
+              status: 'TERCATAT',
+            })),
+            ...sppds.map((s) => ({
+              jenis: 'SPPD',
+              nomor: s.sppdNumber || '-',
+              tanggal: s.departureDate || '-',
+              perihal: s.purpose || '-',
+              tujuanAtauAsal: `${s.employeeName} -> ${s.destinationPlace}`,
+              status: 'TERCATAT',
+            })),
+          ];
+          res.json({
+            category,
+            title: 'Laporan Tata Usaha & Persuratan Sekolah',
+            schoolName,
+            academicYear,
+            generatedAt,
+            columns: ['Jenis', 'Nomor', 'Tanggal', 'Perihal / Maksud', 'Tujuan / Pelaksana', 'Status'],
+            rows,
+            summary: {
+              totalSurat: letters.length,
+              totalSppd: sppds.length,
+              totalProposal: proposals.length,
+              totalNotulen: notulens.length,
+            },
+          });
+          return;
+        }
+
+        if (category === 'sarpras') {
+          const inventory = sarprasStore.listInventory({});
+          const books = sarprasStore.listBooks();
+          const loans = sarprasStore.listLoans({});
+          const rows = inventory.map((item, i) => ({
+            no: i + 1,
+            kode: item.itemCode || '-',
+            namaBarang: item.name,
+            kategori: item.category || '-',
+            lokasi: item.roomLocation || '-',
+            jumlah: item.quantity,
+            kondisi: item.condition,
+          }));
+          res.json({
+            category,
+            title: 'Laporan Sarana Prasarana & Perpustakaan',
+            schoolName,
+            academicYear,
+            generatedAt,
+            columns: ['No', 'Kode', 'Nama Barang', 'Kategori', 'Lokasi', 'Jumlah', 'Kondisi'],
+            rows,
+            summary: {
+              totalAset: inventory.length,
+              totalBuku: books.length,
+              pinjamanAktif: loans.filter((l) => l.status === 'DIPINJAM').length,
+            },
+          });
+          return;
+        }
+
+        res.status(400).json({ error: 'Kategori laporan tidak dikenali.' });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data pusat laporan.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // KESISWAAN LANJUTAN: PPDB / SPMB, PRESTASI & PEMBINAAN, ALUMNI & KELULUSAN
+  // =========================================================================
+
+  app.get(
+    '/api/ppdb',
+    requireAuth,
+    requireStaffPermission('ppdb-spmb'),
+    (req, res) => {
+      try {
+        const academicYear =
+          typeof req.query.academicYear === 'string' ? req.query.academicYear : '';
+        const status = typeof req.query.status === 'string' ? req.query.status : '';
+        const search = typeof req.query.search === 'string' ? req.query.search : '';
+        const registrations = studentAffairsStore.listPpdb({
+          academicYear,
+          status,
+          search,
+        });
+        const rombelSet = new Set<string>(['I A', 'I B', 'II A', 'III A', 'IV A', 'V A', 'VI A']);
+        for (const s of studentStore.getActiveRaw()) {
+          if (s.rombelSaatIni.trim()) rombelSet.add(s.rombelSaatIni.trim());
+        }
+        const rombels = Array.from(rombelSet).sort((a, b) =>
+          a.localeCompare(b, 'id', { numeric: true })
+        );
+        res.json({ registrations, rombels });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data PPDB / SPMB.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/ppdb',
+    requireAuth,
+    requireStaffPermission('ppdb-spmb', 'canEditStudents'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const record = studentAffairsStore.createPpdb(req.body || {});
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof StudentAffairsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan pendaftaran PPDB / SPMB.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/ppdb/:id',
+    requireAuth,
+    requireStaffPermission('ppdb-spmb', 'canEditStudents'),
+    express.json({ limit: '512kb' }),
+    (req, res) => {
+      try {
+        const record = studentAffairsStore.updatePpdb(req.params.id, req.body || {});
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof StudentAffairsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui data PPDB / SPMB.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/ppdb/:id',
+    requireAuth,
+    requireStaffPermission('ppdb-spmb', 'canEditStudents'),
+    (req, res) => {
+      try {
+        const removed = studentAffairsStore.deletePpdb(req.params.id);
+        if (!removed) {
+          res.status(404).json({ error: 'Data pendaftaran SPMB tidak ditemukan.' });
+          return;
+        }
+        void firestoreBridge.deleteStudentAffair(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus pendaftaran PPDB / SPMB.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/ppdb/:id/enroll',
+    requireAuth,
+    requireStaffPermission('ppdb-spmb', 'canEditStudents'),
+    express.json({ limit: '256kb' }),
+    async (req: AuthedRequest, res) => {
+      try {
+        if (!isSchoolWideManagerRole(req.authUser!.role)) {
+          res.status(403).json({
+            error: 'Hanya Operator, Admin Sistem, Kepala Sekolah, atau Tata Usaha yang dapat menerima pendaftar ke Data Induk Siswa.',
+          });
+          return;
+        }
+        const actorName =
+          req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const ppdb = studentAffairsStore.getPpdbById(req.params.id);
+        if (!ppdb) {
+          res.status(404).json({ error: 'Data pendaftaran SPMB tidak ditemukan.' });
+          return;
+        }
+        if (ppdb.enrolledStudentId) {
+          res.status(409).json({ error: 'Calon siswa ini sudah terdaftar di Data Induk Siswa.' });
+          return;
+        }
+
+        const targetRombel = String(req.body?.targetRombel ?? ppdb.targetRombel ?? 'I A').trim() || 'I A';
+        const autoGenerateNipd = req.body?.autoGenerateNipd !== false;
+        const result = await nipdValidationStore.withNipdLock(async () => {
+          const settings = readSettings();
+          const academicYear = ppdb.academicYear || settings.identity.academicYear || '';
+          const allStudents = studentStore.getAllRaw();
+          const mutations = mutationStore.getSnapshot().items;
+          const cleanNisn = String(ppdb.nisn ?? '').trim();
+          let assignedNipd = '';
+
+          if (autoGenerateNipd) {
+            const prior = cleanNisn
+              ? nipdValidationStore.findPriorNipdByNisn(
+                  cleanNisn,
+                  allStudents,
+                  mutations,
+                  nipdValidationStore.getSnapshot().ledger
+                )
+              : null;
+            if (prior?.nipd) {
+              assignedNipd = prior.nipd;
+            } else {
+              const yearCode = parseAcademicYearCode(academicYear);
+              const classCode = deriveEntryClassCode(targetRombel);
+              const next = nipdValidationStore.computeNextSequenceForCombo(
+                yearCode,
+                classCode,
+                allStudents,
+                mutations,
+                nipdValidationStore.getSnapshot().ledger
+              );
+              assignedNipd = next.nipd;
+            }
+          }
+
+          const student = studentStore.createStudent({
+            nama: ppdb.fullName,
+            nipd: assignedNipd,
+            nisn: cleanNisn,
+            nik: ppdb.nik,
+            jk: ppdb.jk,
+            tempatLahir: ppdb.birthPlace,
+            tanggalLahir: ppdb.birthDate,
+            alamat: ppdb.address,
+            hp: ppdb.parentPhone,
+            sekolahAsal: ppdb.originSchool,
+            rombelSaatIni: targetRombel,
+            ayah: {
+              nama: ppdb.parentName,
+              tahunLahir: '',
+              jenjangPendidikan: '',
+              pekerjaan: '',
+              penghasilan: '',
+              nik: '',
+            },
+            statusMutasi: 'AKTIF',
+          });
+
+          if (student.nipd.trim()) {
+            nipdValidationStore.registerIssuedNipd({
+              nipd: student.nipd,
+              studentId: student.id,
+              studentName: student.nama,
+              nisn: student.nisn,
+              entryType: 'SISWA_BARU',
+              originSchool: student.sekolahAsal,
+              academicYear,
+              targetClass: student.rombelSaatIni,
+              issuedBy: actorName,
+              auditAction: 'GENERATE_NEW',
+              auditReason: `Penerimaan SPMB (${ppdb.registrationNumber})`,
+            });
+          }
+
+          const updatedPpdb = studentAffairsStore.updatePpdb(ppdb.id, {
+            status: 'SUDAH_MASUK_DAPODIK',
+            targetRombel,
+            enrolledStudentId: student.id,
+          });
+          return { student, record: updatedPpdb };
+        });
+
+        firestoreBridge.schedulePush();
+        res.status(201).json(result);
+      } catch (err) {
+        if (
+          err instanceof StudentStoreError ||
+          err instanceof StudentAffairsStoreError ||
+          err instanceof NipdValidationError
+        ) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memindahkan pendaftar ke Data Induk Siswa.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/achievements',
+    requireAuth,
+    requireStaffPermission('prestasi-pembinaan'),
+    (req: AuthedRequest, res) => {
+      try {
+        const studentId = typeof req.query.studentId === 'string' ? req.query.studentId : '';
+        const type = typeof req.query.type === 'string' ? req.query.type : '';
+        const search = typeof req.query.search === 'string' ? req.query.search : '';
+        let records: StudentAchievementRecord[] = studentAffairsStore.listAchievements({
+          studentId,
+          type,
+          search,
+        });
+        const allStudents = studentStore.getActiveRaw();
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned) {
+            records = [];
+          } else {
+            const allowedIds = new Set(
+              allStudents
+                .filter(
+                  (s) => normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(assigned)
+                )
+                .map((s) => s.id)
+            );
+            records = records.filter((r) => allowedIds.has(r.studentId));
+          }
+        }
+        res.json({ records });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data prestasi dan pembinaan siswa.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/achievements',
+    requireAuth,
+    requireStaffPermission('prestasi-pembinaan', 'canEditStudents'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const studentId = String(req.body?.studentId ?? '').trim();
+        const student = studentStore.getAllRaw().find((s) => s.id === studentId);
+        if (!student) {
+          res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+          return;
+        }
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned || normalizeClassKey(student.rombelSaatIni) !== normalizeClassKey(assigned)) {
+            res.status(403).json({
+              error: `Anda hanya dapat mencatat prestasi/pembinaan untuk siswa kelas ${assigned || '-'}.`,
+            });
+            return;
+          }
+        }
+        const coachId = String(req.body?.coachTeacherId ?? '').trim();
+        const coach = coachId
+          ? teacherStore.getAllRaw().find((t) => t.id === coachId)
+          : null;
+        const record = studentAffairsStore.createAchievement(req.body || {}, {
+          studentName: student.nama,
+          rombel: student.rombelSaatIni,
+          coachTeacherName: coach?.nama || '',
+        });
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof StudentAffairsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan catatan prestasi/pembinaan.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/achievements/:id',
+    requireAuth,
+    requireStaffPermission('prestasi-pembinaan', 'canEditStudents'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = studentAffairsStore
+          .listAchievements()
+          .find((a) => a.id === req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Catatan prestasi/pembinaan tidak ditemukan.' });
+          return;
+        }
+        const targetStudentId = String(req.body?.studentId ?? existing.studentId).trim();
+        const student = studentStore.getAllRaw().find((s) => s.id === targetStudentId);
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (
+            !assigned ||
+            !student ||
+            normalizeClassKey(student.rombelSaatIni) !== normalizeClassKey(assigned)
+          ) {
+            res.status(403).json({
+              error: `Anda hanya dapat mengubah data siswa di kelas ${assigned || '-'}.`,
+            });
+            return;
+          }
+        }
+        const coachId =
+          req.body?.coachTeacherId !== undefined
+            ? String(req.body.coachTeacherId ?? '').trim()
+            : existing.coachTeacherId || '';
+        const coach = coachId
+          ? teacherStore.getAllRaw().find((t) => t.id === coachId)
+          : null;
+        const record = studentAffairsStore.updateAchievement(req.params.id, req.body || {}, {
+          studentName: student?.nama,
+          rombel: student?.rombelSaatIni,
+          coachTeacherName: coach ? coach.nama : '',
+        });
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof StudentAffairsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui catatan prestasi/pembinaan.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/achievements/:id',
+    requireAuth,
+    requireStaffPermission('prestasi-pembinaan', 'canEditStudents'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = studentAffairsStore
+          .listAchievements()
+          .find((a) => a.id === req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Catatan prestasi/pembinaan tidak ditemukan.' });
+          return;
+        }
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          const student = studentStore.getAllRaw().find((s) => s.id === existing.studentId);
+          if (
+            !assigned ||
+            !student ||
+            normalizeClassKey(student.rombelSaatIni) !== normalizeClassKey(assigned)
+          ) {
+            res.status(403).json({
+              error: 'Anda tidak berwenang menghapus catatan di luar kelas Anda.',
+            });
+            return;
+          }
+        }
+        studentAffairsStore.deleteAchievement(req.params.id);
+        void firestoreBridge.deleteStudentAffair(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus catatan prestasi/pembinaan.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/alumni',
+    requireAuth,
+    requireStaffPermission('alumni-kelulusan'),
+    (req, res) => {
+      try {
+        const graduationYearFilter =
+          typeof req.query.graduationYear === 'string'
+            ? req.query.graduationYear.trim()
+            : '';
+        const search =
+          typeof req.query.search === 'string'
+            ? req.query.search.trim().toLowerCase()
+            : '';
+
+        const alumniStudents = studentStore
+          .getAllRaw()
+          .filter((s) => String(s.statusMutasi).toUpperCase() === 'LULUS');
+        const extraMap = new Map(
+          studentAffairsStore.listAlumniRecords().map((r) => [r.studentId, r])
+        );
+        const settings = readSettings();
+        const fallbackYear = (settings.identity.academicYear || '2026').slice(-4);
+
+        const joined: AlumniLiveViewItem[] = alumniStudents
+          .map((s) => {
+            const extra = extraMap.get(s.id);
+            const mutDateYear = s.mutationInfo?.date?.slice(0, 4) || '';
+            const gradYear = extra?.graduationYear || mutDateYear || fallbackYear;
+            return {
+              studentId: s.id,
+              nama: s.nama,
+              nisn: s.nisn,
+              nipd: s.nipd,
+              jk: s.jk,
+              tempatLahir: s.tempatLahir,
+              tanggalLahir: s.tanggalLahir,
+              lastRombel: extra?.finalRombel || s.rombelSaatIni || 'VI',
+              graduationYear: gradYear,
+              diplomaNumber: extra?.diplomaNumber || '',
+              sklNumber: extra?.sklNumber || '',
+              averageScore: extra?.averageScore || '',
+              destinationSchool:
+                extra?.destinationSchool || s.mutationInfo?.schoolName || '',
+              continuationStatus: extra?.continuationStatus || 'LAINNYA',
+              phone: extra?.phone || s.hp || '',
+              notes: extra?.notes || s.mutationInfo?.reason || '',
+              updatedAt: extra?.updatedAt || s.updatedAt,
+            };
+          })
+          .filter((item) => {
+            if (graduationYearFilter && graduationYearFilter !== 'ALL') {
+              if (item.graduationYear !== graduationYearFilter) return false;
+            }
+            if (search) {
+              const hay = `${item.nama} ${item.nisn} ${item.nipd} ${item.destinationSchool} ${item.diplomaNumber}`.toLowerCase();
+              if (!hay.includes(search)) return false;
+            }
+            return true;
+          })
+          .sort(
+            (a, b) =>
+              b.graduationYear.localeCompare(a.graduationYear) ||
+              a.nama.localeCompare(b.nama, 'id')
+          );
+
+        const years = Array.from(
+          new Set(
+            alumniStudents.map((s) => {
+              const extra = extraMap.get(s.id);
+              return extra?.graduationYear || s.mutationInfo?.date?.slice(0, 4) || fallbackYear;
+            })
+          )
+        ).sort((a, b) => b.localeCompare(a));
+
+        res.json({ alumni: joined, years });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data alumni & kelulusan.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/alumni/:studentId',
+    requireAuth,
+    requireStaffPermission('alumni-kelulusan', 'canEditStudents'),
+    express.json({ limit: '256kb' }),
+    (req, res) => {
+      try {
+        const student = studentStore
+          .getAllRaw()
+          .find((s) => s.id === req.params.studentId);
+        if (!student) {
+          res.status(404).json({ error: 'Data siswa alumni tidak ditemukan.' });
+          return;
+        }
+        const body = req.body || {};
+        const record = studentAffairsStore.upsertAlumniRecord({
+          studentId: student.id,
+          graduationYear: String(body.graduationYear ?? '2026'),
+          finalRombel: String(body.finalRombel ?? student.rombelSaatIni ?? 'VI'),
+          diplomaNumber: body.diplomaNumber,
+          sklNumber: body.sklNumber,
+          averageScore: body.averageScore,
+          destinationSchool: body.destinationSchool,
+          continuationStatus: body.continuationStatus,
+          phone: body.phone,
+          notes: body.notes,
+        });
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof StudentAffairsStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui catatan tracer alumni.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // GURU & PEMBELAJARAN: PEMBAGIAN TUGAS, PERANGKAT, JADWAL, E-RAPOR
+  // =========================================================================
+
+  app.get(
+    '/api/academic/assignments',
+    requireAuth,
+    requireStaffPermission('pembagian-tugas'),
+    (req, res) => {
+      try {
+        const assignments = academicStore.listTeachingAssignments({
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          semester: typeof req.query.semester === 'string' ? req.query.semester : '',
+          teacherId: typeof req.query.teacherId === 'string' ? req.query.teacherId : '',
+          rombel: typeof req.query.rombel === 'string' ? req.query.rombel : '',
+        });
+        res.json({ assignments });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat pembagian tugas mengajar.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/assignments',
+    requireAuth,
+    requireStaffPermission('pembagian-tugas', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        if (!isSchoolWideManagerRole(req.authUser!.role)) {
+          res.status(403).json({
+            error: 'Hanya Kepala Sekolah, Operator, Admin Sistem, atau Tata Usaha yang dapat mengatur pembagian tugas mengajar.',
+          });
+          return;
+        }
+        const teacherId = String(req.body?.teacherId ?? '').trim();
+        const teacher = teacherStore.getAllRaw().find((t) => t.id === teacherId);
+        if (!teacher) {
+          res.status(404).json({ error: 'Data guru / PTK tidak ditemukan.' });
+          return;
+        }
+        const record = academicStore.createTeachingAssignment(req.body || {}, {
+          name: teacher.nama,
+          nip: teacher.nip || '',
+        });
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan pembagian tugas mengajar.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/assignments/:id',
+    requireAuth,
+    requireStaffPermission('pembagian-tugas', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        if (!isSchoolWideManagerRole(req.authUser!.role)) {
+          res.status(403).json({
+            error: 'Hanya pimpinan/operator sekolah yang dapat mengubah pembagian tugas mengajar.',
+          });
+          return;
+        }
+        const teacherId = String(req.body?.teacherId ?? '').trim();
+        const teacher = teacherId
+          ? teacherStore.getAllRaw().find((t) => t.id === teacherId)
+          : null;
+        const record = academicStore.updateTeachingAssignment(
+          req.params.id,
+          req.body || {},
+          teacher ? { name: teacher.nama, nip: teacher.nip || '' } : undefined
+        );
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui pembagian tugas.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/assignments/:id',
+    requireAuth,
+    requireStaffPermission('pembagian-tugas', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        if (!isSchoolWideManagerRole(req.authUser!.role)) {
+          res.status(403).json({
+            error: 'Hanya pimpinan/operator sekolah yang dapat menghapus pembagian tugas.',
+          });
+          return;
+        }
+        const removed = academicStore.deleteTeachingAssignment(req.params.id);
+        if (!removed) {
+          res.status(404).json({ error: 'Data pembagian tugas tidak ditemukan.' });
+          return;
+        }
+        void firestoreBridge.deleteAcademicData(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus pembagian tugas.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/materials',
+    requireAuth,
+    requireStaffPermission('perangkat-pembelajaran'),
+    (req, res) => {
+      try {
+        const materials = academicStore.listLearningMaterials({
+          type: typeof req.query.type === 'string' ? req.query.type : '',
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          semester: typeof req.query.semester === 'string' ? req.query.semester : '',
+          teacherId: typeof req.query.teacherId === 'string' ? req.query.teacherId : '',
+        });
+        res.json({ materials });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat perangkat pembelajaran.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/materials',
+    requireAuth,
+    requireStaffPermission('perangkat-pembelajaran', 'canEditAcademic'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const body = { ...(req.body || {}) };
+        const teachers = teacherStore.getAllRaw();
+        if (user.role === 'GURU') {
+          body.teacherId = user.teacherRecordId || user.id;
+        }
+        const matchedTeacher = teachers.find((t) => t.id === body.teacherId);
+        const teacherName =
+          matchedTeacher?.nama || user.fullName || user.username || 'Guru';
+        const canApprove = hasStaffCapability(user.role, 'canApproveDocuments');
+        if (!canApprove && body.approvalStatus === 'DISETUJUI') {
+          body.approvalStatus = 'DIAJUKAN';
+        }
+        const record = academicStore.createLearningMaterial(body, teacherName);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan perangkat pembelajaran.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/materials/:id',
+    requireAuth,
+    requireStaffPermission('perangkat-pembelajaran', 'canEditAcademic'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getLearningMaterialById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Perangkat pembelajaran tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat mengubah perangkat pembelajaran yang Anda buat.',
+            });
+            return;
+          }
+        }
+        const targetTeacherId = String(req.body?.teacherId ?? existing.teacherId).trim();
+        const teacher = teacherStore.getAllRaw().find((t) => t.id === targetTeacherId);
+        const record = academicStore.updateLearningMaterial(
+          req.params.id,
+          req.body || {},
+          {
+            teacherName: teacher?.nama,
+            approverName: user.fullName || user.username,
+            canApprove: hasStaffCapability(user.role, 'canApproveDocuments'),
+          }
+        );
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui perangkat pembelajaran.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/materials/:id',
+    requireAuth,
+    requireStaffPermission('perangkat-pembelajaran', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getLearningMaterialById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Perangkat pembelajaran tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat menghapus perangkat pembelajaran milik sendiri.',
+            });
+            return;
+          }
+        }
+        academicStore.deleteLearningMaterial(req.params.id);
+        void firestoreBridge.deleteAcademicData(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus perangkat pembelajaran.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/schedules',
+    requireAuth,
+    requireStaffPermission('jadwal-pelajaran'),
+    (req, res) => {
+      try {
+        const schedules = academicStore.listSchedules({
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          semester: typeof req.query.semester === 'string' ? req.query.semester : '',
+          rombel: typeof req.query.rombel === 'string' ? req.query.rombel : '',
+          teacherId: typeof req.query.teacherId === 'string' ? req.query.teacherId : '',
+        });
+        res.json({ schedules });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat jadwal pelajaran.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/schedules',
+    requireAuth,
+    requireStaffPermission('jadwal-pelajaran', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        if (!isSchoolWideManagerRole(req.authUser!.role)) {
+          res.status(403).json({
+            error: 'Hanya Operator, Admin Sistem, Kepala Sekolah, atau Tata Usaha yang dapat mengatur jadwal pelajaran sekolah.',
+          });
+          return;
+        }
+        const teacherId = String(req.body?.teacherId ?? '').trim();
+        const teacher = teacherStore.getAllRaw().find((t) => t.id === teacherId);
+        const record = academicStore.createSchedule(
+          req.body || {},
+          teacher?.nama || 'Guru'
+        );
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan jadwal pelajaran.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/schedules/:id',
+    requireAuth,
+    requireStaffPermission('jadwal-pelajaran', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        if (!isSchoolWideManagerRole(req.authUser!.role)) {
+          res.status(403).json({
+            error: 'Hanya pimpinan/operator sekolah yang dapat mengubah jadwal pelajaran.',
+          });
+          return;
+        }
+        const teacherId = String(req.body?.teacherId ?? '').trim();
+        const teacher = teacherId
+          ? teacherStore.getAllRaw().find((t) => t.id === teacherId)
+          : null;
+        const record = academicStore.updateSchedule(
+          req.params.id,
+          req.body || {},
+          teacher?.nama
+        );
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui jadwal pelajaran.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/schedules/:id',
+    requireAuth,
+    requireStaffPermission('jadwal-pelajaran', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        if (!isSchoolWideManagerRole(req.authUser!.role)) {
+          res.status(403).json({
+            error: 'Hanya pimpinan/operator sekolah yang dapat menghapus jadwal pelajaran.',
+          });
+          return;
+        }
+        const removed = academicStore.deleteSchedule(req.params.id);
+        if (!removed) {
+          res.status(404).json({ error: 'Jadwal pelajaran tidak ditemukan.' });
+          return;
+        }
+        void firestoreBridge.deleteAcademicData(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus jadwal pelajaran.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/rapor',
+    requireAuth,
+    requireStaffPermission('e-rapor'),
+    (req: AuthedRequest, res) => {
+      try {
+        const settings = readSettings();
+        const academicYear =
+          typeof req.query.academicYear === 'string' && req.query.academicYear.trim()
+            ? req.query.academicYear.trim()
+            : settings.identity.academicYear || '2026/2027';
+        const semester =
+          req.query.semester === 'Genap'
+            ? 'Genap'
+            : req.query.semester === 'Ganjil'
+              ? 'Ganjil'
+              : settings.identity.semester === 'Genap'
+                ? 'Genap'
+                : 'Ganjil';
+
+        const activeStudents = studentStore.getActiveRaw();
+        const allRombels = Array.from(
+          new Set(
+            activeStudents.map((s) => s.rombelSaatIni.trim()).filter(Boolean)
+          )
+        ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+
+        let targetRombel =
+          typeof req.query.rombel === 'string' ? req.query.rombel.trim() : '';
+
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned) {
+            res.status(403).json({
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
+            });
+            return;
+          }
+          if (
+            targetRombel &&
+            normalizeClassKey(targetRombel) !== normalizeClassKey(assigned)
+          ) {
+            res.status(403).json({
+              error: `Akses ditolak. Anda hanya dapat membuka e-Rapor kelas ${assigned}.`,
+            });
+            return;
+          }
+          targetRombel = assigned;
+        } else if (!targetRombel) {
+          targetRombel = allRombels[0] || '';
+        }
+
+        const studentsInRombel = activeStudents
+          .filter(
+            (s) =>
+              !targetRombel ||
+              normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(targetRombel)
+          )
+          .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+
+        const allEkskuls = extracurricularStore.getAllRaw();
+        const raporMap = new Map(
+          academicStore
+            .listRaporEntries({ academicYear, semester })
+            .map((r) => [r.studentId, r])
+        );
+
+        const rows: StudentRaporLiveRow[] = studentsInRombel.map((s) => {
+          const att = attendanceStore.getStudentAttendanceSummary(s.id, allEkskuls);
+          return {
+            studentId: s.id,
+            studentName: s.nama,
+            nisn: s.nisn,
+            nipd: s.nipd,
+            jk: s.jk,
+            rombel: s.rombelSaatIni,
+            attendanceSummary: {
+              hadir: att.totals.H,
+              sakit: att.totals.S,
+              izin: att.totals.I,
+              alpa: att.totals.A,
+            },
+            extracurriculars: att.extracurriculars.map((e) => ({
+              name: e.name,
+              category: e.category,
+              presentCount: e.H,
+            })),
+            rapor: raporMap.get(s.id) || null,
+          };
+        });
+
+        res.json({
+          rows,
+          rombels: req.authUser!.role === 'GURU' ? [targetRombel] : allRombels,
+          selectedRombel: targetRombel,
+          academicYear,
+          semester,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data e-Rapor.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/rapor/:studentId',
+    requireAuth,
+    requireStaffPermission('e-rapor', 'canEditAcademic'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const student = studentStore
+          .getAllRaw()
+          .find((s) => s.id === req.params.studentId);
+        if (!student) {
+          res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+          return;
+        }
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (
+            !assigned ||
+            normalizeClassKey(student.rombelSaatIni) !== normalizeClassKey(assigned)
+          ) {
+            res.status(403).json({
+              error: `Anda hanya dapat mengisi nilai e-Rapor siswa kelas ${assigned || '-'}.`,
+            });
+            return;
+          }
+        }
+        const settings = readSettings();
+        const body = req.body || {};
+        const record = academicStore.upsertRaporEntry({
+          studentId: student.id,
+          academicYear: String(
+            body.academicYear ?? settings.identity.academicYear ?? '2026/2027'
+          ),
+          semester:
+            body.semester === 'Genap'
+              ? 'Genap'
+              : body.semester === 'Ganjil'
+                ? 'Ganjil'
+                : settings.identity.semester === 'Genap'
+                  ? 'Genap'
+                  : 'Ganjil',
+          rombel: String(body.rombel ?? student.rombelSaatIni),
+          subjects: Array.isArray(body.subjects) ? body.subjects : [],
+          kokurikulerNote: body.kokurikulerNote,
+          homeroomNote: body.homeroomNote,
+          promotionStatus: body.promotionStatus,
+          updatedBy: req.authUser?.fullName || req.authUser?.username || 'Wali Kelas',
+        });
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan data e-Rapor siswa.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // KALENDER PENDIDIKAN (TERHUBUNG DENGAN AGENDA HARIAN)
+  // =========================================================================
+
+  app.get(
+    '/api/calendar-events',
+    requireAuth,
+    requireStaffPermission('kalender-pendidikan'),
+    (req, res) => {
+      try {
+        const events = calendarStore.listEvents({
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          semester: typeof req.query.semester === 'string' ? req.query.semester : '',
+          category: typeof req.query.category === 'string' ? req.query.category : '',
+          month: typeof req.query.month === 'string' ? req.query.month : '',
+        });
+        res.json({ events });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat kalender pendidikan.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/calendar-events',
+    requireAuth,
+    requireStaffPermission('kalender-pendidikan', 'canEditOffice'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        let linkedAgendaId: string | null = null;
+        const syncToAgenda = Boolean(req.body?.syncToAgenda);
+        if (syncToAgenda && req.body?.title && req.body?.startDate) {
+          try {
+            const agenda = agendaStore.createAgenda(
+              {
+                title: String(req.body.title),
+                date: String(req.body.startDate),
+                category: 'Kalender Pendidikan',
+                description: String(req.body.description ?? ''),
+                visibility: 'SCHOOL',
+                status: 'DIRENCANAKAN',
+              },
+              req.authUser!,
+              teacherStore.getAllRaw()
+            );
+            linkedAgendaId = agenda.id;
+          } catch {
+            linkedAgendaId = null;
+          }
+        }
+        const record = calendarStore.createEvent(req.body || {}, linkedAgendaId);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof CalendarStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menambahkan agenda kalender pendidikan.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/calendar-events/:id',
+    requireAuth,
+    requireStaffPermission('kalender-pendidikan', 'canEditOffice'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = calendarStore.getEventById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Agenda kalender pendidikan tidak ditemukan.' });
+          return;
+        }
+        let linkedAgendaId = existing.linkedAgendaId;
+        const nextSync =
+          req.body?.syncToAgenda !== undefined
+            ? Boolean(req.body.syncToAgenda)
+            : existing.syncToAgenda;
+
+        if (nextSync && !linkedAgendaId) {
+          try {
+            const agenda = agendaStore.createAgenda(
+              {
+                title: String(req.body?.title ?? existing.title),
+                date: String(req.body?.startDate ?? existing.startDate),
+                category: 'Kalender Pendidikan',
+                description: String(req.body?.description ?? existing.description),
+                visibility: 'SCHOOL',
+                status: 'DIRENCANAKAN',
+              },
+              req.authUser!,
+              teacherStore.getAllRaw()
+            );
+            linkedAgendaId = agenda.id;
+          } catch {
+            linkedAgendaId = null;
+          }
+        } else if (nextSync && linkedAgendaId) {
+          try {
+            agendaStore.updateAgenda(
+              linkedAgendaId,
+              {
+                title: String(req.body?.title ?? existing.title),
+                date: String(req.body?.startDate ?? existing.startDate),
+                description: String(req.body?.description ?? existing.description),
+              },
+              req.authUser!,
+              teacherStore.getAllRaw()
+            );
+          } catch {
+            // Linked agenda might have been deleted manually
+          }
+        } else if (!nextSync && linkedAgendaId) {
+          try {
+            agendaStore.deleteAgenda(linkedAgendaId, req.authUser!);
+            void firestoreBridge.deleteAgenda(linkedAgendaId);
+          } catch {
+            // Ignore missing agenda
+          }
+          linkedAgendaId = null;
+        }
+
+        const record = calendarStore.updateEvent(req.params.id, {
+          ...(req.body || {}),
+          linkedAgendaId,
+        });
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof CalendarStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui agenda kalender pendidikan.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/calendar-events/:id',
+    requireAuth,
+    requireStaffPermission('kalender-pendidikan', 'canEditOffice'),
+    (req: AuthedRequest, res) => {
+      try {
+        const removed = calendarStore.deleteEvent(req.params.id);
+        if (!removed) {
+          res.status(404).json({ error: 'Agenda kalender pendidikan tidak ditemukan.' });
+          return;
+        }
+        if (removed.linkedAgendaId) {
+          try {
+            agendaStore.deleteAgenda(removed.linkedAgendaId, req.authUser!);
+            void firestoreBridge.deleteAgenda(removed.linkedAgendaId);
+          } catch {
+            // Ignore missing linked agenda
+          }
+        }
+        void firestoreBridge.deleteCalendarEvent(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus agenda kalender pendidikan.' });
       }
     }
   );

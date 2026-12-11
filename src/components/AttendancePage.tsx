@@ -10,7 +10,7 @@ import {
   Printer,
   Sparkles,
 } from 'lucide-react';
-import type { AuthUser } from '../types/auth';
+import type { AuthUser, UserRole } from '../types/auth';
 import type { SchoolSettings } from '../types/settings';
 import type {
   AttendanceStudentEntry,
@@ -76,8 +76,10 @@ function getTodayJakartaIso(): string {
 }
 
 interface AttendancePageProps {
-  userRole: 'OPERATOR' | 'GURU';
+  userRole: UserRole;
   assignedClass?: string;
+  initialSubmenu?: AttendanceSubmenuId;
+  canManageAllTargets?: boolean;
   settings?: SchoolSettings;
   currentUser?: AuthUser | null;
   onOpenProfil?: () => void;
@@ -87,18 +89,29 @@ interface AttendancePageProps {
 export const AttendancePage: React.FC<AttendancePageProps> = ({
   userRole,
   assignedClass = '',
+  initialSubmenu,
+  canManageAllTargets,
   settings,
   onOpenProfil,
   onBack,
 }) => {
+  const isGuru = userRole === 'GURU';
+  const allowManageAll = canManageAllTargets ?? !isGuru;
   const todayIso = getTodayJakartaIso();
   const [activeSubmenu, setActiveSubmenu] = useState<AttendanceSubmenuId>(
-    userRole === 'GURU' && !assignedClass ? 'EKSTRAKURIKULER' : 'KELAS'
+    initialSubmenu ??
+      (isGuru && !assignedClass ? 'EKSTRAKURIKULER' : 'KELAS')
   );
   const [month, setMonth] = useState(() => todayIso.slice(0, 7));
   const [quickDate, setQuickDate] = useState(() => todayIso);
   const [schoolDaysMode, setSchoolDaysMode] = useState<MonthlySchoolDaysMode>('5');
   const [selectedRombel, setSelectedRombel] = useState(assignedClass || '');
+
+  useEffect(() => {
+    if (initialSubmenu) {
+      setActiveSubmenu(initialSubmenu);
+    }
+  }, [initialSubmenu]);
 
   const [classMonthlyData, setClassMonthlyData] =
     useState<MonthlyAttendanceResponse | null>(null);
@@ -128,7 +141,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   }, []);
 
   const loadClassMonthly = useCallback(async () => {
-    if (userRole === 'GURU' && !assignedClass) {
+    if (isGuru && !assignedClass) {
       setClassMonthlyData(null);
       return;
     }
@@ -136,7 +149,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
     setClassError(null);
     try {
       const data = await getMonthlyAttendance({
-        rombel: userRole === 'GURU' ? assignedClass : selectedRombel || undefined,
+        rombel: isGuru ? assignedClass : selectedRombel || undefined,
         month,
         schoolDays: schoolDaysMode,
       });
@@ -151,7 +164,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
     } finally {
       setLoadingClass(false);
     }
-  }, [userRole, assignedClass, selectedRombel, month, schoolDaysMode]);
+  }, [isGuru, assignedClass, selectedRombel, month, schoolDaysMode]);
 
   useEffect(() => {
     void loadTeachersList();
@@ -212,7 +225,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   };
 
   const teacherWithoutClassOnly =
-    userRole === 'GURU' && !assignedClass && !hasSupervisedEkskul;
+    isGuru && !assignedClass && !hasSupervisedEkskul;
 
   return (
     <div className="py-5 sm:py-7 space-y-5">
@@ -273,7 +286,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
       {/* Active Submenu Content */}
       {activeSubmenu === 'KELAS' && (
         <>
-          {userRole === 'GURU' && !assignedClass ? (
+          {isGuru && !assignedClass ? (
             <div className="rounded-2xl bg-white border border-amber-200 p-6 space-y-3">
               <div className="flex items-start gap-2.5 text-amber-900">
                 <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -329,7 +342,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                 id: r,
                 label: r,
               }))}
-              canManageAllTargets={userRole === 'OPERATOR'}
+              canManageAllTargets={allowManageAll}
               teachers={teachers}
               paperSize={paperSize}
               onSaveHomeroom={saveHomeroomAssignment}
@@ -424,7 +437,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           defaultSemester={defaultSemester}
           paperSize={paperSize}
           assignedClass={assignedClass}
-          userRole={userRole}
+          userRole={isGuru ? 'GURU' : 'OPERATOR'}
         />
       )}
 
@@ -439,7 +452,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           defaultSemester={defaultSemester}
           paperSize={paperSize}
           assignedClass={assignedClass}
-          userRole={userRole}
+          userRole={isGuru ? 'GURU' : 'OPERATOR'}
         />
       )}
 
@@ -454,7 +467,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           defaultSemester={defaultSemester}
           paperSize={paperSize}
           assignedClass={assignedClass}
-          userRole={userRole}
+          userRole={isGuru ? 'GURU' : 'OPERATOR'}
         />
       )}
 
@@ -467,7 +480,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           defaultSemester={defaultSemester}
           defaultPaperSize={paperSize}
           assignedClass={assignedClass}
-          userRole={userRole}
+          userRole={isGuru ? 'GURU' : 'OPERATOR'}
         />
       )}
     </div>

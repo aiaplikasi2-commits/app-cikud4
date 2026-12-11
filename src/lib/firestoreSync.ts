@@ -123,6 +123,32 @@ import type {
   NotulenParticipant,
   NotulenRecord,
 } from '../types/notulen';
+import type { UserRole, StaffRole } from '../types/auth';
+import type {
+  AcademicStoreSnapshot,
+  LearningMaterialRecord,
+  LessonScheduleRecord,
+  StudentRaporRecord,
+  TeachingAssignmentRecord,
+} from '../types/academic';
+import type {
+  AlumniRecord,
+  PpdbRegistrationRecord,
+  StudentAchievementRecord,
+  StudentAffairsStoreSnapshot,
+} from '../types/studentAffairs';
+import type {
+  EduCalendarCategory,
+  EduCalendarEventRecord,
+  EduCalendarStoreSnapshot,
+} from '../types/calendar';
+import {
+  ALL_MENU_IDS,
+  DEFAULT_ROLE_PERMISSION_PROFILES,
+  type AppMenuId,
+  type RolePermissionMatrix,
+  type RolePermissionProfile,
+} from '../types/rolePermissions';
 import { notifyAppDataUpdated } from './liveSync';
 import {
   ALLOWED_CLOUD_ADMIN_EMAIL,
@@ -164,6 +190,10 @@ const NIPD_HISTORY_COL_PATH = `schools/${SCHOOL_ID}/nipdHistory`;
 const PROPOSALS_COL_PATH = `schools/${SCHOOL_ID}/proposals`;
 const NOTULEN_COL_PATH = `schools/${SCHOOL_ID}/notulen`;
 const EXTRACURRICULARS_COL_PATH = `schools/${SCHOOL_ID}/extracurriculars`;
+const ACADEMIC_DATA_COL_PATH = `schools/${SCHOOL_ID}/academicData`;
+const STUDENT_AFFAIRS_COL_PATH = `schools/${SCHOOL_ID}/studentAffairs`;
+const EDU_CALENDAR_COL_PATH = `schools/${SCHOOL_ID}/eduCalendar`;
+const ROLE_PERMISSIONS_COL_PATH = `schools/${SCHOOL_ID}/rolePermissions`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const ATTENDANCE_AUDIT_DOC_ID = 'attendance_audit_latest';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
@@ -207,6 +237,10 @@ export interface ServerSyncSnapshot {
   nipdHistory?: NipdHistorySnapshot;
   proposals?: ProposalRecord[];
   notulen?: NotulenRecord[];
+  academicData?: AcademicStoreSnapshot;
+  studentAffairs?: StudentAffairsStoreSnapshot;
+  eduCalendar?: EduCalendarStoreSnapshot;
+  rolePermissions?: RolePermissionMatrix;
 }
 
 export interface CloudSyncSummary {
@@ -232,6 +266,10 @@ export interface CloudSyncSummary {
     nipdHistory?: number;
     proposals?: number;
     notulen?: number;
+    academicData?: number;
+    studentAffairs?: number;
+    eduCalendar?: number;
+    rolePermissions?: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -256,6 +294,10 @@ export interface CloudSyncSummary {
     proposals?: number;
     notulen?: number;
     extracurriculars?: number;
+    academicData?: number;
+    studentAffairs?: number;
+    eduCalendar?: number;
+    rolePermissions?: number;
     assets: number;
   };
 }
@@ -338,11 +380,15 @@ function buildAccountPayload(
     username: cut(account.username, 60) || 'user',
     email: cut(account.email, 150),
     role:
-      account.role === 'OPERATOR'
-        ? 'OPERATOR'
-        : account.role === 'SISWA'
-          ? 'SISWA'
-          : 'GURU',
+      account.role === 'OPERATOR' ||
+      account.role === 'ADMIN_SISTEM' ||
+      account.role === 'KEPALA_SEKOLAH' ||
+      account.role === 'TATA_USAHA' ||
+      account.role === 'GURU' ||
+      account.role === 'SISWA' ||
+      account.role === 'DASHBOARD_INFO'
+        ? account.role
+        : 'GURU',
     status: account.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     mustChangePassword: Boolean(account.mustChangePassword),
     teacherRecordId: cut(account.teacherRecordId, 128),
@@ -1333,12 +1379,17 @@ function fromCloudAccountDoc(data: DocumentData): StoredUserRecord {
     nip: String(data.nip ?? ''),
     username: String(data.username ?? ''),
     email: String(data.email ?? ''),
-    role:
-      data.role === 'OPERATOR'
-        ? 'OPERATOR'
-        : data.role === 'SISWA'
-          ? 'SISWA'
-          : 'GURU',
+    role: (
+      data.role === 'OPERATOR' ||
+      data.role === 'ADMIN_SISTEM' ||
+      data.role === 'KEPALA_SEKOLAH' ||
+      data.role === 'TATA_USAHA' ||
+      data.role === 'GURU' ||
+      data.role === 'SISWA' ||
+      data.role === 'DASHBOARD_INFO'
+        ? data.role
+        : 'GURU'
+    ) as UserRole,
     status: data.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     mustChangePassword: Boolean(data.mustChangePassword),
     teacherRecordId:
@@ -3397,6 +3448,203 @@ function fromCloudNotulenDoc(data: DocumentData): NotulenRecord | null {
   };
 }
 
+const VALID_CLOUD_APP_MENUS = new Set<string>(ALL_MENU_IDS);
+const VALID_CLOUD_STAFF_ROLES: StaffRole[] = [
+  'OPERATOR',
+  'ADMIN_SISTEM',
+  'KEPALA_SEKOLAH',
+  'TATA_USAHA',
+  'GURU',
+];
+
+function buildCloudAcademicEntryPayload(
+  kind: 'TEACHING_ASSIGNMENT' | 'LEARNING_MATERIAL' | 'LESSON_SCHEDULE' | 'RAPOR_ENTRY',
+  item: { id: string; academicYear: string; semester: string; updatedAt: string; createdAt?: string },
+  title: string,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  let payloadJson = JSON.stringify(item);
+  if (payloadJson.length > 90000) {
+    payloadJson = payloadJson.slice(0, 90000);
+  }
+  return {
+    ownerUid,
+    id: cut(item.id, 128),
+    kind,
+    academicYear: cut(item.academicYear, 40) || '2026/2027',
+    semester: item.semester === 'Genap' ? 'Genap' : 'Ganjil',
+    title: cut(title, 200) || kind,
+    payloadJson,
+    clientCreatedAt: cut(item.createdAt || item.updatedAt, 64),
+    clientUpdatedAt: cut(item.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function parseCloudJsonRecord<T>(raw: unknown): T | null {
+  try {
+    const parsed = JSON.parse(String(raw ?? ''));
+    return parsed && typeof parsed === 'object' ? (parsed as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildCloudStudentAffairPayload(
+  kind: 'PPDB' | 'ACHIEVEMENT' | 'ALUMNI',
+  item: { id: string; createdAt?: string; updatedAt: string },
+  academicYear: string,
+  status: string,
+  title: string,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  let payloadJson = JSON.stringify(item);
+  if (payloadJson.length > 90000) {
+    payloadJson = payloadJson.slice(0, 90000);
+  }
+  return {
+    ownerUid,
+    id: cut(item.id, 128),
+    kind,
+    academicYear: cut(academicYear, 40),
+    status: cut(status, 60),
+    title: cut(title, 200) || kind,
+    payloadJson,
+    clientCreatedAt: cut(item.createdAt || item.updatedAt, 64),
+    clientUpdatedAt: cut(item.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function sanitizeClientCloudCalendarCategory(val: unknown): EduCalendarCategory {
+  if (
+    val === 'HARI_EFEKTIF' ||
+    val === 'LIBUR_NASIONAL' ||
+    val === 'LIBUR_SEMESTER' ||
+    val === 'UJIAN_PENILAIAN' ||
+    val === 'KEGIATAN_SEKOLAH' ||
+    val === 'RAPAT_DINAS'
+  ) {
+    return val;
+  }
+  return 'KEGIATAN_SEKOLAH';
+}
+
+function buildCloudEduCalendarPayload(
+  ev: EduCalendarEventRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(ev.id, 128),
+    academicYear: cut(ev.academicYear, 40) || '2026/2027',
+    semester: ev.semester === 'Ganjil' || ev.semester === 'Genap' ? ev.semester : 'Semua',
+    title: cut(ev.title, 200) || 'Agenda Kalender',
+    startDate: cut(ev.startDate, 20),
+    endDate: cut(ev.endDate || ev.startDate, 20),
+    category: sanitizeClientCloudCalendarCategory(ev.category),
+    syncToAgenda: Boolean(ev.syncToAgenda),
+    linkedAgendaId: cut(ev.linkedAgendaId, 128),
+    description: cut(ev.description, 1000),
+    clientCreatedAt: cut(ev.createdAt, 64),
+    clientUpdatedAt: cut(ev.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudEduCalendarDoc(data: DocumentData): EduCalendarEventRecord | null {
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  const startDate = String(data.startDate ?? '').trim();
+  if (!id || !title || !startDate) return null;
+  return {
+    id,
+    academicYear: String(data.academicYear ?? '2026/2027'),
+    semester: data.semester === 'Ganjil' || data.semester === 'Genap' ? data.semester : 'Semua',
+    title,
+    startDate,
+    endDate: String(data.endDate ?? startDate) || startDate,
+    category: sanitizeClientCloudCalendarCategory(data.category),
+    syncToAgenda: Boolean(data.syncToAgenda),
+    linkedAgendaId:
+      typeof data.linkedAgendaId === 'string' && data.linkedAgendaId.trim()
+        ? data.linkedAgendaId.trim()
+        : null,
+    description: String(data.description ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function buildCloudRolePermissionPayload(
+  profile: RolePermissionProfile,
+  meta: { updatedAt: string; updatedBy: string },
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: profile.role,
+    role: profile.role,
+    label: cut(profile.label, 80),
+    description: cut(profile.description, 240),
+    allowedMenus: (Array.isArray(profile.allowedMenus) ? profile.allowedMenus : []).filter((m) =>
+      VALID_CLOUD_APP_MENUS.has(m)
+    ),
+    canManageSettings: Boolean(profile.canManageSettings),
+    canManageAccounts: Boolean(profile.canManageAccounts),
+    canManagePermissions: Boolean(profile.canManagePermissions),
+    canEditAcademic: Boolean(profile.canEditAcademic),
+    canEditStudents: Boolean(profile.canEditStudents),
+    canEditOffice: Boolean(profile.canEditOffice),
+    canApproveDocuments: Boolean(profile.canApproveDocuments),
+    updatedBy: cut(meta.updatedBy, 120),
+    clientUpdatedAt: cut(meta.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function fromCloudRolePermissionDoc(
+  data: DocumentData
+): { profile: RolePermissionProfile; updatedAt: string; updatedBy: string } | null {
+  const role = String(data.role ?? data.id ?? '').trim() as StaffRole;
+  if (!VALID_CLOUD_STAFF_ROLES.includes(role)) return null;
+  const def = DEFAULT_ROLE_PERMISSION_PROFILES[role];
+  const allowedMenus = Array.isArray(data.allowedMenus)
+    ? Array.from(
+        new Set(
+          data.allowedMenus
+            .map((m) => String(m ?? '').trim())
+            .filter((m): m is AppMenuId => VALID_CLOUD_APP_MENUS.has(m))
+        )
+      )
+    : [...def.allowedMenus];
+  return {
+    profile: {
+      role,
+      label: String(data.label ?? '').trim() || def.label,
+      description: String(data.description ?? '').trim() || def.description,
+      allowedMenus,
+      canManageSettings: Boolean(data.canManageSettings ?? def.canManageSettings),
+      canManageAccounts: Boolean(data.canManageAccounts ?? def.canManageAccounts),
+      canManagePermissions: Boolean(data.canManagePermissions ?? def.canManagePermissions),
+      canEditAcademic: Boolean(data.canEditAcademic ?? def.canEditAcademic),
+      canEditStudents: Boolean(data.canEditStudents ?? def.canEditStudents),
+      canEditOffice: Boolean(data.canEditOffice ?? def.canEditOffice),
+      canApproveDocuments: Boolean(data.canApproveDocuments ?? def.canApproveDocuments),
+    },
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+    updatedBy: String(data.updatedBy ?? ''),
+  };
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -3480,6 +3728,10 @@ export async function syncSnapshotToCloud(
   proposals: number;
   notulen: number;
   extracurriculars?: number;
+  academicData?: number;
+  studentAffairs?: number;
+  eduCalendar?: number;
+  rolePermissions?: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -3505,6 +3757,10 @@ export async function syncSnapshotToCloud(
       proposals: 0,
       notulen: 0,
       extracurriculars: 0,
+      academicData: 0,
+      studentAffairs: 0,
+      eduCalendar: 0,
+      rolePermissions: 0,
       assets: 0,
     };
   }
@@ -3538,6 +3794,10 @@ export async function syncSnapshotToCloud(
     existingProposals,
     existingNotulen,
     existingExtracurriculars,
+    existingAcademicData,
+    existingStudentAffairs,
+    existingEduCalendar,
+    existingRolePermissions,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3565,6 +3825,10 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(PROPOSALS_COL_PATH, ['schools', SCHOOL_ID, 'proposals']),
     fetchExistingMap(NOTULEN_COL_PATH, ['schools', SCHOOL_ID, 'notulen']),
     fetchExistingMap(EXTRACURRICULARS_COL_PATH, ['schools', SCHOOL_ID, 'extracurriculars']),
+    fetchExistingMap(ACADEMIC_DATA_COL_PATH, ['schools', SCHOOL_ID, 'academicData']),
+    fetchExistingMap(STUDENT_AFFAIRS_COL_PATH, ['schools', SCHOOL_ID, 'studentAffairs']),
+    fetchExistingMap(EDU_CALENDAR_COL_PATH, ['schools', SCHOOL_ID, 'eduCalendar']),
+    fetchExistingMap(ROLE_PERMISSIONS_COL_PATH, ['schools', SCHOOL_ID, 'rolePermissions']),
   ]);
 
   const ops: Array<{
@@ -3595,7 +3859,11 @@ export async function syncSnapshotToCloud(
       | 'nipdHistory'
       | 'proposal'
       | 'notulen'
-      | 'extracurricular';
+      | 'extracurricular'
+      | 'academicData'
+      | 'studentAffairs'
+      | 'eduCalendar'
+      | 'rolePermissions';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -4228,6 +4496,182 @@ export async function syncSnapshotToCloud(
     });
   }
 
+  for (const ta of snapshot.academicData?.teachingAssignments || []) {
+    if (!ta?.id) continue;
+    const prev = existingAcademicData.get(ta.id);
+    if (prev && prev.clientUpdatedAt === ta.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${ta.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', ta.id),
+      data: buildCloudAcademicEntryPayload(
+        'TEACHING_ASSIGNMENT',
+        ta,
+        `${ta.teacherNameSnapshot} - ${ta.subjectName}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
+  for (const lm of snapshot.academicData?.learningMaterials || []) {
+    if (!lm?.id) continue;
+    const prev = existingAcademicData.get(lm.id);
+    if (prev && prev.clientUpdatedAt === lm.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${lm.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', lm.id),
+      data: buildCloudAcademicEntryPayload(
+        'LEARNING_MATERIAL',
+        lm,
+        lm.title,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
+  for (const sch of snapshot.academicData?.schedules || []) {
+    if (!sch?.id) continue;
+    const prev = existingAcademicData.get(sch.id);
+    if (prev && prev.clientUpdatedAt === sch.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${sch.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', sch.id),
+      data: buildCloudAcademicEntryPayload(
+        'LESSON_SCHEDULE',
+        sch,
+        `${sch.rombel} - ${sch.subjectName}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
+  for (const rpr of snapshot.academicData?.raporEntries || []) {
+    if (!rpr?.id) continue;
+    const prev = existingAcademicData.get(rpr.id);
+    if (prev && prev.clientUpdatedAt === rpr.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${rpr.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', rpr.id),
+      data: buildCloudAcademicEntryPayload(
+        'RAPOR_ENTRY',
+        rpr,
+        `Rapor ${rpr.rombel} ${rpr.studentId}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
+  for (const ppdb of snapshot.studentAffairs?.ppdbRegistrations || []) {
+    if (!ppdb?.id) continue;
+    const prev = existingStudentAffairs.get(ppdb.id);
+    if (prev && prev.clientUpdatedAt === ppdb.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${STUDENT_AFFAIRS_COL_PATH}/${ppdb.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'studentAffairs', ppdb.id),
+      data: buildCloudStudentAffairPayload(
+        'PPDB',
+        ppdb,
+        ppdb.academicYear,
+        ppdb.status,
+        ppdb.fullName,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'studentAffairs',
+    });
+  }
+
+  for (const ach of snapshot.studentAffairs?.studentAchievements || []) {
+    if (!ach?.id) continue;
+    const prev = existingStudentAffairs.get(ach.id);
+    if (prev && prev.clientUpdatedAt === ach.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${STUDENT_AFFAIRS_COL_PATH}/${ach.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'studentAffairs', ach.id),
+      data: buildCloudStudentAffairPayload(
+        'ACHIEVEMENT',
+        ach,
+        ach.eventDate.slice(0, 4),
+        ach.type,
+        ach.title,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'studentAffairs',
+    });
+  }
+
+  for (const alm of snapshot.studentAffairs?.alumniRecords || []) {
+    if (!alm?.id) continue;
+    const prev = existingStudentAffairs.get(alm.id);
+    if (prev && prev.clientUpdatedAt === alm.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${STUDENT_AFFAIRS_COL_PATH}/${alm.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'studentAffairs', alm.id),
+      data: buildCloudStudentAffairPayload(
+        'ALUMNI',
+        alm,
+        alm.graduationYear,
+        alm.continuationStatus,
+        `Alumni ${alm.studentId}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'studentAffairs',
+    });
+  }
+
+  for (const ev of snapshot.eduCalendar?.events || []) {
+    if (!ev?.id || !ev?.title) continue;
+    const prev = existingEduCalendar.get(ev.id);
+    if (prev && prev.clientUpdatedAt === ev.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${EDU_CALENDAR_COL_PATH}/${ev.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'eduCalendar', ev.id),
+      data: buildCloudEduCalendarPayload(ev, effectiveOwner, prev?.createdAt),
+      kind: 'eduCalendar',
+    });
+  }
+
+  if (snapshot.rolePermissions?.updatedAt) {
+    for (const roleKey of VALID_CLOUD_STAFF_ROLES) {
+      const prof = snapshot.rolePermissions.roles[roleKey];
+      if (!prof) continue;
+      const prev = existingRolePermissions.get(roleKey);
+      if (prev && prev.clientUpdatedAt === snapshot.rolePermissions.updatedAt) continue;
+      const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+      ops.push({
+        path: `${ROLE_PERMISSIONS_COL_PATH}/${roleKey}`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'rolePermissions', roleKey),
+        data: buildCloudRolePermissionPayload(
+          prof,
+          {
+            updatedAt: snapshot.rolePermissions.updatedAt,
+            updatedBy: snapshot.rolePermissions.updatedBy,
+          },
+          effectiveOwner,
+          prev?.createdAt
+        ),
+        kind: 'rolePermissions',
+      });
+    }
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -4307,6 +4751,10 @@ export async function syncSnapshotToCloud(
     proposals: 0,
     notulen: 0,
     extracurriculars: 0,
+    academicData: 0,
+    studentAffairs: 0,
+    eduCalendar: 0,
+    rolePermissions: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -4336,6 +4784,10 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'proposal') counts.proposals++;
       if (op.kind === 'notulen') counts.notulen++;
       if (op.kind === 'extracurricular') counts.extracurriculars++;
+      if (op.kind === 'academicData') counts.academicData++;
+      if (op.kind === 'studentAffairs') counts.studentAffairs++;
+      if (op.kind === 'eduCalendar') counts.eduCalendar++;
+      if (op.kind === 'rolePermissions') counts.rolePermissions++;
     }
     try {
       await batch.commit();
@@ -4391,6 +4843,10 @@ export async function fetchCloudSnapshot(): Promise<{
   proposals: ProposalRecord[];
   notulen: NotulenRecord[];
   extracurriculars: ExtracurricularActivity[];
+  academicData: AcademicStoreSnapshot;
+  studentAffairs: StudentAffairsStoreSnapshot;
+  eduCalendar: EduCalendarStoreSnapshot;
+  rolePermissions?: RolePermissionMatrix;
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -4441,6 +4897,20 @@ export async function fetchCloudSnapshot(): Promise<{
     audits: [],
     lastValidatedAt: null,
   };
+  const emptyAcademicData: AcademicStoreSnapshot = {
+    teachingAssignments: [],
+    learningMaterials: [],
+    schedules: [],
+    raporEntries: [],
+  };
+  const emptyStudentAffairs: StudentAffairsStoreSnapshot = {
+    ppdbRegistrations: [],
+    studentAchievements: [],
+    alumniRecords: [],
+  };
+  const emptyEduCalendar: EduCalendarStoreSnapshot = {
+    events: [],
+  };
 
   const uid = getAuthenticatedCloudUid();
   if (!uid) {
@@ -4470,6 +4940,9 @@ export async function fetchCloudSnapshot(): Promise<{
       proposals: [],
       notulen: [],
       extracurriculars: [],
+      academicData: emptyAcademicData,
+      studentAffairs: emptyStudentAffairs,
+      eduCalendar: emptyEduCalendar,
     };
   }
 
@@ -4508,6 +4981,9 @@ export async function fetchCloudSnapshot(): Promise<{
       proposals: [],
       notulen: [],
       extracurriculars: [],
+      academicData: emptyAcademicData,
+      studentAffairs: emptyStudentAffairs,
+      eduCalendar: emptyEduCalendar,
     };
   }
 
@@ -4538,6 +5014,10 @@ export async function fetchCloudSnapshot(): Promise<{
     proposalsMap,
     notulenMap,
     extracurricularsMap,
+    academicDataMap,
+    studentAffairsMap,
+    eduCalendarMap,
+    rolePermissionsMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -4565,6 +5045,10 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(PROPOSALS_COL_PATH, ['schools', SCHOOL_ID, 'proposals']),
     fetchExistingMap(NOTULEN_COL_PATH, ['schools', SCHOOL_ID, 'notulen']),
     fetchExistingMap(EXTRACURRICULARS_COL_PATH, ['schools', SCHOOL_ID, 'extracurriculars']),
+    fetchExistingMap(ACADEMIC_DATA_COL_PATH, ['schools', SCHOOL_ID, 'academicData']),
+    fetchExistingMap(STUDENT_AFFAIRS_COL_PATH, ['schools', SCHOOL_ID, 'studentAffairs']),
+    fetchExistingMap(EDU_CALENDAR_COL_PATH, ['schools', SCHOOL_ID, 'eduCalendar']),
+    fetchExistingMap(ROLE_PERMISSIONS_COL_PATH, ['schools', SCHOOL_ID, 'rolePermissions']),
   ]);
 
   const sd = schoolSnap.data();
@@ -4816,6 +5300,78 @@ export async function fetchCloudSnapshot(): Promise<{
     if (parsed) notulen.push(parsed);
   });
 
+  const teachingAssignments: TeachingAssignmentRecord[] = [];
+  const learningMaterials: LearningMaterialRecord[] = [];
+  const schedules: LessonScheduleRecord[] = [];
+  const raporEntries: StudentRaporRecord[] = [];
+  academicDataMap.forEach((val) => {
+    const kind = String(val.kind ?? '');
+    if (kind === 'TEACHING_ASSIGNMENT') {
+      const p = parseCloudJsonRecord<TeachingAssignmentRecord>(val.payloadJson);
+      if (p?.id) teachingAssignments.push(p);
+    } else if (kind === 'LEARNING_MATERIAL') {
+      const p = parseCloudJsonRecord<LearningMaterialRecord>(val.payloadJson);
+      if (p?.id) learningMaterials.push(p);
+    } else if (kind === 'LESSON_SCHEDULE') {
+      const p = parseCloudJsonRecord<LessonScheduleRecord>(val.payloadJson);
+      if (p?.id) schedules.push(p);
+    } else if (kind === 'RAPOR_ENTRY') {
+      const p = parseCloudJsonRecord<StudentRaporRecord>(val.payloadJson);
+      if (p?.id) raporEntries.push(p);
+    }
+  });
+
+  const ppdbRegistrations: PpdbRegistrationRecord[] = [];
+  const studentAchievements: StudentAchievementRecord[] = [];
+  const alumniRecords: AlumniRecord[] = [];
+  studentAffairsMap.forEach((val) => {
+    const kind = String(val.kind ?? '');
+    if (kind === 'PPDB') {
+      const p = parseCloudJsonRecord<PpdbRegistrationRecord>(val.payloadJson);
+      if (p?.id) ppdbRegistrations.push(p);
+    } else if (kind === 'ACHIEVEMENT') {
+      const p = parseCloudJsonRecord<StudentAchievementRecord>(val.payloadJson);
+      if (p?.id) studentAchievements.push(p);
+    } else if (kind === 'ALUMNI') {
+      const p = parseCloudJsonRecord<AlumniRecord>(val.payloadJson);
+      if (p?.id) alumniRecords.push(p);
+    }
+  });
+
+  const eduCalendarEvents: EduCalendarEventRecord[] = [];
+  eduCalendarMap.forEach((val) => {
+    const parsed = fromCloudEduCalendarDoc(val);
+    if (parsed) eduCalendarEvents.push(parsed);
+  });
+
+  let cloudRolePermissions: RolePermissionMatrix | undefined = undefined;
+  if (rolePermissionsMap.size > 0) {
+    const rolesMap: Record<StaffRole, RolePermissionProfile> = {
+      OPERATOR: { ...DEFAULT_ROLE_PERMISSION_PROFILES.OPERATOR },
+      ADMIN_SISTEM: { ...DEFAULT_ROLE_PERMISSION_PROFILES.ADMIN_SISTEM },
+      KEPALA_SEKOLAH: { ...DEFAULT_ROLE_PERMISSION_PROFILES.KEPALA_SEKOLAH },
+      TATA_USAHA: { ...DEFAULT_ROLE_PERMISSION_PROFILES.TATA_USAHA },
+      GURU: { ...DEFAULT_ROLE_PERMISSION_PROFILES.GURU },
+    };
+    let latestRpUpdatedAt = '';
+    let latestRpUpdatedBy = '';
+    rolePermissionsMap.forEach((val) => {
+      const parsed = fromCloudRolePermissionDoc(val);
+      if (parsed) {
+        rolesMap[parsed.profile.role] = parsed.profile;
+        if (parsed.updatedAt > latestRpUpdatedAt) {
+          latestRpUpdatedAt = parsed.updatedAt;
+          latestRpUpdatedBy = parsed.updatedBy;
+        }
+      }
+    });
+    cloudRolePermissions = {
+      roles: rolesMap,
+      updatedAt: latestRpUpdatedAt,
+      updatedBy: latestRpUpdatedBy,
+    };
+  }
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -4878,7 +5434,16 @@ export async function fetchCloudSnapshot(): Promise<{
     nipdAudits.length > 0 ||
     proposals.length > 0 ||
     notulen.length > 0 ||
-    extracurriculars.length > 0;
+    extracurriculars.length > 0 ||
+    teachingAssignments.length > 0 ||
+    learningMaterials.length > 0 ||
+    schedules.length > 0 ||
+    raporEntries.length > 0 ||
+    ppdbRegistrations.length > 0 ||
+    studentAchievements.length > 0 ||
+    alumniRecords.length > 0 ||
+    eduCalendarEvents.length > 0 ||
+    Boolean(cloudRolePermissions);
 
   return {
     hasData,
@@ -4923,6 +5488,19 @@ export async function fetchCloudSnapshot(): Promise<{
     proposals,
     notulen,
     extracurriculars,
+    academicData: {
+      teachingAssignments,
+      learningMaterials,
+      schedules,
+      raporEntries,
+    },
+    studentAffairs: {
+      ppdbRegistrations,
+      studentAchievements,
+      alumniRecords,
+    },
+    eduCalendar: { events: eduCalendarEvents },
+    rolePermissions: cloudRolePermissions,
   };
 }
 
@@ -4973,6 +5551,10 @@ async function executeFullCloudSync(
       proposals: 0,
       notulen: 0,
       extracurriculars: 0,
+      academicData: 0,
+      studentAffairs: 0,
+      eduCalendar: 0,
+      rolePermissions: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -4997,6 +5579,10 @@ async function executeFullCloudSync(
       proposals: 0,
       notulen: 0,
       extracurriculars: 0,
+      academicData: 0,
+      studentAffairs: 0,
+      eduCalendar: 0,
+      rolePermissions: 0,
       assets: 0,
     },
   };
@@ -5035,6 +5621,10 @@ async function executeFullCloudSync(
         nipdHistory: cloud.nipdHistory,
         proposals: cloud.proposals,
         notulen: cloud.notulen,
+        academicData: cloud.academicData,
+        studentAffairs: cloud.studentAffairs,
+        eduCalendar: cloud.eduCalendar,
+        rolePermissions: cloud.rolePermissions,
       }),
     });
 
@@ -5111,6 +5701,19 @@ async function executeFullCloudSync(
         restored?: number;
         updated?: number;
       };
+      academicData?: {
+        restored?: number;
+        updated?: number;
+      };
+      studentAffairs?: {
+        restored?: number;
+        updated?: number;
+      };
+      eduCalendar?: {
+        restored?: number;
+        updated?: number;
+      };
+      rolePermissions?: number;
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -5173,6 +5776,16 @@ async function executeFullCloudSync(
     summary.restoredFromCloud.extracurriculars =
       (restoreData.extracurriculars?.restored || 0) +
       (restoreData.extracurriculars?.updated || 0);
+    summary.restoredFromCloud.academicData =
+      (restoreData.academicData?.restored || 0) +
+      (restoreData.academicData?.updated || 0);
+    summary.restoredFromCloud.studentAffairs =
+      (restoreData.studentAffairs?.restored || 0) +
+      (restoreData.studentAffairs?.updated || 0);
+    summary.restoredFromCloud.eduCalendar =
+      (restoreData.eduCalendar?.restored || 0) +
+      (restoreData.eduCalendar?.updated || 0);
+    summary.restoredFromCloud.rolePermissions = Number(restoreData.rolePermissions || 0);
   }
 
   if (isOperatorSession) {
@@ -5208,7 +5821,11 @@ async function executeFullCloudSync(
     (summary.restoredFromCloud.nipdHistory ?? 0) +
     (summary.restoredFromCloud.proposals ?? 0) +
     (summary.restoredFromCloud.notulen ?? 0) +
-    (summary.restoredFromCloud.extracurriculars ?? 0);
+    (summary.restoredFromCloud.extracurriculars ?? 0) +
+    (summary.restoredFromCloud.academicData ?? 0) +
+    (summary.restoredFromCloud.studentAffairs ?? 0) +
+    (summary.restoredFromCloud.eduCalendar ?? 0) +
+    (summary.restoredFromCloud.rolePermissions ?? 0);
 
   const pushedTotal =
     summary.pushedToCloud.accounts +
@@ -5230,7 +5847,11 @@ async function executeFullCloudSync(
     (summary.pushedToCloud.nipdHistory ?? 0) +
     (summary.pushedToCloud.proposals ?? 0) +
     (summary.pushedToCloud.notulen ?? 0) +
-    (summary.pushedToCloud.extracurriculars ?? 0);
+    (summary.pushedToCloud.extracurriculars ?? 0) +
+    (summary.pushedToCloud.academicData ?? 0) +
+    (summary.pushedToCloud.studentAffairs ?? 0) +
+    (summary.pushedToCloud.eduCalendar ?? 0) +
+    (summary.pushedToCloud.rolePermissions ?? 0);
 
   if (restoredTotal > 0 || pushedTotal > 0) {
     notifyAppDataUpdated('cloud-sync');

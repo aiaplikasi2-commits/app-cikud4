@@ -1,9 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, BookOpen, LogOut, Sparkles } from 'lucide-react';
 import type { AuthUser, PublicSchoolInfo } from '../types/auth';
+import type { SchoolDashboardSummary } from '../types/dashboardInfo';
+import type { AppMenuId } from '../types/rolePermissions';
 import { getExtracurricularOverview } from '../lib/attendanceApi';
 import { SchoolHeader } from './SchoolHeader';
-import { GURU_MENU_ITEMS, MenuGrid, MenuItem } from './MenuGrid';
+import {
+  GURU_MENU_ITEMS,
+  MenuGrid,
+  MenuItem,
+  SchoolSummaryStrip,
+} from './MenuGrid';
 import { AdminAvatarIcon } from './MenuIcons';
 import { AgendaReminderBanner } from './AgendaReminderBanner';
 import { AppGuideModal } from './AppGuidePanel';
@@ -13,6 +20,10 @@ interface TeacherDashboardProps {
   school: PublicSchoolInfo;
   selectedMenuId: string | null;
   refreshSignal?: number;
+  menuItems?: MenuItem[];
+  summary?: SchoolDashboardSummary | null;
+  allowedMenuIds?: Set<string>;
+  onNavigateMenu?: (menuId: AppMenuId) => void;
   onSelectMenu: (menu: MenuItem) => void;
   onOpenProfil?: () => void;
   onLogout: () => void;
@@ -24,6 +35,10 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   school,
   selectedMenuId,
   refreshSignal,
+  menuItems,
+  summary = null,
+  allowedMenuIds,
+  onNavigateMenu,
   onSelectMenu,
   onOpenProfil,
   onLogout,
@@ -48,6 +63,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   }, [refreshSignal]);
 
   const hasPembina = supervisedEkskuls.length > 0;
+  const activeMenuItems = menuItems && menuItems.length > 0 ? menuItems : GURU_MENU_ITEMS;
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -148,12 +164,21 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         )}
       </section>
 
+      {summary && onNavigateMenu && (
+        <SchoolSummaryStrip
+          summary={summary}
+          allowedMenuIds={allowedMenuIds}
+          onNavigateMenu={onNavigateMenu}
+        />
+      )}
+
       {/* Pengingat Agenda Hari Ini & Besok (Informasi) */}
       <AgendaReminderBanner refreshSignal={refreshSignal} />
 
       {/* Menu Khusus Guru */}
       <MenuGrid
-        items={GURU_MENU_ITEMS}
+        items={activeMenuItems}
+        grouped={true}
         selectedMenuId={selectedMenuId}
         onSelectMenu={onSelectMenu}
       />

@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Pencil,
   Plus,
+  Printer,
   Save,
   Search,
   Trash2,
@@ -31,6 +32,11 @@ import {
   updateDinasReport,
 } from '../lib/dashboardInfoApi';
 import {
+  fetchReportCenterCategory,
+  type ReportCenterCategoryId,
+  type ReportCenterResponse,
+} from '../lib/reportsCenterApi';
+import {
   playDinasVoiceReminder,
   stopDinasVoiceReminder,
   unlockAudioOutput,
@@ -42,7 +48,21 @@ import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareMo
 
 interface ReportsPageProps {
   onBack: () => void;
+  canEdit?: boolean;
 }
+
+type ReportsTopTab = 'DINAS' | 'PUSAT';
+
+const REPORT_CENTER_CATEGORIES: Array<{
+  id: ReportCenterCategoryId;
+  label: string;
+}> = [
+  { id: 'kesiswaan', label: 'Kesiswaan' },
+  { id: 'guru', label: 'Guru & Pengajaran' },
+  { id: 'kepegawaian', label: 'Kepegawaian & KGB' },
+  { id: 'tata-usaha', label: 'Tata Usaha & Persuratan' },
+  { id: 'sarpras', label: 'Sarpras & Perpustakaan' },
+];
 
 type ReportFilterTab =
   | 'ALL'
@@ -212,8 +232,18 @@ function createEmptyFormState(todayIso: string): ReportFormState {
   };
 }
 
-export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
+export const ReportsPage: React.FC<ReportsPageProps> = ({
+  onBack,
+  canEdit = true,
+}) => {
   const todayIso = getTodayJakartaIsoClient();
+  const [topTab, setTopTab] = useState<ReportsTopTab>('DINAS');
+  const [centerCategory, setCenterCategory] =
+    useState<ReportCenterCategoryId>('kesiswaan');
+  const [centerData, setCenterData] = useState<ReportCenterResponse | null>(null);
+  const [centerLoading, setCenterLoading] = useState(false);
+  const [centerError, setCenterError] = useState<string | null>(null);
+
   const [reports, setReports] = useState<DinasReportRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -240,6 +270,27 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
 
   const [isTestingVoice, setIsTestingVoice] = useState(false);
   const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
+
+  const loadCenterReport = useCallback(async (category: ReportCenterCategoryId) => {
+    setCenterLoading(true);
+    setCenterError(null);
+    try {
+      const data = await fetchReportCenterCategory(category);
+      setCenterData(data);
+    } catch (err) {
+      setCenterError(
+        err instanceof Error ? err.message : 'Gagal memuat pusat laporan.'
+      );
+    } finally {
+      setCenterLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (topTab === 'PUSAT') {
+      void loadCenterReport(centerCategory);
+    }
+  }, [topTab, centerCategory, loadCenterReport]);
 
   const loadReports = useCallback(async (silent = false) => {
     if (!silent) {
@@ -596,10 +647,32 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
     });
   };
 
+  const handleDownloadCenterExcel = () => {
+    if (!centerData) return;
+    downloadWorkbookXlsx({
+      filename: `pusat-laporan-${centerData.category}-${todayIso}.xlsx`,
+      sheets: [
+        {
+          name: centerData.category.toUpperCase().slice(0, 31),
+          title: centerData.title.toUpperCase(),
+          subtitle: `${centerData.schoolName || 'Sekolah'} · Tahun Pelajaran ${centerData.academicYear || '-'}`,
+          headers: centerData.columns,
+          rows: centerData.rows.map((row) =>
+            centerData.columns.map((col) => {
+              const val = row[col];
+              return val === undefined || val === null ? '-' : val;
+            })
+          ),
+        },
+      ],
+    });
+    setSuccessMsg(`Laporan "${centerData.title}" berhasil diunduh (.xlsx).`);
+  };
+
   return (
     <div className="py-5 sm:py-7 space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="print-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
           <button
             type="button"
@@ -611,50 +684,220 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
           </button>
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-              Laporan Dinas
+              Pusat Laporan &amp; Deadline Dinas
             </h1>
+            <p className="text-xs text-slate-500">
+              Monitor laporan wajib dinas dan rekap administrasi terpadu sekolah
+            </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleDownloadExcel}
-            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 text-[#17325C] shrink-0" />
-            <span>Unduh</span>
-          </button>
+        {topTab === 'DINAS' ? (
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadExcel}
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 text-[#17325C] shrink-0" />
+              <span>Unduh</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleShareWhatsApp}
-            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 text-xs font-bold text-emerald-800 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <MessageCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-            <span>Kirim WA</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 text-xs font-bold text-emerald-800 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+              <span>Kirim WA</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => void handleTestVoiceReminder()}
-            disabled={isTestingVoice}
-            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Volume2 className="w-3.5 h-3.5 text-[#1D63D8] shrink-0" />
-            <span>{isTestingVoice ? 'Putar...' : 'Uji Suara'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => void handleTestVoiceReminder()}
+              disabled={isTestingVoice}
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Volume2 className="w-3.5 h-3.5 text-[#1D63D8] shrink-0" />
+              <span>{isTestingVoice ? 'Putar...' : 'Uji Suara'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-2.5 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Tambah</span>
-          </button>
-        </div>
+            {canEdit && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-2.5 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5 shrink-0" />
+                <span>Tambah</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={!centerData || centerLoading}
+              onClick={handleDownloadCenterExcel}
+              className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 text-xs font-bold text-[#17325C] shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>Unduh Excel</span>
+            </button>
+            <button
+              type="button"
+              disabled={!centerData || centerLoading}
+              onClick={() => window.print()}
+              className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] disabled:opacity-50 px-3.5 text-xs font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>Cetak / PDF</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Tab Utama Laporan */}
+      <div className="print-hidden inline-flex rounded-2xl bg-white border border-slate-200 p-1.5 shadow-xs gap-1">
+        <button
+          type="button"
+          onClick={() => setTopTab('DINAS')}
+          className={`min-h-[38px] rounded-xl px-4 py-1.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            topTab === 'DINAS'
+              ? 'bg-[#1D63D8] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Monitor Deadline Dinas
+        </button>
+        <button
+          type="button"
+          onClick={() => setTopTab('PUSAT')}
+          className={`min-h-[38px] rounded-xl px-4 py-1.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
+            topTab === 'PUSAT'
+              ? 'bg-[#1D63D8] text-white shadow-xs'
+              : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          Pusat Laporan Terpadu
+        </button>
+      </div>
+
+      {topTab === 'PUSAT' ? (
+        <div className="space-y-4">
+          <div className="print-hidden rounded-2xl bg-white border border-slate-200/90 p-2 shadow-xs overflow-x-auto">
+            <div className="flex items-center gap-1.5 min-w-max">
+              {REPORT_CENTER_CATEGORIES.map((cat) => {
+                const active = centerCategory === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setCenterCategory(cat.id)}
+                    className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#17325C] text-white shadow-xs'
+                        : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {centerError && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-800 font-medium"
+            >
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{centerError}</span>
+            </div>
+          )}
+
+          {centerLoading ? (
+            <div className="rounded-2xl bg-white border border-slate-200 p-10 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="w-6 h-6 animate-spin text-[#1D63D8]" />
+              <span className="text-sm font-medium">Menyiapkan rekap laporan terpadu...</span>
+            </div>
+          ) : centerData ? (
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-extrabold text-[#17325C]">
+                      {centerData.title}
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      {centerData.schoolName} · Tahun Pelajaran {centerData.academicYear}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                    Total Baris: {centerData.rows.length}
+                  </span>
+                </div>
+
+                {Object.keys(centerData.summary || {}).length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {Object.entries(centerData.summary).map(([key, val]) => (
+                      <div
+                        key={key}
+                        className="rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5"
+                      >
+                        <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500 truncate">
+                          {key.replace(/([A-Z])/g, ' $1').trim()}
+                        </div>
+                        <div className="mt-0.5 text-lg font-extrabold text-[#17325C] tabular-nums">
+                          {val}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {centerData.rows.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/60 p-8 text-center text-sm font-semibold text-slate-600">
+                    Belum ada data pada kategori laporan ini.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                          {centerData.columns.map((col) => (
+                            <th key={col} className="px-3.5 py-2.5 whitespace-nowrap">
+                              {col}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {centerData.rows.map((row, idx) => (
+                          <tr key={idx} className="hover:bg-slate-50/70">
+                            {centerData.columns.map((col) => (
+                              <td
+                                key={col}
+                                className="px-3.5 py-2.5 text-slate-800 tabular-nums whitespace-nowrap"
+                              >
+                                {row[col] !== undefined && row[col] !== ''
+                                  ? String(row[col])
+                                  : '-'}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <>
 
       {/* Ringkasan Status & Filter Cepat */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
@@ -891,47 +1134,49 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
                     </div>
 
                     {/* Aksi Status & Edit/Hapus */}
-                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 pt-1 lg:pt-0">
-                      <select
-                        aria-label={`Ubah status ${item.documentName}`}
-                        value={item.status}
-                        disabled={isBusy}
-                        onChange={(e) =>
-                          void handleQuickStatusChange(
-                            item,
-                            e.target.value as DinasReportStatus
-                          )
-                        }
-                        className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer focus:outline-none disabled:opacity-60 ${getStatusClasses(
-                          item.status
-                        )}`}
-                      >
-                        {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                    {canEdit && (
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0 pt-1 lg:pt-0">
+                        <select
+                          aria-label={`Ubah status ${item.documentName}`}
+                          value={item.status}
+                          disabled={isBusy}
+                          onChange={(e) =>
+                            void handleQuickStatusChange(
+                              item,
+                              e.target.value as DinasReportStatus
+                            )
+                          }
+                          className={`min-h-[40px] rounded-xl border px-3 py-1.5 text-xs font-bold cursor-pointer focus:outline-none disabled:opacity-60 ${getStatusClasses(
+                            item.status
+                          )}`}
+                        >
+                          {STATUS_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
 
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        aria-label={`Edit ${item.documentName}`}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span className="sm:hidden lg:inline">Edit</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(item)}
+                          aria-label={`Edit ${item.documentName}`}
+                          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span className="sm:hidden lg:inline">Edit</span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget(item)}
-                        aria-label={`Hapus ${item.documentName}`}
-                        className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(item)}
+                          aria-label={`Hapus ${item.documentName}`}
+                          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </article>
               );
@@ -939,6 +1184,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({ onBack }) => {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Modal Tambah / Edit Laporan */}
       <ModalShell

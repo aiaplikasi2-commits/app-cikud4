@@ -133,3 +133,39 @@ export interface DashboardInfoPayload {
   stats: DashboardInfoStats;
   staffSummary?: DashboardStaffSummary;
 }
+
+export interface SchoolDashboardSummary {
+  todayDate: string;
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  counts: {
+    activeStudents: number;
+    maleStudents: number;
+    femaleStudents: number;
+    rombels: number;
+    teachers: number;
+    tendik: number;
+    ppdbTotal: number;
+    ppdbPending: number;
+    nipdIssues: number;
+    mutationsTotal: number;
+    alumniTotal: number;
+    achievementsTotal: number;
+    assignmentsTotal: number;
+    materialsPendingApproval: number;
+    dinasUrgent: number;
+    agendasToday: number;
+    activeAnnouncements: number;
+    unreadNotifications: number;
+    raporCompleted: number;
+  };
+  upcomingCalendar: Array<{
+    id: string;
+    title: string;
+    startDate: string;
+    endDate: string;
+    category: string;
+    isHoliday: boolean;
+  }>;
+  urgentDinasItems: DashboardDinasItem[];
+}

@@ -14,7 +14,7 @@ const rulesText = fs.readFileSync(rulesPath, 'utf-8');
 
 // 1. Pastikan seluruh koleksi blueprint tercakup di firestore.rules
 const expectedPaths = Object.keys(blueprint.firestore || {});
-assert.ok(expectedPaths.length === 27, 'Harus ada 27 koleksi terdaftar di firebase-blueprint.json');
+assert.ok(expectedPaths.length === 31, 'Harus ada 31 koleksi terdaftar di firebase-blueprint.json');
 
 for (const colPath of expectedPaths) {
   const leaf = colPath.split('/').slice(-2).join('/');
@@ -46,6 +46,10 @@ for (const requiredMatch of [
   'match /proposals/{proposalId}',
   'match /notulen/{notulenId}',
   'match /extracurriculars/{ekskulId}',
+  'match /academicData/{entryId}',
+  'match /studentAffairs/{entryId}',
+  'match /eduCalendar/{eventId}',
+  'match /rolePermissions/{roleId}',
 ]) {
   assert.ok(
     rulesText.includes(requiredMatch),
@@ -124,7 +128,7 @@ for (const payload of dirtyPayloads) {
   }
   if ('role' in payload && payload.role) {
     assert.strictEqual(
-      ['OPERATOR', 'GURU', 'SISWA'].includes(payload.role),
+      ['OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU', 'SISWA', 'DASHBOARD_INFO'].includes(payload.role),
       false,
       `${payload.name} harus ditolak`
     );

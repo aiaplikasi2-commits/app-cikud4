@@ -395,7 +395,12 @@ export function createStudentStore(storageDir: string) {
     if (!found) {
       throw new StudentStoreError(404, 'Data siswa tidak ditemukan.');
     }
-    return role === 'OPERATOR' ? found : maskStudentForTeacher(found);
+    return role === 'OPERATOR' ||
+      role === 'ADMIN_SISTEM' ||
+      role === 'KEPALA_SEKOLAH' ||
+      role === 'TATA_USAHA'
+      ? found
+      : maskStudentForTeacher(found);
   }
 
   function canonicalNipdCompareKey(val: unknown): string {

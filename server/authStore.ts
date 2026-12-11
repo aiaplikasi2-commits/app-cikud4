@@ -6,6 +6,8 @@ import type {
   AuthUser,
   BulkGenerateAccountsResponse,
   BulkGenerateStudentAccountsResponse,
+  StaffAccount,
+  StaffRole,
   StudentAccount,
   TeacherAccount,
   UserRole,
@@ -202,6 +204,35 @@ export function toTeacherAccount(record: StoredUserRecord): TeacherAccount {
     username: record.username,
     email: record.email,
     role: 'GURU',
+    status: record.status,
+    mustChangePassword: Boolean(record.mustChangePassword),
+    teacherRecordId: record.teacherRecordId ?? null,
+    assignedClass: String(record.assignedClass ?? '').trim(),
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+    deactivatedAt: record.deactivatedAt,
+  };
+}
+
+const VALID_STAFF_ROLES = new Set<StaffRole>([
+  'OPERATOR',
+  'ADMIN_SISTEM',
+  'KEPALA_SEKOLAH',
+  'TATA_USAHA',
+  'GURU',
+]);
+
+export function toStaffAccount(record: StoredUserRecord): StaffAccount {
+  const role: StaffRole = VALID_STAFF_ROLES.has(record.role as StaffRole)
+    ? (record.role as StaffRole)
+    : 'GURU';
+  return {
+    id: record.id,
+    fullName: record.fullName,
+    nip: record.nip,
+    username: record.username,
+    email: record.email,
+    role,
     status: record.status,
     mustChangePassword: Boolean(record.mustChangePassword),
     teacherRecordId: record.teacherRecordId ?? null,
@@ -1268,7 +1299,13 @@ export function createAuthStore(storageDir: string) {
       const fullName = String(item.fullName ?? '').trim();
       const username = String(item.username ?? '').trim();
       const role: UserRole | null =
-        item.role === 'OPERATOR' || item.role === 'GURU' || item.role === 'SISWA'
+        item.role === 'OPERATOR' ||
+        item.role === 'ADMIN_SISTEM' ||
+        item.role === 'KEPALA_SEKOLAH' ||
+        item.role === 'TATA_USAHA' ||
+        item.role === 'GURU' ||
+        item.role === 'SISWA' ||
+        item.role === 'DASHBOARD_INFO'
           ? item.role
           : null;
       const status: AccountStatus =
@@ -1684,6 +1721,266 @@ export function createAuthStore(storageDir: string) {
     writeUsers(users);
   }
 
+  function listStaffAccounts(roleFilter?: string): StaffAccount[] {
+    const users = readUsers();
+    const filter = String(roleFilter ?? '').trim().toUpperCase();
+    return users
+      .filter((u) => {
+        if (!VALID_STAFF_ROLES.has(u.role as StaffRole)) return false;
+        if (filter && filter !== 'ALL' && u.role !== filter) return false;
+        return true;
+      })
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .map(toStaffAccount);
+  }
+
+  function createStaffAccount(input: {
+    fullName: string;
+    nip?: string;
+    username: string;
+    email?: string;
+    password: string;
+    confirmPassword: string;
+    role: StaffRole;
+    status?: AccountStatus;
+    teacherRecordId?: string | null;
+    assignedClass?: string;
+  }): StaffAccount {
+    const role: StaffRole = VALID_STAFF_ROLES.has(input.role) ? input.role : 'GURU';
+    const fullName = String(input.fullName ?? '').trim();
+    const nip = String(input.nip ?? '').trim();
+    const usernameRaw = String(input.username ?? '').trim();
+    const emailRaw = String(input.email ?? '').trim();
+    const password = String(input.password ?? '');
+    const confirmPassword = String(input.confirmPassword ?? '');
+    const status: AccountStatus =
+      input.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    const teacherRecordId =
+      typeof input.teacherRecordId === 'string' && input.teacherRecordId.trim()
+        ? input.teacherRecordId.trim()
+        : null;
+    const assignedClass =
+      role === 'GURU' ? String(input.assignedClass ?? '').trim() : '';
+
+    if (!fullName) {
+      throw new AuthError(400, 'Nama lengkap pengguna wajib diisi.');
+    }
+    const usernameError = validateUsernameFormat(usernameRaw);
+    if (usernameError) throw new AuthError(400, usernameError);
+    const emailError = validateEmailFormat(emailRaw);
+    if (emailError) throw new AuthError(400, emailError);
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) throw new AuthError(400, passwordError);
+    if (password !== confirmPassword) {
+      throw new AuthError(400, 'Password dan konfirmasi password tidak sama.');
+    }
+
+    const users = readUsers();
+    if (
+      normalizeUsername(usernameRaw) === normalizeUsername(getDashboardUsername()) ||
+      users.some((u) => normalizeUsername(u.username) === normalizeUsername(usernameRaw))
+    ) {
+      throw new AuthError(409, 'Username sudah digunakan oleh akun lain.');
+    }
+    if (nip && users.some((u) => u.nip.trim() && u.nip.trim() === nip)) {
+      throw new AuthError(409, 'NIP sudah terdaftar pada akun lain.');
+    }
+    if (
+      emailRaw &&
+      users.some((u) => u.email && normalizeEmail(u.email) === normalizeEmail(emailRaw))
+    ) {
+      throw new AuthError(409, 'Email sudah terdaftar pada akun lain.');
+    }
+
+    const { salt, hash } = hashPassword(password);
+    const nowIso = new Date().toISOString();
+    const record: StoredUserRecord = {
+      id: crypto.randomUUID(),
+      fullName,
+      nip,
+      username: usernameRaw,
+      email: emailRaw,
+      role,
+      status,
+      teacherRecordId,
+      assignedClass,
+      passwordSalt: salt,
+      passwordHash: hash,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      deactivatedAt: status === 'INACTIVE' ? nowIso : null,
+    };
+
+    users.push(record);
+    writeUsers(users);
+    return toStaffAccount(record);
+  }
+
+  function updateStaffAccount(
+    id: string,
+    actorId: string,
+    input: {
+      fullName: string;
+      nip: string;
+      username: string;
+      email?: string;
+      role?: StaffRole;
+      status?: AccountStatus;
+      assignedClass?: string;
+    }
+  ): StaffAccount {
+    const users = readUsers();
+    const index = users.findIndex(
+      (u) => u.id === id && VALID_STAFF_ROLES.has(u.role as StaffRole)
+    );
+    if (index === -1) {
+      throw new AuthError(404, 'Akun pengguna tidak ditemukan.');
+    }
+    const existing = users[index];
+    const nextRole: StaffRole =
+      input.role && VALID_STAFF_ROLES.has(input.role)
+        ? input.role
+        : (existing.role as StaffRole);
+    const fullName = String(input.fullName ?? '').trim();
+    const nip = String(input.nip ?? '').trim();
+    const usernameRaw = String(input.username ?? '').trim();
+    const emailRaw = String(input.email ?? '').trim();
+    const status: AccountStatus =
+      input.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+
+    if (id === actorId && status === 'INACTIVE') {
+      throw new AuthError(400, 'Tidak dapat menonaktifkan akun yang sedang Anda gunakan.');
+    }
+    if (!fullName) throw new AuthError(400, 'Nama lengkap wajib diisi.');
+    const usernameError = validateUsernameFormat(usernameRaw);
+    if (usernameError) throw new AuthError(400, usernameError);
+    const emailError = validateEmailFormat(emailRaw);
+    if (emailError) throw new AuthError(400, emailError);
+
+    if (
+      normalizeUsername(usernameRaw) === normalizeUsername(getDashboardUsername()) ||
+      users.some(
+        (u) => u.id !== id && normalizeUsername(u.username) === normalizeUsername(usernameRaw)
+      )
+    ) {
+      throw new AuthError(409, 'Username sudah digunakan oleh akun lain.');
+    }
+    if (nip && users.some((u) => u.id !== id && u.nip.trim() && u.nip.trim() === nip)) {
+      throw new AuthError(409, 'NIP sudah terdaftar pada akun lain.');
+    }
+    if (
+      emailRaw &&
+      users.some(
+        (u) => u.id !== id && u.email && normalizeEmail(u.email) === normalizeEmail(emailRaw)
+      )
+    ) {
+      throw new AuthError(409, 'Email sudah terdaftar pada akun lain.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: StoredUserRecord = {
+      ...existing,
+      fullName,
+      nip,
+      username: usernameRaw,
+      email: emailRaw,
+      role: nextRole,
+      status,
+      assignedClass:
+        nextRole === 'GURU'
+          ? String(input.assignedClass ?? existing.assignedClass ?? '').trim()
+          : '',
+      updatedAt: nowIso,
+      deactivatedAt: status === 'INACTIVE' ? existing.deactivatedAt || nowIso : null,
+    };
+
+    users[index] = updated;
+    writeUsers(users);
+    if (status === 'INACTIVE') revokeAllSessionsForUser(id);
+    return toStaffAccount(updated);
+  }
+
+  function resetStaffPassword(
+    id: string,
+    input: { password: string; confirmPassword: string; mustChangePassword?: boolean }
+  ): StaffAccount {
+    const users = readUsers();
+    const index = users.findIndex(
+      (u) => u.id === id && VALID_STAFF_ROLES.has(u.role as StaffRole)
+    );
+    if (index === -1) throw new AuthError(404, 'Akun pengguna tidak ditemukan.');
+
+    const password = String(input.password ?? '');
+    const confirmPassword = String(input.confirmPassword ?? '');
+    const passwordError = validatePasswordStrength(password);
+    if (passwordError) throw new AuthError(400, passwordError);
+    if (password !== confirmPassword) {
+      throw new AuthError(400, 'Password baru dan konfirmasi password tidak sama.');
+    }
+
+    const { salt, hash } = hashPassword(password);
+    const updated: StoredUserRecord = {
+      ...users[index],
+      mustChangePassword: Boolean(input.mustChangePassword),
+      passwordSalt: salt,
+      passwordHash: hash,
+      updatedAt: new Date().toISOString(),
+    };
+    users[index] = updated;
+    writeUsers(users);
+    revokeAllSessionsForUser(id);
+    return toStaffAccount(updated);
+  }
+
+  function setStaffStatus(
+    id: string,
+    actorId: string,
+    status: AccountStatus
+  ): StaffAccount {
+    const users = readUsers();
+    const index = users.findIndex(
+      (u) => u.id === id && VALID_STAFF_ROLES.has(u.role as StaffRole)
+    );
+    if (index === -1) throw new AuthError(404, 'Akun pengguna tidak ditemukan.');
+    if (id === actorId && status === 'INACTIVE') {
+      throw new AuthError(400, 'Tidak dapat menonaktifkan akun Anda sendiri.');
+    }
+
+    const nowIso = new Date().toISOString();
+    const updated: StoredUserRecord = {
+      ...users[index],
+      status,
+      updatedAt: nowIso,
+      deactivatedAt: status === 'INACTIVE' ? nowIso : null,
+    };
+    users[index] = updated;
+    writeUsers(users);
+    if (status === 'INACTIVE') revokeAllSessionsForUser(id);
+    return toStaffAccount(updated);
+  }
+
+  function deleteStaffAccount(id: string, actorId: string): void {
+    if (id === actorId) {
+      throw new AuthError(400, 'Tidak dapat menghapus akun yang sedang digunakan.');
+    }
+    const users = readUsers();
+    const target = users.find(
+      (u) => u.id === id && VALID_STAFF_ROLES.has(u.role as StaffRole)
+    );
+    if (!target) throw new AuthError(404, 'Akun pengguna tidak ditemukan.');
+    if (target.role === 'OPERATOR') {
+      const remainingOperators = users.filter(
+        (u) => u.id !== id && (u.role === 'OPERATOR' || u.role === 'ADMIN_SISTEM')
+      );
+      if (remainingOperators.length === 0) {
+        throw new AuthError(400, 'Minimal satu akun Operator/Admin Sistem harus tetap aktif.');
+      }
+    }
+    writeUsers(users.filter((u) => u.id !== id));
+    revokeAllSessionsForUser(id);
+    writeResetTokens(readResetTokens().filter((r) => r.userId !== id));
+  }
+
   return {
     needsInitialOperatorSetup,
     hasAnyOperator,
@@ -1705,6 +2002,12 @@ export function createAuthStore(storageDir: string) {
     setTeacherStatus,
     deleteTeacherAccount,
     linkAccountToTeacherRecord,
+    listStaffAccounts,
+    createStaffAccount,
+    updateStaffAccount,
+    resetStaffPassword,
+    setStaffStatus,
+    deleteStaffAccount,
     listStudentAccounts,
     generateAccountsForStudents,
     resetStudentPassword,

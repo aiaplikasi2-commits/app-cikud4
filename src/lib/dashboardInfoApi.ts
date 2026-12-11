@@ -2,6 +2,7 @@ import type {
   DashboardInfoPayload,
   DinasReportInputPayload,
   DinasReportRecord,
+  SchoolDashboardSummary,
 } from '../types/dashboardInfo';
 import { apiFetch, buildAuthHeaders, readJsonSafe } from './authApi';
 import {
@@ -21,6 +22,21 @@ export async function fetchDashboardInfo(): Promise<DashboardInfoPayload> {
     response,
     'Gagal memuat data Dashboard Informasi Sekolah.'
   );
+}
+
+export async function fetchSchoolDashboardSummary(): Promise<SchoolDashboardSummary> {
+  const response = await apiFetch('/api/dashboard/school-summary', {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: buildAuthHeaders({
+      'Cache-Control': 'no-cache',
+    }),
+  });
+  const data = await readJsonSafe<{ summary: SchoolDashboardSummary }>(
+    response,
+    'Gagal memuat ringkasan dasbor sekolah.'
+  );
+  return data.summary;
 }
 
 export async function listDinasReports(): Promise<DinasReportRecord[]> {

@@ -25,18 +25,18 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import type { AccountStatus, ClassOptionItem, TeacherAccount } from '../types/auth';
+import type { AccountStatus, ClassOptionItem, StaffAccount, StaffRole } from '../types/auth';
 import type { TeacherForAccountOption } from '../types/teacher';
 import {
-  createTeacherAccount,
-  deleteTeacherAccount,
+  createStaffAccount,
+  deleteStaffAccount,
   fetchClassOptions,
   generateAllTeacherAccounts,
   generateTeacherResetLink,
-  listTeacherAccounts,
-  resetTeacherPassword,
-  updateTeacherAccount,
-  updateTeacherStatus,
+  listStaffAccounts,
+  resetStaffPassword,
+  updateStaffAccount,
+  updateStaffStatus,
 } from '../lib/authApi';
 import { listTeachersForAccountCreation } from '../lib/teacherApi';
 import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
@@ -50,6 +50,23 @@ interface TeacherAccountManagementProps {
 }
 
 type StatusFilter = 'ALL' | AccountStatus;
+type RoleFilter = 'ALL' | StaffRole;
+
+const STAFF_ROLE_OPTIONS: Array<{ value: StaffRole; label: string }> = [
+  { value: 'GURU', label: 'Guru' },
+  { value: 'TATA_USAHA', label: 'Tata Usaha' },
+  { value: 'KEPALA_SEKOLAH', label: 'Kepala Sekolah' },
+  { value: 'ADMIN_SISTEM', label: 'Admin Sistem' },
+  { value: 'OPERATOR', label: 'Operator Sekolah' },
+];
+
+const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  OPERATOR: 'Operator Sekolah',
+  ADMIN_SISTEM: 'Admin Sistem',
+  KEPALA_SEKOLAH: 'Kepala Sekolah',
+  TATA_USAHA: 'Tata Usaha',
+  GURU: 'Guru',
+};
 
 function formatCreatedDate(iso: string): string {
   try {
@@ -92,7 +109,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
   onBack,
   embedded = false,
 }) => {
-  const [accounts, setAccounts] = useState<TeacherAccount[]>([]);
+  const [accounts, setAccounts] = useState<StaffAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [pageError, setPageError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -103,6 +120,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>('ALL');
 
   // Create Modal State
   const [createOpen, setCreateOpen] = useState(false);
@@ -113,6 +131,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
   const [createNip, setCreateNip] = useState('');
   const [createUsername, setCreateUsername] = useState('');
   const [createEmail, setCreateEmail] = useState('');
+  const [createRole, setCreateRole] = useState<StaffRole>('GURU');
   const [createPassword, setCreatePassword] = useState('');
   const [createConfirmPassword, setCreateConfirmPassword] = useState('');
   const [createStatus, setCreateStatus] = useState<AccountStatus>('ACTIVE');
@@ -126,18 +145,19 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
   const [classOptions, setClassOptions] = useState<ClassOptionItem[]>([]);
 
   // Edit Modal State
-  const [editTarget, setEditTarget] = useState<TeacherAccount | null>(null);
+  const [editTarget, setEditTarget] = useState<StaffAccount | null>(null);
   const [editFullName, setEditFullName] = useState('');
   const [editNip, setEditNip] = useState('');
   const [editUsername, setEditUsername] = useState('');
   const [editEmail, setEditEmail] = useState('');
+  const [editRole, setEditRole] = useState<StaffRole>('GURU');
   const [editStatus, setEditStatus] = useState<AccountStatus>('ACTIVE');
   const [editAssignedClass, setEditAssignedClass] = useState('');
   const [editError, setEditError] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
 
   // Reset Password Modal State
-  const [resetTarget, setResetTarget] = useState<TeacherAccount | null>(null);
+  const [resetTarget, setResetTarget] = useState<StaffAccount | null>(null);
   const [resetPasswordVal, setResetPasswordVal] = useState('');
   const [resetConfirmVal, setResetConfirmVal] = useState('');
   const [mustChangePassword, setMustChangePassword] = useState(true);
@@ -156,8 +176,8 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Deactivate & Delete Confirmation Modal States
-  const [deactivateTarget, setDeactivateTarget] = useState<TeacherAccount | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<TeacherAccount | null>(null);
+  const [deactivateTarget, setDeactivateTarget] = useState<StaffAccount | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<StaffAccount | null>(null);
   const [statusSubmittingId, setStatusSubmittingId] = useState<string | null>(null);
   const [deleteSubmittingId, setDeleteSubmittingId] = useState<string | null>(null);
 
@@ -184,11 +204,11 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     setLoading(true);
     setPageError(null);
     try {
-      const list = await listTeacherAccounts();
+      const list = await listStaffAccounts();
       setAccounts(list);
     } catch (err) {
       setPageError(
-        err instanceof Error ? err.message : 'Gagal memuat daftar akun guru.'
+        err instanceof Error ? err.message : 'Gagal memuat daftar akun pengguna.'
       );
     } finally {
       setLoading(false);
@@ -212,6 +232,9 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
   const filteredAccounts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return accounts.filter((acc) => {
+      if (roleFilter !== 'ALL' && acc.role !== roleFilter) {
+        return false;
+      }
       if (statusFilter !== 'ALL' && acc.status !== statusFilter) {
         return false;
       }
@@ -220,10 +243,11 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
         acc.fullName.toLowerCase().includes(q) ||
         acc.username.toLowerCase().includes(q) ||
         acc.nip.toLowerCase().includes(q) ||
+        STAFF_ROLE_LABELS[acc.role].toLowerCase().includes(q) ||
         (acc.email && acc.email.toLowerCase().includes(q))
       );
     });
-  }, [accounts, searchQuery, statusFilter]);
+  }, [accounts, searchQuery, statusFilter, roleFilter]);
 
   const activeCount = useMemo(
     () => accounts.filter((a) => a.status === 'ACTIVE').length,
@@ -233,15 +257,16 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
 
   const handleDownloadExcel = () => {
     downloadWorkbookXlsx({
-      filename: `daftar-akun-guru-${new Date().toISOString().slice(0, 10)}.xlsx`,
+      filename: `daftar-akun-pengguna-${new Date().toISOString().slice(0, 10)}.xlsx`,
       sheets: [
         {
-          name: 'Akun Guru',
-          title: 'DAFTAR AKUN PORTAL GURU',
+          name: 'Akun Pengguna',
+          title: 'DAFTAR AKUN PENGGUNA SISTEM SEKOLAH',
           subtitle: `Total: ${accounts.length} · Aktif: ${activeCount} · Nonaktif: ${inactiveCount} · Terfilter: ${filteredAccounts.length}`,
           headers: [
             'No',
             'Nama Lengkap',
+            'Peran',
             'NIP',
             'Username',
             'Email',
@@ -253,10 +278,11 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
           rows: filteredAccounts.map((acc, idx) => [
             idx + 1,
             acc.fullName,
+            STAFF_ROLE_LABELS[acc.role] || acc.role,
             acc.nip || '-',
             acc.username,
             acc.email || '-',
-            acc.assignedClass || '-',
+            acc.role === 'GURU' ? acc.assignedClass || '-' : '-',
             acc.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif',
             Boolean(acc.mustChangePassword),
             formatCreatedDate(acc.createdAt),
@@ -264,22 +290,23 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
         },
       ],
     });
-    setSuccessMsg('Daftar akun guru berhasil diunduh (.xlsx).');
+    setSuccessMsg('Daftar akun pengguna berhasil diunduh (.xlsx).');
   };
 
   const handleShareWhatsApp = () => {
     const lines = filteredAccounts.slice(0, 15).map((acc, idx) => {
       const statusLabel = acc.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif';
-      const kelas = acc.assignedClass ? ` · Kelas ${acc.assignedClass}` : '';
-      return `${idx + 1}. ${acc.fullName} (${statusLabel}${kelas})\n   Username: ${acc.username}`;
+      const roleLabel = STAFF_ROLE_LABELS[acc.role] || acc.role;
+      const kelas = acc.role === 'GURU' && acc.assignedClass ? ` · Kelas ${acc.assignedClass}` : '';
+      return `${idx + 1}. ${acc.fullName} [${roleLabel}] (${statusLabel}${kelas})\n   Username: ${acc.username}`;
     });
     const message = formatWhatsAppReport({
-      title: 'DAFTAR AKUN LOGIN PORTAL GURU',
+      title: 'DAFTAR AKUN LOGIN PENGGUNA SEKOLAH',
       subtitle: `Total: ${accounts.length} · Aktif: ${activeCount} · Nonaktif: ${inactiveCount}`,
       lines: [
-        'Berikut daftar username akun portal guru (tanpa kata sandi demi keamanan):',
+        'Berikut daftar username akun pengguna sistem (tanpa kata sandi demi keamanan):',
         '',
-        ...(lines.length > 0 ? lines : ['Belum ada akun guru terdaftar.']),
+        ...(lines.length > 0 ? lines : ['Belum ada akun pengguna terdaftar.']),
         filteredAccounts.length > 15
           ? `... dan ${filteredAccounts.length - 15} akun lainnya.`
           : '',
@@ -287,10 +314,10 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
       footer: 'Hubungi Operator Sekolah jika membutuhkan reset kata sandi pribadi.',
     });
     setSharePayload({
-      title: 'Bagikan Daftar Akun Guru ke WhatsApp',
+      title: 'Bagikan Daftar Akun Pengguna ke WhatsApp',
       subtitle: `${filteredAccounts.length} akun terfilter (tanpa password)`,
       message,
-      downloadFilename: `daftar-akun-guru-${new Date().toISOString().slice(0, 10)}`,
+      downloadFilename: `daftar-akun-pengguna-${new Date().toISOString().slice(0, 10)}`,
     });
   };
 
@@ -308,6 +335,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     setCreateNip('');
     setCreateUsername('');
     setCreateEmail('');
+    setCreateRole('GURU');
     setCreatePassword('');
     setCreateConfirmPassword('');
     setCreateStatus('ACTIVE');
@@ -342,6 +370,13 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     setCreateEmail(picked.email || '');
     setCreateUsername(defaultUsername);
     setCreateAssignedClass(picked.assignedClass || '');
+    if (picked.jenisPtk?.toLowerCase().includes('kepala')) {
+      setCreateRole('KEPALA_SEKOLAH');
+    } else if (picked.jenisPtk?.toLowerCase().includes('tenaga administrasi') || picked.jenisPtk?.toLowerCase().includes('tu')) {
+      setCreateRole('TATA_USAHA');
+    } else {
+      setCreateRole('GURU');
+    }
 
     setCreatePassword(DEFAULT_TEACHER_PASSWORD);
     setCreateConfirmPassword(DEFAULT_TEACHER_PASSWORD);
@@ -386,7 +421,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     setSuccessMsg(null);
 
     if (createEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(createEmail.trim())) {
-      setCreateError('Format email guru tidak valid.');
+      setCreateError('Format email pengguna tidak valid.');
       return;
     }
 
@@ -397,39 +432,41 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
 
     setCreateSubmitting(true);
     try {
-      const created = await createTeacherAccount({
+      const created = await createStaffAccount({
         fullName: createFullName.trim(),
         nip: createNip.trim(),
         username: createUsername.trim(),
         email: createEmail.trim(),
+        role: createRole,
         password: createPassword,
         confirmPassword: createConfirmPassword,
         status: createStatus,
         teacherRecordId: selectedTeacherId || null,
-        assignedClass: createAssignedClass.trim(),
+        assignedClass: createRole === 'GURU' ? createAssignedClass.trim() : '',
       });
       setAccounts((prev) => [created, ...prev]);
       loadClassOptions();
       setCreateOpen(false);
       setShowList(true);
       setSuccessMsg(
-        `Akun guru "${created.fullName}" berhasil dibuat dan tersimpan di server.`
+        `Akun ${STAFF_ROLE_LABELS[created.role]} "${created.fullName}" berhasil dibuat dan tersimpan di server.`
       );
     } catch (err) {
       setCreateError(
-        err instanceof Error ? err.message : 'Gagal menambahkan akun guru.'
+        err instanceof Error ? err.message : 'Gagal menambahkan akun pengguna.'
       );
     } finally {
       setCreateSubmitting(false);
     }
   };
 
-  const openEditModal = (account: TeacherAccount) => {
+  const openEditModal = (account: StaffAccount) => {
     setEditTarget(account);
     setEditFullName(account.fullName);
     setEditNip(account.nip);
     setEditUsername(account.username);
     setEditEmail(account.email);
+    setEditRole(account.role);
     setEditStatus(account.status);
     setEditAssignedClass(account.assignedClass || '');
     setEditError(null);
@@ -444,30 +481,31 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     setEditSubmitting(true);
 
     try {
-      const updated = await updateTeacherAccount(editTarget.id, {
+      const updated = await updateStaffAccount(editTarget.id, {
         fullName: editFullName.trim(),
         nip: editNip.trim(),
         username: editUsername.trim(),
         email: editEmail.trim(),
+        role: editRole,
         status: editStatus,
-        assignedClass: editAssignedClass.trim(),
+        assignedClass: editRole === 'GURU' ? editAssignedClass.trim() : '',
       });
       setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
       loadClassOptions();
       setEditTarget(null);
       setSuccessMsg(
-        `Data akun guru "${updated.fullName}" berhasil diperbarui di server.`
+        `Data akun "${updated.fullName}" berhasil diperbarui di server.`
       );
     } catch (err) {
       setEditError(
-        err instanceof Error ? err.message : 'Gagal memperbarui data akun guru.'
+        err instanceof Error ? err.message : 'Gagal memperbarui data akun pengguna.'
       );
     } finally {
       setEditSubmitting(false);
     }
   };
 
-  const openResetModal = (account: TeacherAccount) => {
+  const openResetModal = (account: StaffAccount) => {
     setResetTarget(account);
     setResetPasswordVal('');
     setResetConfirmVal('');
@@ -515,7 +553,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
 
     setResetSubmitting(true);
     try {
-      const updated = await resetTeacherPassword(resetTarget.id, {
+      const updated = await resetStaffPassword(resetTarget.id, {
         password: resetPasswordVal,
         confirmPassword: resetConfirmVal,
         mustChangePassword,
@@ -524,12 +562,12 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
       setResetTarget(null);
       setSuccessMsg(
         mustChangePassword
-          ? `Password sementara akun guru "${updated.fullName}" disimpan. Guru wajib mengganti password saat login berikutnya.`
-          : `Password akun guru "${updated.fullName}" berhasil diatur ulang di server.`
+          ? `Password sementara akun "${updated.fullName}" disimpan. Pengguna wajib mengganti password saat login berikutnya.`
+          : `Password akun "${updated.fullName}" berhasil diatur ulang di server.`
       );
     } catch (err) {
       setResetError(
-        err instanceof Error ? err.message : 'Gagal mengatur ulang password guru.'
+        err instanceof Error ? err.message : 'Gagal mengatur ulang password pengguna.'
       );
     } finally {
       setResetSubmitting(false);
@@ -575,30 +613,30 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     setPageError(null);
     setSuccessMsg(null);
     try {
-      const updated = await updateTeacherStatus(deactivateTarget.id, 'INACTIVE');
+      const updated = await updateStaffStatus(deactivateTarget.id, 'INACTIVE');
       setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      setSuccessMsg(`Akun guru "${updated.fullName}" telah dinonaktifkan.`);
+      setSuccessMsg(`Akun "${updated.fullName}" telah dinonaktifkan.`);
       setDeactivateTarget(null);
     } catch (err) {
       setPageError(
-        err instanceof Error ? err.message : 'Gagal menonaktifkan akun guru.'
+        err instanceof Error ? err.message : 'Gagal menonaktifkan akun.'
       );
     } finally {
       setStatusSubmittingId(null);
     }
   };
 
-  const handleReactivate = async (account: TeacherAccount) => {
+  const handleReactivate = async (account: StaffAccount) => {
     setStatusSubmittingId(account.id);
     setPageError(null);
     setSuccessMsg(null);
     try {
-      const updated = await updateTeacherStatus(account.id, 'ACTIVE');
+      const updated = await updateStaffStatus(account.id, 'ACTIVE');
       setAccounts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-      setSuccessMsg(`Akun guru "${updated.fullName}" telah diaktifkan kembali.`);
+      setSuccessMsg(`Akun "${updated.fullName}" telah diaktifkan kembali.`);
     } catch (err) {
       setPageError(
-        err instanceof Error ? err.message : 'Gagal mengaktifkan kembali akun guru.'
+        err instanceof Error ? err.message : 'Gagal mengaktifkan kembali akun.'
       );
     } finally {
       setStatusSubmittingId(null);
@@ -611,15 +649,15 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
     setPageError(null);
     setSuccessMsg(null);
     try {
-      await deleteTeacherAccount(deleteTarget.id);
+      await deleteStaffAccount(deleteTarget.id);
       setAccounts((prev) => prev.filter((a) => a.id !== deleteTarget.id));
       setSuccessMsg(
-        `Akun guru "${deleteTarget.fullName}" berhasil dihapus permanen dari server.`
+        `Akun "${deleteTarget.fullName}" berhasil dihapus permanen dari server.`
       );
       setDeleteTarget(null);
     } catch (err) {
       setPageError(
-        err instanceof Error ? err.message : 'Gagal menghapus akun guru.'
+        err instanceof Error ? err.message : 'Gagal menghapus akun.'
       );
     } finally {
       setDeleteSubmittingId(null);
@@ -685,6 +723,35 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
 
       {showList && (
         <>
+          {/* Filter Peran Pengguna */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'ALL', label: 'Semua Peran' },
+                ...STAFF_ROLE_OPTIONS.map((opt) => ({
+                  id: opt.value,
+                  label: opt.label,
+                })),
+              ] as Array<{ id: RoleFilter; label: string }>
+            ).map((tab) => {
+              const active = roleFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setRoleFilter(tab.id)}
+                  className={`min-h-[36px] rounded-xl border px-3 py-1 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'border-[#1D63D8] bg-[#1D63D8] text-white'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* Pencarian & Filter Status */}
           <div
             className={`${
@@ -699,7 +766,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari nama guru, username, atau NIP..."
+                placeholder="Cari nama pengguna, peran, username, atau NIP..."
                 className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
@@ -723,7 +790,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
                       key={tab.id}
                       type="button"
                       onClick={() => setStatusFilter(tab.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                         active
                           ? 'bg-white text-[#17325C] shadow-xs'
                           : 'text-slate-600 hover:text-slate-900'
@@ -748,17 +815,17 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
             </div>
           </div>
 
-          {/* Daftar Akun Guru */}
+          {/* Daftar Akun Pengguna */}
           {loading ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-              Memuat daftar akun guru dari server...
+              Memuat daftar akun pengguna dari server...
             </div>
           ) : filteredAccounts.length === 0 ? (
             <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
               <p className="text-sm font-semibold text-slate-700">
                 {accounts.length === 0
-                  ? 'Belum ada akun guru terdaftar.'
-                  : 'Tidak ada akun guru yang cocok.'}
+                  ? 'Belum ada akun pengguna terdaftar.'
+                  : 'Tidak ada akun pengguna yang cocok.'}
               </p>
             </div>
           ) : (
@@ -769,8 +836,9 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                        <th className="px-4 py-3">Nama Guru & NIP</th>
-                        <th className="px-4 py-3">Username & Email</th>
+                        <th className="px-4 py-3">Nama &amp; NIP</th>
+                        <th className="px-4 py-3">Peran</th>
+                        <th className="px-4 py-3">Username &amp; Email</th>
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3">Tanggal Dibuat</th>
                         <th className="px-4 py-3 text-right">Aksi</th>
@@ -791,16 +859,19 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
                               <div className="font-bold text-slate-900">
                                 {acc.fullName}
                               </div>
-                              <div className="text-xs text-slate-500 mt-0.5">
-                                NIP: {acc.nip}
+                              <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                                NIP: {acc.nip || '-'}
                               </div>
-                              {acc.assignedClass && (
+                              {acc.role === 'GURU' && acc.assignedClass && (
                                 <div className="mt-1">
                                   <span className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-[#1D63D8]">
                                     Kelas {acc.assignedClass}
                                   </span>
                                 </div>
                               )}
+                            </td>
+                            <td className="px-4 py-3.5 align-middle text-xs font-bold text-[#17325C] whitespace-nowrap">
+                              {STAFF_ROLE_LABELS[acc.role] || acc.role}
                             </td>
                             <td className="px-4 py-3.5 align-middle">
                               <div className="font-semibold text-slate-800">
@@ -914,10 +985,13 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
                           <h3 className="text-sm font-bold text-slate-900 truncate">
                             {acc.fullName}
                           </h3>
-                          <p className="text-xs text-slate-500 mt-0.5">
-                            NIP: {acc.nip}
+                          <p className="text-xs font-semibold text-[#1D63D8] mt-0.5">
+                            {STAFF_ROLE_LABELS[acc.role] || acc.role}
                           </p>
-                          {acc.assignedClass && (
+                          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                            NIP: {acc.nip || '-'}
+                          </p>
+                          {acc.role === 'GURU' && acc.assignedClass && (
                             <span className="mt-1 inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-bold text-[#1D63D8]">
                               Kelas {acc.assignedClass}
                             </span>
@@ -1037,7 +1111,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-extrabold tracking-wide text-[#17325C] uppercase">
-                  Akun Guru
+                  Manajemen Akun Pengguna
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                   Total {accounts.length} · {activeCount} Aktif · {inactiveCount}{' '}
@@ -1110,7 +1184,7 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
               <ManajemenAkunIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
               <div className="min-w-0">
                 <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(20,28,85,0.35)] leading-tight truncate">
-                  Akun Guru
+                  Manajemen Akun Pengguna
                 </h1>
                 <p className="text-xs text-indigo-50 mt-0.5 tabular-nums font-medium">
                   Total {accounts.length} · {activeCount} Aktif · {inactiveCount}{' '}
@@ -1159,12 +1233,12 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
         </>
       )}
 
-      {/* Modal Tambah Akun Guru */}
+      {/* Modal Tambah Akun Pengguna */}
       <ModalShell
         isOpen={createOpen}
         onClose={() => setCreateOpen(false)}
         disableClose={createSubmitting}
-        title="Tambah Akun Guru"
+        title="Tambah Akun Pengguna"
         titleId="modal-create-title"
         maxWidthClass="max-w-lg"
         onSubmit={handleCreateSubmit}
@@ -1308,49 +1382,68 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Kelas yang Dipegang{' '}
-            <span className="text-[11px] font-normal text-slate-500">
-              (maks. 1 kelas per guru)
-            </span>
+            Peran / Jabatan Pengguna <span className="text-rose-500">*</span>
           </label>
-          {classOptions.length > 0 ? (
-            <select
-              value={createAssignedClass}
-              onChange={(e) => setCreateAssignedClass(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            >
-              <option value="">-- Belum memilih kelas --</option>
-              {classOptions.map((opt) => {
-                const heldBySelectedTeacher =
-                  Boolean(selectedTeacherObj?.assignedClass) &&
-                  normalizeClassKey(opt.name) ===
-                    normalizeClassKey(selectedTeacherObj?.assignedClass || '');
-                const occupiedOther =
-                  Boolean(opt.occupiedByName) && !heldBySelectedTeacher;
-                return (
-                  <option
-                    key={opt.name}
-                    value={opt.name}
-                    disabled={occupiedOther}
-                  >
-                    {opt.name}
-                    {occupiedOther
-                      ? ` (Dipegang: ${opt.occupiedByName})`
-                      : ''}
-                  </option>
-                );
-              })}
-            </select>
-          ) : (
-            <input
-              type="text"
-              value={createAssignedClass}
-              onChange={(e) => setCreateAssignedClass(e.target.value)}
-              placeholder="Contoh: 1A (opsional)"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-            />
-          )}
+          <select
+            value={createRole}
+            onChange={(e) => setCreateRole(e.target.value as StaffRole)}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+          >
+            {STAFF_ROLE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
+
+        {createRole === 'GURU' && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Kelas yang Dipegang{' '}
+              <span className="text-[11px] font-normal text-slate-500">
+                (maks. 1 kelas per guru)
+              </span>
+            </label>
+            {classOptions.length > 0 ? (
+              <select
+                value={createAssignedClass}
+                onChange={(e) => setCreateAssignedClass(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              >
+                <option value="">-- Belum memilih kelas --</option>
+                {classOptions.map((opt) => {
+                  const heldBySelectedTeacher =
+                    Boolean(selectedTeacherObj?.assignedClass) &&
+                    normalizeClassKey(opt.name) ===
+                      normalizeClassKey(selectedTeacherObj?.assignedClass || '');
+                  const occupiedOther =
+                    Boolean(opt.occupiedByName) && !heldBySelectedTeacher;
+                  return (
+                    <option
+                      key={opt.name}
+                      value={opt.name}
+                      disabled={occupiedOther}
+                    >
+                      {opt.name}
+                      {occupiedOther
+                        ? ` (Dipegang: ${opt.occupiedByName})`
+                        : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            ) : (
+              <input
+                type="text"
+                value={createAssignedClass}
+                onChange={(e) => setCreateAssignedClass(e.target.value)}
+                placeholder="Contoh: 1A (opsional)"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              />
+            )}
+          </div>
+        )}
 
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
@@ -1471,12 +1564,12 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
         </div>
       </ModalShell>
 
-      {/* Modal Edit Data Akun Guru */}
+      {/* Modal Edit Data Akun Pengguna */}
       <ModalShell
         isOpen={Boolean(editTarget)}
         onClose={() => setEditTarget(null)}
         disableClose={editSubmitting}
-        title="Edit Akun Guru"
+        title="Edit Akun Pengguna"
         titleId="modal-edit-title"
         maxWidthClass="max-w-lg"
         onSubmit={handleEditSubmit}
@@ -1585,59 +1678,78 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Kelas yang Dipegang{' '}
-                <span className="text-[11px] font-normal text-slate-500">
-                  (maks. 1 kelas per guru)
-                </span>
+                Peran / Jabatan Pengguna <span className="text-rose-500">*</span>
               </label>
-              {classOptions.length > 0 ? (
-                <select
-                  value={editAssignedClass}
-                  onChange={(e) => setEditAssignedClass(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                >
-                  <option value="">-- Tidak memegang kelas --</option>
-                  {editTarget.assignedClass &&
-                    !classOptions.some(
-                      (opt) =>
-                        normalizeClassKey(opt.name) ===
-                        normalizeClassKey(editTarget.assignedClass || '')
-                    ) && (
-                      <option value={editTarget.assignedClass}>
-                        {editTarget.assignedClass}
-                      </option>
-                    )}
-                  {classOptions.map((opt) => {
-                    const heldByCurrentAccount =
-                      Boolean(editTarget.assignedClass) &&
-                      normalizeClassKey(opt.name) ===
-                        normalizeClassKey(editTarget.assignedClass || '');
-                    const occupiedOther =
-                      Boolean(opt.occupiedByName) && !heldByCurrentAccount;
-                    return (
-                      <option
-                        key={opt.name}
-                        value={opt.name}
-                        disabled={occupiedOther}
-                      >
-                        {opt.name}
-                        {occupiedOther
-                          ? ` (Dipegang: ${opt.occupiedByName})`
-                          : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              ) : (
-                <input
-                  type="text"
-                  value={editAssignedClass}
-                  onChange={(e) => setEditAssignedClass(e.target.value)}
-                  placeholder="Contoh: 1A (opsional)"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
-                />
-              )}
+              <select
+                value={editRole}
+                onChange={(e) => setEditRole(e.target.value as StaffRole)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              >
+                {STAFF_ROLE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
+
+            {editRole === 'GURU' && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Kelas yang Dipegang{' '}
+                  <span className="text-[11px] font-normal text-slate-500">
+                    (maks. 1 kelas per guru)
+                  </span>
+                </label>
+                {classOptions.length > 0 ? (
+                  <select
+                    value={editAssignedClass}
+                    onChange={(e) => setEditAssignedClass(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  >
+                    <option value="">-- Tidak memegang kelas --</option>
+                    {editTarget.assignedClass &&
+                      !classOptions.some(
+                        (opt) =>
+                          normalizeClassKey(opt.name) ===
+                          normalizeClassKey(editTarget.assignedClass || '')
+                      ) && (
+                        <option value={editTarget.assignedClass}>
+                          {editTarget.assignedClass}
+                        </option>
+                      )}
+                    {classOptions.map((opt) => {
+                      const heldByCurrentAccount =
+                        Boolean(editTarget.assignedClass) &&
+                        normalizeClassKey(opt.name) ===
+                          normalizeClassKey(editTarget.assignedClass || '');
+                      const occupiedOther =
+                        Boolean(opt.occupiedByName) && !heldByCurrentAccount;
+                      return (
+                        <option
+                          key={opt.name}
+                          value={opt.name}
+                          disabled={occupiedOther}
+                        >
+                          {opt.name}
+                          {occupiedOther
+                            ? ` (Dipegang: ${opt.occupiedByName})`
+                            : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    value={editAssignedClass}
+                    onChange={(e) => setEditAssignedClass(e.target.value)}
+                    placeholder="Contoh: 1A (opsional)"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                  />
+                )}
+              </div>
+            )}
           </>
         )}
       </ModalShell>

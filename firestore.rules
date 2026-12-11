@@ -117,7 +117,7 @@ service cloud.firestore {
         && isValidStr(data.nip, 40)
         && isValidStr(data.username, 60) && data.username.size() >= 1
         && isValidStr(data.email, 150)
-        && data.role in ['OPERATOR', 'GURU', 'SISWA']
+        && data.role in ['OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU', 'SISWA', 'DASHBOARD_INFO']
         && data.status in ['ACTIVE', 'INACTIVE']
         && data.mustChangePassword is bool
         && isValidStr(data.teacherRecordId, 128)
@@ -1042,6 +1042,114 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAcademicDataDoc(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'kind', 'academicYear', 'semester', 'title',
+          'payloadJson', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'kind', 'academicYear', 'semester', 'title',
+          'payloadJson', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.kind in ['TEACHING_ASSIGNMENT', 'LEARNING_MATERIAL', 'LESSON_SCHEDULE', 'RAPOR_ENTRY']
+        && isValidStr(data.academicYear, 40)
+        && data.semester in ['Ganjil', 'Genap']
+        && isValidStr(data.title, 200) && data.title.size() >= 1
+        && isValidStr(data.payloadJson, 90000)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentAffairDoc(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'kind', 'academicYear', 'status', 'title',
+          'payloadJson', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'kind', 'academicYear', 'status', 'title',
+          'payloadJson', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.kind in ['PPDB', 'ACHIEVEMENT', 'ALUMNI']
+        && isValidStr(data.academicYear, 40)
+        && isValidStr(data.status, 60)
+        && isValidStr(data.title, 200) && data.title.size() >= 1
+        && isValidStr(data.payloadJson, 90000)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEduCalendarDoc(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'academicYear', 'semester', 'title',
+          'startDate', 'endDate', 'category', 'syncToAgenda', 'linkedAgendaId',
+          'description', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'academicYear', 'semester', 'title',
+          'startDate', 'endDate', 'category', 'syncToAgenda', 'linkedAgendaId',
+          'description', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && isValidStr(data.academicYear, 40)
+        && data.semester in ['Ganjil', 'Genap', 'Semua']
+        && isValidStr(data.title, 200) && data.title.size() >= 1
+        && isValidStr(data.startDate, 20)
+        && isValidStr(data.endDate, 20)
+        && data.category in [
+          'HARI_EFEKTIF', 'LIBUR_NASIONAL', 'LIBUR_SEMESTER',
+          'UJIAN_PENILAIAN', 'KEGIATAN_SEKOLAH', 'RAPAT_DINAS'
+        ]
+        && data.syncToAgenda is bool
+        && isValidStr(data.linkedAgendaId, 128)
+        && isValidStr(data.description, 1000)
+        && isValidStr(data.clientCreatedAt, 64)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRolePermissionDoc(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'role', 'label', 'description', 'allowedMenus',
+          'canManageSettings', 'canManageAccounts', 'canManagePermissions',
+          'canEditAcademic', 'canEditStudents', 'canEditOffice', 'canApproveDocuments',
+          'updatedBy', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'role', 'label', 'description', 'allowedMenus',
+          'canManageSettings', 'canManageAccounts', 'canManagePermissions',
+          'canEditAcademic', 'canEditStudents', 'canEditOffice', 'canApproveDocuments',
+          'updatedBy', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.role in ['OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU']
+        && isValidStr(data.label, 80)
+        && isValidStr(data.description, 240)
+        && data.allowedMenus is list && data.allowedMenus.size() <= 40
+        && (data.allowedMenus.size() == 0 || data.allowedMenus[0] is string)
+        && data.canManageSettings is bool
+        && data.canManageAccounts is bool
+        && data.canManagePermissions is bool
+        && data.canEditAcademic is bool
+        && data.canEditStudents is bool
+        && data.canEditOffice is bool
+        && data.canApproveDocuments is bool
+        && isValidStr(data.updatedBy, 120)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
     match /schools/{schoolId} {
       allow get: if isSignedIn() && isValidId(schoolId) && (isAdmin() || resource == null || existing().ownerUid == request.auth.uid);
@@ -1720,6 +1828,109 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(ekskulId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /academicData/{entryId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidAcademicDataDoc(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == entryId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidAcademicDataDoc(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'academicYear', 'semester', 'title', 'payloadJson',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /studentAffairs/{entryId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidStudentAffairDoc(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == entryId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidStudentAffairDoc(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'academicYear', 'status', 'title', 'payloadJson',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /eduCalendar/{eventId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(eventId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(eventId) && isValidEduCalendarDoc(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == eventId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(eventId) && isValidEduCalendarDoc(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'academicYear', 'semester', 'title', 'startDate', 'endDate',
+              'category', 'syncToAgenda', 'linkedAgendaId', 'description',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(eventId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /rolePermissions/{roleId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(roleId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(roleId) && isValidRolePermissionDoc(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == roleId
+          && incoming().role == roleId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(roleId) && isValidRolePermissionDoc(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().role == existing().role
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'label', 'description', 'allowedMenus',
+              'canManageSettings', 'canManageAccounts', 'canManagePermissions',
+              'canEditAcademic', 'canEditStudents', 'canEditOffice', 'canApproveDocuments',
+              'updatedBy', 'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(roleId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

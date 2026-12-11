@@ -223,12 +223,21 @@ export function createAgendaStore(storageDir: string) {
       }));
   }
 
+  function isSchoolManagerRole(role: AuthUser['role']): boolean {
+    return (
+      role === 'OPERATOR' ||
+      role === 'ADMIN_SISTEM' ||
+      role === 'KEPALA_SEKOLAH' ||
+      role === 'TATA_USAHA'
+    );
+  }
+
   function isVisibleToUser(
     item: AgendaRecord,
     user: AuthUser,
     config: AgendaConfig
   ): boolean {
-    if (user.role === 'OPERATOR') {
+    if (isSchoolManagerRole(user.role)) {
       if (item.visibility === 'SCHOOL') return true;
       if (item.createdByUserId === user.id) return true;
       return config.allowOperatorViewGuruPersonal;
@@ -261,7 +270,7 @@ export function createAgendaStore(storageDir: string) {
     user: AuthUser,
     config: AgendaConfig
   ): boolean {
-    if (user.role === 'OPERATOR') return true;
+    if (isSchoolManagerRole(user.role)) return true;
     return config.allowGuruCreate && item.createdByUserId === user.id;
   }
 
@@ -349,7 +358,7 @@ export function createAgendaStore(storageDir: string) {
     const notes = cleanStr(input.notes, 800);
     const status = sanitizeStatus(input.status);
     const defaultVisibility: AgendaVisibility =
-      user.role === 'OPERATOR'
+      isSchoolManagerRole(user.role)
         ? 'SCHOOL'
         : existingVisibility ?? 'SCHOOL';
     const visibility = sanitizeVisibility(input.visibility, defaultVisibility);

@@ -79,7 +79,7 @@
         "nip": { "type": "string", "maxLength": 40 },
         "username": { "type": "string", "maxLength": 60 },
         "email": { "type": "string", "maxLength": 150 },
-        "role": { "type": "string", "enum": ["OPERATOR", "GURU", "SISWA"], "maxLength": 20 },
+        "role": { "type": "string", "enum": ["OPERATOR", "ADMIN_SISTEM", "KEPALA_SEKOLAH", "TATA_USAHA", "GURU", "SISWA", "DASHBOARD_INFO"], "maxLength": 30 },
         "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"], "maxLength": 20 },
         "mustChangePassword": { "type": "boolean" },
         "teacherRecordId": { "type": "string", "maxLength": 128 },
@@ -1242,6 +1242,150 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AcademicDataDoc": {
+      "title": "AcademicDataDoc",
+      "description": "Data pembagian tugas mengajar, perangkat pembelajaran, jadwal pelajaran, dan e-Rapor siswa",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["TEACHING_ASSIGNMENT", "LEARNING_MATERIAL", "LESSON_SCHEDULE", "RAPOR_ENTRY"], "maxLength": 32 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "semester": { "type": "string", "enum": ["Ganjil", "Genap"], "maxLength": 16 },
+        "title": { "type": "string", "maxLength": 200 },
+        "payloadJson": { "type": "string", "maxLength": 90000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "kind",
+        "academicYear",
+        "semester",
+        "title",
+        "payloadJson",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudentAffairDoc": {
+      "title": "StudentAffairDoc",
+      "description": "Data PPDB/SPMB, prestasi & pembinaan siswa, serta data tracer alumni",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["PPDB", "ACHIEVEMENT", "ALUMNI"], "maxLength": 24 },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 200 },
+        "payloadJson": { "type": "string", "maxLength": 90000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "kind",
+        "academicYear",
+        "status",
+        "title",
+        "payloadJson",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EduCalendarDoc": {
+      "title": "EduCalendarDoc",
+      "description": "Kalender pendidikan sekolah yang dapat disinkronkan ke agenda harian",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "academicYear": { "type": "string", "maxLength": 40 },
+        "semester": { "type": "string", "enum": ["Ganjil", "Genap", "Semua"], "maxLength": 16 },
+        "title": { "type": "string", "maxLength": 200 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "category": { "type": "string", "enum": ["HARI_EFEKTIF", "LIBUR_NASIONAL", "LIBUR_SEMESTER", "UJIAN_PENILAIAN", "KEGIATAN_SEKOLAH", "RAPAT_DINAS"], "maxLength": 30 },
+        "syncToAgenda": { "type": "boolean" },
+        "linkedAgendaId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "academicYear",
+        "semester",
+        "title",
+        "startDate",
+        "endDate",
+        "category",
+        "syncToAgenda",
+        "linkedAgendaId",
+        "description",
+        "clientCreatedAt",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RolePermissionDoc": {
+      "title": "RolePermissionDoc",
+      "description": "Konfigurasi matriks hak akses menu dan kapabilitas untuk setiap peran staf sekolah",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["OPERATOR", "ADMIN_SISTEM", "KEPALA_SEKOLAH", "TATA_USAHA", "GURU"], "maxLength": 30 },
+        "label": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "allowedMenus": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 },
+        "canManageSettings": { "type": "boolean" },
+        "canManageAccounts": { "type": "boolean" },
+        "canManagePermissions": { "type": "boolean" },
+        "canEditAcademic": { "type": "boolean" },
+        "canEditStudents": { "type": "boolean" },
+        "canEditOffice": { "type": "boolean" },
+        "canApproveDocuments": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 120 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "role",
+        "label",
+        "description",
+        "allowedMenus",
+        "canManageSettings",
+        "canManageAccounts",
+        "canManagePermissions",
+        "canEditAcademic",
+        "canEditStudents",
+        "canEditOffice",
+        "canApproveDocuments",
+        "updatedBy",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1352,6 +1496,22 @@
     "/schools/{schoolId}/extracurriculars/{ekskulId}": {
       "schema": { "$ref": "#/entities/Extracurricular" },
       "description": "Koleksi master kegiatan ekstrakurikuler, pembina, dan daftar anggota peserta didik"
+    },
+    "/schools/{schoolId}/academicData/{entryId}": {
+      "schema": { "$ref": "#/entities/AcademicDataDoc" },
+      "description": "Koleksi pembagian tugas mengajar, perangkat pembelajaran, jadwal pelajaran, dan e-Rapor siswa"
+    },
+    "/schools/{schoolId}/studentAffairs/{entryId}": {
+      "schema": { "$ref": "#/entities/StudentAffairDoc" },
+      "description": "Koleksi pendaftaran PPDB/SPMB, prestasi & pembinaan siswa, serta data tracer alumni"
+    },
+    "/schools/{schoolId}/eduCalendar/{eventId}": {
+      "schema": { "$ref": "#/entities/EduCalendarDoc" },
+      "description": "Koleksi agenda kalender pendidikan sekolah"
+    },
+    "/schools/{schoolId}/rolePermissions/{roleId}": {
+      "schema": { "$ref": "#/entities/RolePermissionDoc" },
+      "description": "Koleksi matriks hak akses peran staf sekolah"
     }
   }
 }

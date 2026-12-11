@@ -1,0 +1,230 @@
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import type { StaffRole } from '../src/types/auth.ts';
+import {
+  ALL_MENU_IDS,
+  DEFAULT_ROLE_PERMISSION_PROFILES,
+  type AppMenuId,
+  type RolePermissionMatrix,
+  type RolePermissionProfile,
+} from '../src/types/rolePermissions.ts';
+
+export class RolePermissionStoreError extends Error {
+  statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+const VALID_MENU_SET = new Set<string>(ALL_MENU_IDS);
+const STAFF_ROLES: StaffRole[] = [
+  'OPERATOR',
+  'ADMIN_SISTEM',
+  'KEPALA_SEKOLAH',
+  'TATA_USAHA',
+  'GURU',
+];
+
+function cloneDefaultProfile(role: StaffRole): RolePermissionProfile {
+  const def = DEFAULT_ROLE_PERMISSION_PROFILES[role];
+  return {
+    ...def,
+    allowedMenus: [...def.allowedMenus],
+  };
+}
+
+function sanitizeProfile(
+  role: StaffRole,
+  raw: Partial<RolePermissionProfile> | undefined
+): RolePermissionProfile {
+  const def = cloneDefaultProfile(role);
+  if (!raw || typeof raw !== 'object') return def;
+
+  const allowedMenus = Array.isArray(raw.allowedMenus)
+    ? Array.from(
+        new Set(
+          raw.allowedMenus
+            .map((m) => String(m ?? '').trim())
+            .filter((m): m is AppMenuId => VALID_MENU_SET.has(m))
+        )
+      )
+    : def.allowedMenus;
+
+  // Keep OPERATOR and ADMIN_SISTEM protected from locking themselves out of Settings & Hak Akses
+  if (role === 'OPERATOR' || role === 'ADMIN_SISTEM') {
+    if (!allowedMenus.includes('pengaturan')) allowedMenus.push('pengaturan');
+    if (!allowedMenus.includes('hak-akses')) allowedMenus.push('hak-akses');
+    if (!allowedMenus.includes('manajemen-akun-guru')) {
+      allowedMenus.push('manajemen-akun-guru');
+    }
+  }
+
+  return {
+    role,
+    label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim().slice(0, 80) : def.label,
+    description:
+      typeof raw.description === 'string' && raw.description.trim()
+        ? raw.description.trim().slice(0, 240)
+        : def.description,
+    allowedMenus,
+    canManageSettings:
+      role === 'OPERATOR' || role === 'ADMIN_SISTEM'
+        ? true
+        : Boolean(raw.canManageSettings ?? def.canManageSettings),
+    canManageAccounts:
+      role === 'OPERATOR' || role === 'ADMIN_SISTEM'
+        ? true
+        : Boolean(raw.canManageAccounts ?? def.canManageAccounts),
+    canManagePermissions:
+      role === 'OPERATOR' || role === 'ADMIN_SISTEM'
+        ? true
+        : Boolean(raw.canManagePermissions ?? def.canManagePermissions),
+    canEditAcademic: Boolean(raw.canEditAcademic ?? def.canEditAcademic),
+    canEditStudents: Boolean(raw.canEditStudents ?? def.canEditStudents),
+    canEditOffice: Boolean(raw.canEditOffice ?? def.canEditOffice),
+    canApproveDocuments: Boolean(raw.canApproveDocuments ?? def.canApproveDocuments),
+  };
+}
+
+export function createRolePermissionStore(storageDir: string) {
+  const dataFile = path.resolve(storageDir, 'role-permissions.json');
+
+  function ensureDir(): void {
+    if (!fs.existsSync(storageDir)) {
+      fs.mkdirSync(storageDir, { recursive: true });
+    }
+  }
+
+  function createDefaultMatrix(): RolePermissionMatrix {
+    return {
+      roles: {
+        OPERATOR: cloneDefaultProfile('OPERATOR'),
+        ADMIN_SISTEM: cloneDefaultProfile('ADMIN_SISTEM'),
+        KEPALA_SEKOLAH: cloneDefaultProfile('KEPALA_SEKOLAH'),
+        TATA_USAHA: cloneDefaultProfile('TATA_USAHA'),
+        GURU: cloneDefaultProfile('GURU'),
+      },
+      updatedAt: '',
+      updatedBy: '',
+    };
+  }
+
+  function readMatrix(): RolePermissionMatrix {
+    ensureDir();
+    if (!fs.existsSync(dataFile)) {
+      return createDefaultMatrix();
+    }
+    try {
+      const raw = fs.readFileSync(dataFile, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<RolePermissionMatrix>;
+      const roles = createDefaultMatrix().roles;
+      for (const r of STAFF_ROLES) {
+        roles[r] = sanitizeProfile(r, parsed.roles?.[r]);
+      }
+      return {
+        roles,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+        updatedBy: typeof parsed.updatedBy === 'string' ? parsed.updatedBy : '',
+      };
+    } catch {
+      return createDefaultMatrix();
+    }
+  }
+
+  function writeAtomic(matrix: RolePermissionMatrix): void {
+    ensureDir();
+    const tmp = `${dataFile}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(matrix, null, 2), 'utf-8');
+    fs.renameSync(tmp, dataFile);
+  }
+
+  function getMatrix(): RolePermissionMatrix {
+    return readMatrix();
+  }
+
+  function getProfileForRole(role: string): RolePermissionProfile | null {
+    if (!STAFF_ROLES.includes(role as StaffRole)) return null;
+    const matrix = readMatrix();
+    return matrix.roles[role as StaffRole];
+  }
+
+  function canAccessMenu(role: string, menuId: AppMenuId): boolean {
+    if (role === 'OPERATOR' || role === 'ADMIN_SISTEM') return true;
+    const profile = getProfileForRole(role);
+    if (!profile) return false;
+    return profile.allowedMenus.includes(menuId);
+  }
+
+  function updateRoleProfile(
+    role: StaffRole,
+    input: Partial<RolePermissionProfile>,
+    actorName: string
+  ): RolePermissionMatrix {
+    if (!STAFF_ROLES.includes(role)) {
+      throw new RolePermissionStoreError(400, 'Peran pengguna tidak valid.');
+    }
+    const matrix = readMatrix();
+    matrix.roles[role] = sanitizeProfile(role, {
+      ...matrix.roles[role],
+      ...input,
+      role,
+    });
+    matrix.updatedAt = new Date().toISOString();
+    matrix.updatedBy = actorName.trim().slice(0, 120) || 'Admin';
+    writeAtomic(matrix);
+    return matrix;
+  }
+
+  function resetRoleToDefault(
+    role: StaffRole,
+    actorName: string
+  ): RolePermissionMatrix {
+    if (!STAFF_ROLES.includes(role)) {
+      throw new RolePermissionStoreError(400, 'Peran pengguna tidak valid.');
+    }
+    const matrix = readMatrix();
+    matrix.roles[role] = cloneDefaultProfile(role);
+    matrix.updatedAt = new Date().toISOString();
+    matrix.updatedBy = actorName.trim().slice(0, 120) || 'Admin';
+    writeAtomic(matrix);
+    return matrix;
+  }
+
+  function restoreFromCloud(
+    incoming: Partial<RolePermissionMatrix> | undefined
+  ): number {
+    if (!incoming || typeof incoming !== 'object' || !incoming.roles) {
+      return 0;
+    }
+    const current = readMatrix();
+    const incomingTime = Date.parse(incoming.updatedAt || '') || 0;
+    const currentTime = Date.parse(current.updatedAt || '') || 0;
+    if (current.updatedAt && incomingTime <= currentTime) {
+      return 0;
+    }
+    const next = createDefaultMatrix();
+    for (const r of STAFF_ROLES) {
+      next.roles[r] = sanitizeProfile(r, incoming.roles[r]);
+    }
+    next.updatedAt =
+      typeof incoming.updatedAt === 'string' && incoming.updatedAt
+        ? incoming.updatedAt
+        : new Date().toISOString();
+    next.updatedBy =
+      typeof incoming.updatedBy === 'string' ? incoming.updatedBy : 'Cloud';
+    writeAtomic(next);
+    return 1;
+  }
+
+  return {
+    getMatrix,
+    getProfileForRole,
+    canAccessMenu,
+    updateRoleProfile,
+    resetRoleToDefault,
+    restoreFromCloud,
+  };
+}

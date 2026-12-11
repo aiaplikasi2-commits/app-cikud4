@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AdminAvatarIcon } from './MenuIcons';
 import type { AuthUser, ClassOptionItem, PublicSchoolInfo } from '../types/auth';
+import type { AppMenuId } from '../types/rolePermissions';
 import type { SchoolSettings } from '../types/settings';
 import type { TeacherInputPayload, TeacherRecord } from '../types/teacher';
 import {
@@ -38,29 +39,15 @@ import { AppGuideModal } from './AppGuidePanel';
 import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 export type BottomTabId = 'profil';
-export type AppNavigationTarget =
-  | 'pengaturan'
-  | 'manajemen-akun-guru'
-  | 'siswa'
-  | 'nipd-validasi'
-  | 'tanpa-nipd'
-  | 'mutasi-siswa'
-  | 'pengumuman'
-  | 'papan-pengumuman'
-  | 'link-terkait'
-  | 'absen-siswa'
-  | 'guru'
-  | 'tendik'
-  | 'surat'
-  | 'sppd'
-  | 'proposal'
-  | 'notulen-rapat'
-  | 'agenda-harian'
-  | 'laporan'
-  | 'sarpras'
-  | 'layanan-arsip'
-  | 'notifikasi-admin'
-  | 'profil';
+export type AppNavigationTarget = AppMenuId | 'profil';
+
+const STAFF_ROLE_LABELS: Record<string, string> = {
+  OPERATOR: 'Operator Sekolah',
+  ADMIN_SISTEM: 'Admin Sistem',
+  KEPALA_SEKOLAH: 'Kepala Sekolah',
+  TATA_USAHA: 'Tata Usaha',
+  GURU: 'Guru',
+};
 
 interface BottomTabViewsProps {
   tab: BottomTabId;
@@ -68,6 +55,7 @@ interface BottomTabViewsProps {
   school: PublicSchoolInfo;
   settings?: SchoolSettings;
   unreadNotifCount?: number;
+  canViewNotifications?: boolean;
   onBackHome: () => void;
   onNavigate?: (target: AppNavigationTarget) => void;
   onPasswordChanged: (updatedUser: AuthUser) => void;
@@ -136,6 +124,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   user,
   school,
   unreadNotifCount = 0,
+  canViewNotifications,
   onBackHome,
   onNavigate,
   onPasswordChanged,
@@ -143,7 +132,13 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   onLogout,
   loggingOut = false,
 }) => {
-  const isOperator = user.role === 'OPERATOR';
+  const isGuru = user.role === 'GURU';
+  const roleLabel = STAFF_ROLE_LABELS[user.role] || 'Staf Sekolah';
+  const canSeeNotif =
+    canViewNotifications ??
+    (user.role === 'OPERATOR' ||
+      user.role === 'ADMIN_SISTEM' ||
+      user.role === 'KEPALA_SEKOLAH');
 
   // Profil Account + Linked Teacher Biodata state
   const [profileLoading, setProfileLoading] = useState(true);
@@ -191,7 +186,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
     const rows: Array<[string, string]> = [
       ['Nama Lengkap', fullName || user.fullName],
       ['Username', user.username],
-      ['Peran', isOperator ? 'Operator / Admin' : 'Guru'],
+      ['Peran', roleLabel],
       ['NIP', nip || user.nip || '-'],
       ['Email', email || user.email || '-'],
       ['Sekolah', school.schoolName || '-'],
@@ -241,7 +236,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
         lines: [
           `Nama: ${fullName || user.fullName}`,
           `Username: ${user.username}`,
-          `Peran: ${isOperator ? 'Operator / Admin' : 'Guru'}`,
+          `Peran: ${roleLabel}`,
           `NIP: ${nip || user.nip || '-'}`,
           `Email: ${email || user.email || '-'}`,
         ],
@@ -273,7 +268,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   }, []);
 
   const loadClassOptions = useCallback(async () => {
-    if (isOperator) return;
+    if (!isGuru) return;
     setClassOptionsLoading(true);
     try {
       const options = await fetchClassOptions();
@@ -283,14 +278,14 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
     } finally {
       setClassOptionsLoading(false);
     }
-  }, [isOperator]);
+  }, [isGuru]);
 
   useEffect(() => {
     loadDetailedProfile();
-    if (!isOperator) {
+    if (isGuru) {
       loadClassOptions();
     }
-  }, [isOperator, loadDetailedProfile, loadClassOptions]);
+  }, [isGuru, loadDetailedProfile, loadClassOptions]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -454,7 +449,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
       <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            {isOperator ? (
+            {!isGuru ? (
               <AdminAvatarIcon className="w-11 h-11 shrink-0" />
             ) : (
               <div className="w-11 h-11 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center shrink-0">
@@ -466,7 +461,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
                 {user.fullName}
               </h2>
               <p className="text-xs text-slate-500 truncate">
-                {isOperator ? 'Operator / Admin' : 'Guru'} · {user.username}
+                {roleLabel} · {user.username}
               </p>
             </div>
           </div>
@@ -495,7 +490,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
               <BookOpen className="w-3.5 h-3.5 shrink-0" />
               <span>Panduan</span>
             </button>
-            {isOperator && onNavigate && (
+            {canSeeNotif && onNavigate && (
               <button
                 type="button"
                 onClick={() => onNavigate('notifikasi-admin')}
@@ -548,9 +543,9 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
           </div>
           <div>
             <span className="text-slate-500 block">
-              {!isOperator ? 'Kelas yang Dipegang' : 'Kota'}
+              {isGuru ? 'Kelas yang Dipegang' : 'Kota'}
             </span>
-            {!isOperator ? (
+            {isGuru ? (
               <span className="font-bold text-[#17325C]">
                 {user.assignedClass || 'Belum dipilih'}
               </span>
@@ -1021,7 +1016,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
         </form>
       </section>
 
-      {!isOperator && (
+      {isGuru && (
         <section className="rounded-2xl bg-white border border-slate-200/90 p-4 sm:p-5 space-y-3.5">
           <div className="flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-[#1D63D8]" />

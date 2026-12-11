@@ -1,4 +1,20 @@
-export type UserRole = 'OPERATOR' | 'GURU' | 'SISWA' | 'DASHBOARD_INFO';
+import type { RolePermissionProfile } from './rolePermissions';
+
+export type UserRole =
+  | 'OPERATOR'
+  | 'ADMIN_SISTEM'
+  | 'KEPALA_SEKOLAH'
+  | 'TATA_USAHA'
+  | 'GURU'
+  | 'SISWA'
+  | 'DASHBOARD_INFO';
+
+export type StaffRole =
+  | 'OPERATOR'
+  | 'ADMIN_SISTEM'
+  | 'KEPALA_SEKOLAH'
+  | 'TATA_USAHA'
+  | 'GURU';
 
 export type AccountStatus = 'ACTIVE' | 'INACTIVE';
 
@@ -16,6 +32,22 @@ export interface AuthUser {
   assignedClass?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface StaffAccount {
+  id: string;
+  fullName: string;
+  nip: string;
+  username: string;
+  email: string;
+  role: StaffRole;
+  status: AccountStatus;
+  mustChangePassword?: boolean;
+  teacherRecordId?: string | null;
+  assignedClass?: string;
+  createdAt: string;
+  updatedAt: string;
+  deactivatedAt: string | null;
 }
 
 export interface TeacherAccount {
@@ -79,6 +111,7 @@ export interface AuthStatusResponse {
   needsInitialSetup: boolean;
   authenticated: boolean;
   user: AuthUser | null;
+  permissions?: RolePermissionProfile | null;
   school: PublicSchoolInfo;
   cloudSync?: CloudSyncStatus;
 }

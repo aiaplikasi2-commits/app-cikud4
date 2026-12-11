@@ -7,6 +7,8 @@ import type {
   CloudSyncStatus,
   ForgotPasswordResponse,
   ResetTokenValidationResponse,
+  StaffAccount,
+  StaffRole,
   TeacherAccount,
 } from '../types/auth';
 import type { TeacherInputPayload, TeacherRecord } from '../types/teacher';
@@ -578,6 +580,135 @@ export async function deleteTeacherAccount(id: string): Promise<void> {
   await deleteAccountFromCloud(id);
 }
 
+// =========================================================================
+// Manajemen Akun Staf Multi-Peran (Operator, Admin, Kepsek, TU, Guru)
+// =========================================================================
+
+export async function listStaffAccounts(role?: string): Promise<StaffAccount[]> {
+  const qs = role && role !== 'ALL' ? `?role=${encodeURIComponent(role)}` : '';
+  const response = await apiFetch(`/api/staff-accounts${qs}`, {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  const data = await readJsonSafe<{ accounts: StaffAccount[] }>(
+    response,
+    'Gagal memuat daftar akun pengguna.'
+  );
+  return data.accounts;
+}
+
+export async function createStaffAccount(payload: {
+  fullName: string;
+  nip?: string;
+  username: string;
+  email?: string;
+  password: string;
+  confirmPassword: string;
+  role: StaffRole;
+  status: AccountStatus;
+  teacherRecordId?: string | null;
+  assignedClass?: string;
+}): Promise<StaffAccount> {
+  const response = await apiFetch('/api/staff-accounts', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<{ account: StaffAccount }>(
+    response,
+    'Gagal membuat akun pengguna baru.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return data.account;
+}
+
+export async function updateStaffAccount(
+  id: string,
+  payload: {
+    fullName: string;
+    nip?: string;
+    username: string;
+    email?: string;
+    role: StaffRole;
+    status: AccountStatus;
+    assignedClass?: string;
+  }
+): Promise<StaffAccount> {
+  const response = await apiFetch(`/api/staff-accounts/${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<{ account: StaffAccount }>(
+    response,
+    'Gagal memperbarui akun pengguna.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return data.account;
+}
+
+export async function resetStaffPassword(
+  id: string,
+  payload: {
+    password: string;
+    confirmPassword: string;
+    mustChangePassword?: boolean;
+  }
+): Promise<StaffAccount> {
+  const response = await apiFetch(
+    `/api/staff-accounts/${encodeURIComponent(id)}/reset-password`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await readJsonSafe<{ account: StaffAccount }>(
+    response,
+    'Gagal mereset password akun.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return data.account;
+}
+
+export async function updateStaffStatus(
+  id: string,
+  status: AccountStatus
+): Promise<StaffAccount> {
+  const response = await apiFetch(
+    `/api/staff-accounts/${encodeURIComponent(id)}/status`,
+    {
+      method: 'PATCH',
+      credentials: 'include',
+      headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status }),
+    }
+  );
+  const data = await readJsonSafe<{ account: StaffAccount }>(
+    response,
+    'Gagal mengubah status akun.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders());
+  return data.account;
+}
+
+export async function deleteStaffAccount(id: string): Promise<void> {
+  const response = await apiFetch(`/api/staff-accounts/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  await readJsonSafe<{ ok: boolean }>(
+    response,
+    'Gagal menghapus akun pengguna.'
+  );
+  await deleteAccountFromCloud(id);
+}
+
 export interface ServerCloudSyncResponse {
   connected: boolean;
   reason: CloudSyncStatus['reason'];
@@ -670,6 +801,11 @@ const RECOGNIZED_BACKUP_KEYS = [
   'sarpras',
   'schoolOps',
   'schoolDocFiles',
+  'extracurriculars',
+  'academicData',
+  'studentAffairs',
+  'eduCalendar',
+  'rolePermissions',
 ] as const;
 
 export function countBackupRecords(raw: unknown): BackupSummaryCounts {

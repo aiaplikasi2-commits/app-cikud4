@@ -391,7 +391,12 @@ export function createTeacherStore(storageDir: string) {
       linkedAccountUsername: linked ? linked.username : null,
       linkedAccountStatus: linked ? linked.status : null,
     };
-    return role === 'OPERATOR' ? enriched : maskTeacherForNonOperator(enriched);
+    return role === 'OPERATOR' ||
+      role === 'ADMIN_SISTEM' ||
+      role === 'KEPALA_SEKOLAH' ||
+      role === 'TATA_USAHA'
+      ? enriched
+      : maskTeacherForNonOperator(enriched);
   }
 
   function validateUniqueIdentifiers(

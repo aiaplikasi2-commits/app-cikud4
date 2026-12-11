@@ -122,6 +122,32 @@ import {
   sanitizeNotulenPaperSize,
   sanitizeNotulenParticipants,
 } from './notulenStore.ts';
+import type { UserRole, StaffRole } from '../src/types/auth.ts';
+import type {
+  AcademicStoreSnapshot,
+  LearningMaterialRecord,
+  LessonScheduleRecord,
+  StudentRaporRecord,
+  TeachingAssignmentRecord,
+} from '../src/types/academic.ts';
+import type {
+  AlumniRecord,
+  PpdbRegistrationRecord,
+  StudentAchievementRecord,
+  StudentAffairsStoreSnapshot,
+} from '../src/types/studentAffairs.ts';
+import type {
+  EduCalendarCategory,
+  EduCalendarEventRecord,
+  EduCalendarStoreSnapshot,
+} from '../src/types/calendar.ts';
+import {
+  ALL_MENU_IDS,
+  DEFAULT_ROLE_PERMISSION_PROFILES,
+  type AppMenuId,
+  type RolePermissionMatrix,
+  type RolePermissionProfile,
+} from '../src/types/rolePermissions.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -180,6 +206,10 @@ export interface BridgeSnapshotPayload {
   nipdHistory?: NipdHistorySnapshot;
   proposals?: ProposalRecord[];
   notulen?: NotulenRecord[];
+  academicData?: AcademicStoreSnapshot;
+  studentAffairs?: StudentAffairsStoreSnapshot;
+  eduCalendar?: EduCalendarStoreSnapshot;
+  rolePermissions?: RolePermissionMatrix;
 }
 
 export interface BridgeRestoreIncoming {
@@ -208,6 +238,10 @@ export interface BridgeRestoreIncoming {
   nipdHistory?: NipdHistorySnapshot;
   proposals?: ProposalRecord[];
   notulen?: NotulenRecord[];
+  academicData?: AcademicStoreSnapshot;
+  studentAffairs?: StudentAffairsStoreSnapshot;
+  eduCalendar?: EduCalendarStoreSnapshot;
+  rolePermissions?: RolePermissionMatrix;
 }
 
 export interface BridgeSyncResult {
@@ -406,11 +440,15 @@ function buildAccountPayload(
     username: cut(account.username, 60) || 'user',
     email: cut(account.email, 150),
     role:
-      account.role === 'OPERATOR'
-        ? 'OPERATOR'
-        : account.role === 'SISWA'
-          ? 'SISWA'
-          : 'GURU',
+      account.role === 'OPERATOR' ||
+      account.role === 'ADMIN_SISTEM' ||
+      account.role === 'KEPALA_SEKOLAH' ||
+      account.role === 'TATA_USAHA' ||
+      account.role === 'GURU' ||
+      account.role === 'SISWA' ||
+      account.role === 'DASHBOARD_INFO'
+        ? account.role
+        : 'GURU',
     status: account.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     mustChangePassword: Boolean(account.mustChangePassword),
     teacherRecordId: cut(account.teacherRecordId, 128),
@@ -1561,12 +1599,17 @@ function fromCloudAccountDoc(data: DocumentData): StoredUserRecord {
     nip: String(data.nip ?? ''),
     username: String(data.username ?? ''),
     email: String(data.email ?? ''),
-    role:
-      data.role === 'OPERATOR'
-        ? 'OPERATOR'
-        : data.role === 'SISWA'
-          ? 'SISWA'
-          : 'GURU',
+    role: (
+      data.role === 'OPERATOR' ||
+      data.role === 'ADMIN_SISTEM' ||
+      data.role === 'KEPALA_SEKOLAH' ||
+      data.role === 'TATA_USAHA' ||
+      data.role === 'GURU' ||
+      data.role === 'SISWA' ||
+      data.role === 'DASHBOARD_INFO'
+        ? data.role
+        : 'GURU'
+    ) as UserRole,
     status: data.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
     mustChangePassword: Boolean(data.mustChangePassword),
     teacherRecordId:
@@ -3336,6 +3379,203 @@ function fromCloudNotulenDoc(data: DocumentData): NotulenRecord | null {
   };
 }
 
+const VALID_APP_MENUS = new Set<string>(ALL_MENU_IDS);
+const VALID_STAFF_ROLE_KEYS: StaffRole[] = [
+  'OPERATOR',
+  'ADMIN_SISTEM',
+  'KEPALA_SEKOLAH',
+  'TATA_USAHA',
+  'GURU',
+];
+
+function buildAcademicEntryPayload(
+  kind: 'TEACHING_ASSIGNMENT' | 'LEARNING_MATERIAL' | 'LESSON_SCHEDULE' | 'RAPOR_ENTRY',
+  item: { id: string; academicYear: string; semester: string; updatedAt: string; createdAt?: string },
+  title: string,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  let payloadJson = JSON.stringify(item);
+  if (payloadJson.length > 90000) {
+    payloadJson = payloadJson.slice(0, 90000);
+  }
+  return {
+    ownerUid,
+    id: cut(item.id, 128),
+    kind,
+    academicYear: cut(item.academicYear, 40) || '2026/2027',
+    semester: item.semester === 'Genap' ? 'Genap' : 'Ganjil',
+    title: cut(title, 200) || kind,
+    payloadJson,
+    clientCreatedAt: cut(item.createdAt || item.updatedAt, 64),
+    clientUpdatedAt: cut(item.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function parseJsonRecord<T>(raw: unknown): T | null {
+  try {
+    const parsed = JSON.parse(String(raw ?? ''));
+    return parsed && typeof parsed === 'object' ? (parsed as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildStudentAffairPayload(
+  kind: 'PPDB' | 'ACHIEVEMENT' | 'ALUMNI',
+  item: { id: string; createdAt?: string; updatedAt: string },
+  academicYear: string,
+  status: string,
+  title: string,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  let payloadJson = JSON.stringify(item);
+  if (payloadJson.length > 90000) {
+    payloadJson = payloadJson.slice(0, 90000);
+  }
+  return {
+    ownerUid,
+    id: cut(item.id, 128),
+    kind,
+    academicYear: cut(academicYear, 40),
+    status: cut(status, 60),
+    title: cut(title, 200) || kind,
+    payloadJson,
+    clientCreatedAt: cut(item.createdAt || item.updatedAt, 64),
+    clientUpdatedAt: cut(item.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function sanitizeCloudCalendarCategory(val: unknown): EduCalendarCategory {
+  if (
+    val === 'HARI_EFEKTIF' ||
+    val === 'LIBUR_NASIONAL' ||
+    val === 'LIBUR_SEMESTER' ||
+    val === 'UJIAN_PENILAIAN' ||
+    val === 'KEGIATAN_SEKOLAH' ||
+    val === 'RAPAT_DINAS'
+  ) {
+    return val;
+  }
+  return 'KEGIATAN_SEKOLAH';
+}
+
+function buildEduCalendarPayload(
+  ev: EduCalendarEventRecord,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(ev.id, 128),
+    academicYear: cut(ev.academicYear, 40) || '2026/2027',
+    semester: ev.semester === 'Ganjil' || ev.semester === 'Genap' ? ev.semester : 'Semua',
+    title: cut(ev.title, 200) || 'Agenda Kalender',
+    startDate: cut(ev.startDate, 20),
+    endDate: cut(ev.endDate || ev.startDate, 20),
+    category: sanitizeCloudCalendarCategory(ev.category),
+    syncToAgenda: Boolean(ev.syncToAgenda),
+    linkedAgendaId: cut(ev.linkedAgendaId, 128),
+    description: cut(ev.description, 1000),
+    clientCreatedAt: cut(ev.createdAt, 64),
+    clientUpdatedAt: cut(ev.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudEduCalendarDoc(data: DocumentData): EduCalendarEventRecord | null {
+  const id = String(data.id ?? '').trim();
+  const title = String(data.title ?? '').trim();
+  const startDate = String(data.startDate ?? '').trim();
+  if (!id || !title || !startDate) return null;
+  return {
+    id,
+    academicYear: String(data.academicYear ?? '2026/2027'),
+    semester: data.semester === 'Ganjil' || data.semester === 'Genap' ? data.semester : 'Semua',
+    title,
+    startDate,
+    endDate: String(data.endDate ?? startDate) || startDate,
+    category: sanitizeCloudCalendarCategory(data.category),
+    syncToAgenda: Boolean(data.syncToAgenda),
+    linkedAgendaId:
+      typeof data.linkedAgendaId === 'string' && data.linkedAgendaId.trim()
+        ? data.linkedAgendaId.trim()
+        : null,
+    description: String(data.description ?? ''),
+    createdAt: String(data.clientCreatedAt ?? ''),
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+  };
+}
+
+function buildRolePermissionPayload(
+  profile: RolePermissionProfile,
+  meta: { updatedAt: string; updatedBy: string },
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: profile.role,
+    role: profile.role,
+    label: cut(profile.label, 80),
+    description: cut(profile.description, 240),
+    allowedMenus: (Array.isArray(profile.allowedMenus) ? profile.allowedMenus : []).filter((m) =>
+      VALID_APP_MENUS.has(m)
+    ),
+    canManageSettings: Boolean(profile.canManageSettings),
+    canManageAccounts: Boolean(profile.canManageAccounts),
+    canManagePermissions: Boolean(profile.canManagePermissions),
+    canEditAcademic: Boolean(profile.canEditAcademic),
+    canEditStudents: Boolean(profile.canEditStudents),
+    canEditOffice: Boolean(profile.canEditOffice),
+    canApproveDocuments: Boolean(profile.canApproveDocuments),
+    updatedBy: cut(meta.updatedBy, 120),
+    clientUpdatedAt: cut(meta.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
+function fromCloudRolePermissionDoc(
+  data: DocumentData
+): { profile: RolePermissionProfile; updatedAt: string; updatedBy: string } | null {
+  const role = String(data.role ?? data.id ?? '').trim() as StaffRole;
+  if (!VALID_STAFF_ROLE_KEYS.includes(role)) return null;
+  const def = DEFAULT_ROLE_PERMISSION_PROFILES[role];
+  const allowedMenus = Array.isArray(data.allowedMenus)
+    ? Array.from(
+        new Set(
+          data.allowedMenus
+            .map((m) => String(m ?? '').trim())
+            .filter((m): m is AppMenuId => VALID_APP_MENUS.has(m))
+        )
+      )
+    : [...def.allowedMenus];
+  return {
+    profile: {
+      role,
+      label: String(data.label ?? '').trim() || def.label,
+      description: String(data.description ?? '').trim() || def.description,
+      allowedMenus,
+      canManageSettings: Boolean(data.canManageSettings ?? def.canManageSettings),
+      canManageAccounts: Boolean(data.canManageAccounts ?? def.canManageAccounts),
+      canManagePermissions: Boolean(data.canManagePermissions ?? def.canManagePermissions),
+      canEditAcademic: Boolean(data.canEditAcademic ?? def.canEditAcademic),
+      canEditStudents: Boolean(data.canEditStudents ?? def.canEditStudents),
+      canEditOffice: Boolean(data.canEditOffice ?? def.canEditOffice),
+      canApproveDocuments: Boolean(data.canApproveDocuments ?? def.canApproveDocuments),
+    },
+    updatedAt: String(data.clientUpdatedAt ?? ''),
+    updatedBy: String(data.updatedBy ?? ''),
+  };
+}
+
 export function createFirestoreBridge(deps: {
   getSnapshot: () => BridgeSnapshotPayload;
   applyIncomingRestore: (incoming: BridgeRestoreIncoming) => number;
@@ -3427,6 +3667,10 @@ export function createFirestoreBridge(deps: {
         proposalsMap,
         notulenMap,
         extracurricularsMap,
+        academicDataMap,
+        studentAffairsMap,
+        eduCalendarMap,
+        rolePermissionsMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -3454,6 +3698,10 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'proposals'),
         fetchCollectionMap(db, 'notulen'),
         fetchCollectionMap(db, 'extracurriculars'),
+        fetchCollectionMap(db, 'academicData'),
+        fetchCollectionMap(db, 'studentAffairs'),
+        fetchCollectionMap(db, 'eduCalendar'),
+        fetchCollectionMap(db, 'rolePermissions'),
       ]);
 
       let restoredCount = 0;
@@ -3723,6 +3971,78 @@ export function createFirestoreBridge(deps: {
           if (parsed) notulen.push(parsed);
         });
 
+        const teachingAssignments: TeachingAssignmentRecord[] = [];
+        const learningMaterials: LearningMaterialRecord[] = [];
+        const schedules: LessonScheduleRecord[] = [];
+        const raporEntries: StudentRaporRecord[] = [];
+        academicDataMap.forEach((val) => {
+          const kind = String(val.kind ?? '');
+          if (kind === 'TEACHING_ASSIGNMENT') {
+            const p = parseJsonRecord<TeachingAssignmentRecord>(val.payloadJson);
+            if (p?.id) teachingAssignments.push(p);
+          } else if (kind === 'LEARNING_MATERIAL') {
+            const p = parseJsonRecord<LearningMaterialRecord>(val.payloadJson);
+            if (p?.id) learningMaterials.push(p);
+          } else if (kind === 'LESSON_SCHEDULE') {
+            const p = parseJsonRecord<LessonScheduleRecord>(val.payloadJson);
+            if (p?.id) schedules.push(p);
+          } else if (kind === 'RAPOR_ENTRY') {
+            const p = parseJsonRecord<StudentRaporRecord>(val.payloadJson);
+            if (p?.id) raporEntries.push(p);
+          }
+        });
+
+        const ppdbRegistrations: PpdbRegistrationRecord[] = [];
+        const studentAchievements: StudentAchievementRecord[] = [];
+        const alumniRecords: AlumniRecord[] = [];
+        studentAffairsMap.forEach((val) => {
+          const kind = String(val.kind ?? '');
+          if (kind === 'PPDB') {
+            const p = parseJsonRecord<PpdbRegistrationRecord>(val.payloadJson);
+            if (p?.id) ppdbRegistrations.push(p);
+          } else if (kind === 'ACHIEVEMENT') {
+            const p = parseJsonRecord<StudentAchievementRecord>(val.payloadJson);
+            if (p?.id) studentAchievements.push(p);
+          } else if (kind === 'ALUMNI') {
+            const p = parseJsonRecord<AlumniRecord>(val.payloadJson);
+            if (p?.id) alumniRecords.push(p);
+          }
+        });
+
+        const eduCalendarEvents: EduCalendarEventRecord[] = [];
+        eduCalendarMap.forEach((val) => {
+          const parsed = fromCloudEduCalendarDoc(val);
+          if (parsed) eduCalendarEvents.push(parsed);
+        });
+
+        let cloudRolePermissions: RolePermissionMatrix | undefined = undefined;
+        if (rolePermissionsMap.size > 0) {
+          const rolesMap: Record<StaffRole, RolePermissionProfile> = {
+            OPERATOR: { ...DEFAULT_ROLE_PERMISSION_PROFILES.OPERATOR },
+            ADMIN_SISTEM: { ...DEFAULT_ROLE_PERMISSION_PROFILES.ADMIN_SISTEM },
+            KEPALA_SEKOLAH: { ...DEFAULT_ROLE_PERMISSION_PROFILES.KEPALA_SEKOLAH },
+            TATA_USAHA: { ...DEFAULT_ROLE_PERMISSION_PROFILES.TATA_USAHA },
+            GURU: { ...DEFAULT_ROLE_PERMISSION_PROFILES.GURU },
+          };
+          let latestRpUpdatedAt = '';
+          let latestRpUpdatedBy = '';
+          rolePermissionsMap.forEach((val) => {
+            const parsed = fromCloudRolePermissionDoc(val);
+            if (parsed) {
+              rolesMap[parsed.profile.role] = parsed.profile;
+              if (parsed.updatedAt > latestRpUpdatedAt) {
+                latestRpUpdatedAt = parsed.updatedAt;
+                latestRpUpdatedBy = parsed.updatedBy;
+              }
+            }
+          });
+          cloudRolePermissions = {
+            roles: rolesMap,
+            updatedAt: latestRpUpdatedAt,
+            updatedBy: latestRpUpdatedBy,
+          };
+        }
+
         const incomingSettings: SchoolSettings = {
           identity: {
             schoolName: String(sd.schoolName ?? ''),
@@ -3800,6 +4120,19 @@ export function createFirestoreBridge(deps: {
           },
           proposals,
           notulen,
+          academicData: {
+            teachingAssignments,
+            learningMaterials,
+            schedules,
+            raporEntries,
+          },
+          studentAffairs: {
+            ppdbRegistrations,
+            studentAchievements,
+            alumniRecords,
+          },
+          eduCalendar: { events: eduCalendarEvents },
+          rolePermissions: cloudRolePermissions,
         });
       }
 
@@ -3836,7 +4169,16 @@ export function createFirestoreBridge(deps: {
         (snapshot.nipdHistory?.ledger || []).length > 0 ||
         (snapshot.nipdHistory?.audits || []).length > 0 ||
         (snapshot.proposals || []).length > 0 ||
-        (snapshot.notulen || []).length > 0;
+        (snapshot.notulen || []).length > 0 ||
+        (snapshot.academicData?.teachingAssignments || []).length > 0 ||
+        (snapshot.academicData?.learningMaterials || []).length > 0 ||
+        (snapshot.academicData?.schedules || []).length > 0 ||
+        (snapshot.academicData?.raporEntries || []).length > 0 ||
+        (snapshot.studentAffairs?.ppdbRegistrations || []).length > 0 ||
+        (snapshot.studentAffairs?.studentAchievements || []).length > 0 ||
+        (snapshot.studentAffairs?.alumniRecords || []).length > 0 ||
+        (snapshot.eduCalendar?.events || []).length > 0 ||
+        Boolean(snapshot.rolePermissions?.updatedAt);
 
       let pushedCount = 0;
       const existingSchoolData = schoolSnap.exists ? schoolSnap.data() : null;
@@ -4497,6 +4839,159 @@ export function createFirestoreBridge(deps: {
           });
         }
 
+        for (const ta of snapshot.academicData?.teachingAssignments || []) {
+          if (!ta?.id) continue;
+          const prev = academicDataMap.get(ta.id);
+          if (prev && prev.clientUpdatedAt === ta.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(ta.id),
+            data: buildAcademicEntryPayload(
+              'TEACHING_ASSIGNMENT',
+              ta,
+              `${ta.teacherNameSnapshot} - ${ta.subjectName}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const lm of snapshot.academicData?.learningMaterials || []) {
+          if (!lm?.id) continue;
+          const prev = academicDataMap.get(lm.id);
+          if (prev && prev.clientUpdatedAt === lm.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(lm.id),
+            data: buildAcademicEntryPayload(
+              'LEARNING_MATERIAL',
+              lm,
+              lm.title,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const sch of snapshot.academicData?.schedules || []) {
+          if (!sch?.id) continue;
+          const prev = academicDataMap.get(sch.id);
+          if (prev && prev.clientUpdatedAt === sch.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(sch.id),
+            data: buildAcademicEntryPayload(
+              'LESSON_SCHEDULE',
+              sch,
+              `${sch.rombel} - ${sch.subjectName}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const rpr of snapshot.academicData?.raporEntries || []) {
+          if (!rpr?.id) continue;
+          const prev = academicDataMap.get(rpr.id);
+          if (prev && prev.clientUpdatedAt === rpr.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(rpr.id),
+            data: buildAcademicEntryPayload(
+              'RAPOR_ENTRY',
+              rpr,
+              `Rapor ${rpr.rombel} ${rpr.studentId}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const ppdb of snapshot.studentAffairs?.ppdbRegistrations || []) {
+          if (!ppdb?.id) continue;
+          const prev = studentAffairsMap.get(ppdb.id);
+          if (prev && prev.clientUpdatedAt === ppdb.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('studentAffairs').doc(ppdb.id),
+            data: buildStudentAffairPayload(
+              'PPDB',
+              ppdb,
+              ppdb.academicYear,
+              ppdb.status,
+              ppdb.fullName,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const ach of snapshot.studentAffairs?.studentAchievements || []) {
+          if (!ach?.id) continue;
+          const prev = studentAffairsMap.get(ach.id);
+          if (prev && prev.clientUpdatedAt === ach.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('studentAffairs').doc(ach.id),
+            data: buildStudentAffairPayload(
+              'ACHIEVEMENT',
+              ach,
+              ach.eventDate.slice(0, 4),
+              ach.type,
+              ach.title,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const alm of snapshot.studentAffairs?.alumniRecords || []) {
+          if (!alm?.id) continue;
+          const prev = studentAffairsMap.get(alm.id);
+          if (prev && prev.clientUpdatedAt === alm.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('studentAffairs').doc(alm.id),
+            data: buildStudentAffairPayload(
+              'ALUMNI',
+              alm,
+              alm.graduationYear,
+              alm.continuationStatus,
+              `Alumni ${alm.studentId}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const ev of snapshot.eduCalendar?.events || []) {
+          if (!ev?.id || !ev?.title) continue;
+          const prev = eduCalendarMap.get(ev.id);
+          if (prev && prev.clientUpdatedAt === ev.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('eduCalendar').doc(ev.id),
+            data: buildEduCalendarPayload(
+              ev,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        if (snapshot.rolePermissions?.updatedAt) {
+          for (const roleKey of VALID_STAFF_ROLE_KEYS) {
+            const prof = snapshot.rolePermissions.roles[roleKey];
+            if (!prof) continue;
+            const prev = rolePermissionsMap.get(roleKey);
+            if (prev && prev.clientUpdatedAt === snapshot.rolePermissions.updatedAt) continue;
+            ops.push({
+              ref: schoolRef.collection('rolePermissions').doc(roleKey),
+              data: buildRolePermissionPayload(
+                prof,
+                {
+                  updatedAt: snapshot.rolePermissions.updatedAt,
+                  updatedBy: snapshot.rolePermissions.updatedBy,
+                },
+                String(prev?.ownerUid || ownerUid),
+                prev?.createdAt
+              ),
+            });
+          }
+        }
+
         const deleteRefs: DocumentReference[] = [];
         for (const deletedId of deletedNotifSet) {
           if (notificationsMap.has(deletedId)) {
@@ -4899,6 +5394,9 @@ export function createFirestoreBridge(deps: {
     deleteProposal: (id: string) => deleteDoc('proposals', id),
     deleteNotulen: (id: string) => deleteDoc('notulen', id),
     deleteExtracurricular: (id: string) => deleteDoc('extracurriculars', id),
+    deleteAcademicData: (id: string) => deleteDoc('academicData', id),
+    deleteStudentAffair: (id: string) => deleteDoc('studentAffairs', id),
+    deleteCalendarEvent: (id: string) => deleteDoc('eduCalendar', id),
     deleteStudentsBulk,
     deleteAccountsBulk,
   };

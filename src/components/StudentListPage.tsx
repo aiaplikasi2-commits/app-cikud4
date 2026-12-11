@@ -51,6 +51,8 @@ import {
 interface StudentListPageProps {
   userRole: UserRole;
   assignedClass?: string;
+  canEdit?: boolean;
+  canManageMaster?: boolean;
   onOpenProfil?: () => void;
   onBack: () => void;
   onCreateLetterForStudent?: (student: StudentRecord) => void;
@@ -104,6 +106,8 @@ function suggestNextRombel(source: string): string {
 export const StudentListPage: React.FC<StudentListPageProps> = ({
   userRole,
   assignedClass = '',
+  canEdit,
+  canManageMaster,
   onOpenProfil,
   onBack,
   onCreateLetterForStudent,
@@ -111,7 +115,15 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   onNavigateNipdValidation,
   onNavigateNoNipd,
 }) => {
-  const isOperator = userRole === 'OPERATOR';
+  const isGuru = userRole === 'GURU';
+  const isSchoolWide = !isGuru;
+  const allowManageMaster =
+    canManageMaster ??
+    (userRole === 'OPERATOR' ||
+      userRole === 'ADMIN_SISTEM' ||
+      userRole === 'TATA_USAHA');
+  const allowEdit = canEdit ?? (allowManageMaster || isGuru);
+  const isOperator = allowManageMaster;
   const cleanAssignedClass = assignedClass.trim();
 
   const [students, setStudents] = useState<StudentListItem[]>([]);
@@ -830,7 +842,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
       )}
 
       {/* Peringatan Guru belum memilih kelas */}
-      {!isOperator && !cleanAssignedClass && (
+      {isGuru && !cleanAssignedClass && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-900">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
@@ -863,7 +875,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           />
         </div>
 
-        {isOperator ? (
+        {isSchoolWide ? (
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={selectedRombel}
@@ -910,7 +922,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
       ) : visibleStudents.length === 0 ? (
         <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
           <p className="text-sm font-semibold text-slate-700">
-            {!isOperator && !cleanAssignedClass
+            {isGuru && !cleanAssignedClass
               ? 'Pilih kelas yang Anda pegang di Profil untuk melihat siswa.'
               : totalAll === 0
                 ? 'Belum ada data siswa.'
@@ -997,14 +1009,16 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                               <Eye className="w-3.5 h-3.5" />
                               Profil
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(s.id)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              Edit
-                            </button>
+                            {allowEdit && (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(s.id)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                Edit
+                              </button>
+                            )}
                             {isOperator && (
                               <button
                                 type="button"
@@ -1108,14 +1122,16 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                       <Eye className="w-3.5 h-3.5" />
                       Profil
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(s.id)}
-                      className="min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      Edit
-                    </button>
+                    {allowEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(s.id)}
+                        className="min-h-[40px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Edit
+                      </button>
+                    )}
                     {isOperator && (
                       <button
                         type="button"
@@ -1147,7 +1163,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
       )}
 
       {/* Modal Tambah / Edit Siswa */}
-      {formOpen && (isOperator || Boolean(editingStudent)) && (
+      {formOpen && allowEdit && (isOperator || Boolean(editingStudent)) && (
         <StudentFormModal
           existingStudent={editingStudent}
           userRole={userRole}
@@ -1183,12 +1199,16 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                 }
               : undefined
           }
-          onEdit={() => {
-            const target = detailStudent;
-            setDetailStudent(null);
-            setEditingStudent(target);
-            setFormOpen(true);
-          }}
+          onEdit={
+            allowEdit
+              ? () => {
+                  const target = detailStudent;
+                  setDetailStudent(null);
+                  setEditingStudent(target);
+                  setFormOpen(true);
+                }
+              : undefined
+          }
         />
       )}
 

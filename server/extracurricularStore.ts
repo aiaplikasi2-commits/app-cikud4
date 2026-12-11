@@ -142,7 +142,14 @@ export function createExtracurricularStore(storageDir: string) {
     studentRecordId?: string | null;
   }): ExtracurricularActivity[] {
     const all = getAllRaw();
-    if (user.role === 'OPERATOR') return all;
+    if (
+      user.role === 'OPERATOR' ||
+      user.role === 'ADMIN_SISTEM' ||
+      user.role === 'KEPALA_SEKOLAH' ||
+      user.role === 'TATA_USAHA'
+    ) {
+      return all;
+    }
     if (user.role === 'GURU') {
       return all.filter((act) => isTeacherPembina(act, user));
     }

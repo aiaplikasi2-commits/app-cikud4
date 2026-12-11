@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, WifiOff } from 'lucide-react';
 import { SchoolHeader } from './components/SchoolHeader';
 import {
-  GURU_MENU_ITEMS,
+  getMenusForAllowedIds,
   MenuGrid,
   MenuItem,
-  OPERATOR_MENU_ITEMS,
+  SchoolSummaryStrip,
 } from './components/MenuGrid';
 import { BottomNav, NavTabId } from './components/BottomNav';
 import { SettingsPage } from './components/SettingsPage';
@@ -33,6 +33,15 @@ import { NipdValidationPage } from './components/NipdValidationPage';
 import { ProposalPage } from './components/ProposalPage';
 import { NotulenPage } from './components/NotulenPage';
 import { StudentDashboard } from './components/StudentDashboard';
+import { PpdbPage } from './components/PpdbPage';
+import { PrestasiPembinaanPage } from './components/PrestasiPembinaanPage';
+import { AlumniPage } from './components/AlumniPage';
+import { PembagianTugasPage } from './components/PembagianTugasPage';
+import { PerangkatPembelajaranPage } from './components/PerangkatPembelajaranPage';
+import { JadwalPelajaranPage } from './components/JadwalPelajaranPage';
+import { ERaporPage } from './components/ERaporPage';
+import { KalenderPendidikanPage } from './components/KalenderPendidikanPage';
+import { HakAksesPage } from './components/HakAksesPage';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -43,45 +52,27 @@ import type {
   AuthUser,
   CloudSyncStatus,
   PublicSchoolInfo,
+  StaffRole,
 } from './types/auth';
+import type { SchoolDashboardSummary } from './types/dashboardInfo';
+import {
+  ALL_MENU_IDS,
+  DEFAULT_ROLE_PERMISSION_PROFILES,
+  type AppMenuId,
+  type RolePermissionProfile,
+} from './types/rolePermissions';
 import type { StudentRecord } from './types/student';
 import type { TeacherRecord } from './types/teacher';
 import { fetchAuthStatus, logoutUser } from './lib/authApi';
+import { fetchSchoolDashboardSummary } from './lib/dashboardInfoApi';
 import { subscribeAppDataUpdated } from './lib/liveSync';
 import { fetchAdminUnreadCount } from './lib/notificationApi';
 import { loadSchoolSettings } from './lib/settingsStorage';
 import { PWAPromptBanner } from './components/PWAPromptBanner';
 
-type OperatorView =
-  | 'beranda'
-  | 'pengaturan'
-  | 'manajemen-akun-guru'
-  | 'siswa'
-  | 'nipd-validasi'
-  | 'tanpa-nipd'
-  | 'mutasi-siswa'
-  | 'pengumuman'
-  | 'papan-pengumuman'
-  | 'absen-siswa'
-  | 'guru'
-  | 'tendik'
-  | 'surat'
-  | 'sppd'
-  | 'proposal'
-  | 'notulen-rapat'
-  | 'agenda-harian'
-  | 'laporan'
-  | 'sarpras'
-  | 'layanan-arsip'
-  | 'link-terkait'
-  | 'notifikasi-admin';
-type GuruView =
-  | 'beranda'
-  | 'siswa'
-  | 'guru'
-  | 'absen-siswa'
-  | 'layanan-arsip'
-  | 'link-terkait';
+type StaffView = 'beranda' | AppMenuId;
+
+const ALL_MENU_ID_SET = new Set<string>(ALL_MENU_IDS);
 
 const EMPTY_PUBLIC_SCHOOL: PublicSchoolInfo = {
   schoolName: '',
@@ -92,111 +83,42 @@ const EMPTY_PUBLIC_SCHOOL: PublicSchoolInfo = {
   logoPemdaUrl: null,
 };
 
-function parseOperatorViewFromPath(pathname: string): OperatorView {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  if (clean === '/pengaturan') return 'pengaturan';
-  if (clean === '/manajemen-akun-guru') return 'manajemen-akun-guru';
-  if (clean === '/siswa') return 'siswa';
-  if (clean === '/nipd-validasi') return 'nipd-validasi';
-  if (clean === '/tanpa-nipd') return 'tanpa-nipd';
-  if (clean === '/mutasi-siswa') return 'mutasi-siswa';
-  if (clean === '/pengumuman') return 'pengumuman';
-  if (clean === '/papan-pengumuman') return 'papan-pengumuman';
-  if (clean === '/absen-siswa') return 'absen-siswa';
-  if (clean === '/guru') return 'guru';
-  if (clean === '/tendik') return 'tendik';
-  if (clean === '/surat') return 'surat';
-  if (clean === '/sppd') return 'sppd';
-  if (clean === '/proposal') return 'proposal';
-  if (clean === '/notulen-rapat') return 'notulen-rapat';
-  if (clean === '/agenda-harian') return 'agenda-harian';
-  if (clean === '/laporan') return 'laporan';
-  if (clean === '/sarpras') return 'sarpras';
-  if (clean === '/layanan-arsip') return 'layanan-arsip';
-  if (clean === '/link-terkait') return 'link-terkait';
-  if (clean === '/notifikasi-admin') return 'notifikasi-admin';
-  return 'beranda';
-}
-
-function parseGuruViewFromPath(pathname: string): GuruView {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  if (clean === '/siswa') return 'siswa';
-  if (clean === '/guru') return 'guru';
-  if (clean === '/absen-siswa') return 'absen-siswa';
-  if (clean === '/layanan-arsip') return 'layanan-arsip';
-  if (clean === '/link-terkait') return 'link-terkait';
-  return 'beranda';
-}
-
-function isAllowedGuruPath(pathname: string): boolean {
-  const clean = pathname.replace(/\/+$/, '') || '/';
+function isStaffRole(role: AuthUser['role']): role is StaffRole {
   return (
-    clean === '/' ||
-    clean === '/login' ||
-    clean === '/reset-password' ||
-    clean === '/siswa' ||
-    clean === '/guru' ||
-    clean === '/absen-siswa' ||
-    clean === '/layanan-arsip' ||
-    clean === '/link-terkait'
+    role === 'OPERATOR' ||
+    role === 'ADMIN_SISTEM' ||
+    role === 'KEPALA_SEKOLAH' ||
+    role === 'TATA_USAHA' ||
+    role === 'GURU'
   );
 }
 
-function getPathForOperatorView(view: OperatorView): string {
-  if (view === 'pengaturan') return '/pengaturan';
-  if (view === 'manajemen-akun-guru') return '/manajemen-akun-guru';
-  if (view === 'siswa') return '/siswa';
-  if (view === 'nipd-validasi') return '/nipd-validasi';
-  if (view === 'tanpa-nipd') return '/tanpa-nipd';
-  if (view === 'mutasi-siswa') return '/mutasi-siswa';
-  if (view === 'pengumuman') return '/pengumuman';
-  if (view === 'papan-pengumuman') return '/papan-pengumuman';
-  if (view === 'absen-siswa') return '/absen-siswa';
-  if (view === 'guru') return '/guru';
-  if (view === 'tendik') return '/tendik';
-  if (view === 'surat') return '/surat';
-  if (view === 'sppd') return '/sppd';
-  if (view === 'proposal') return '/proposal';
-  if (view === 'notulen-rapat') return '/notulen-rapat';
-  if (view === 'agenda-harian') return '/agenda-harian';
-  if (view === 'laporan') return '/laporan';
-  if (view === 'sarpras') return '/sarpras';
-  if (view === 'layanan-arsip') return '/layanan-arsip';
-  if (view === 'link-terkait') return '/link-terkait';
-  if (view === 'notifikasi-admin') return '/notifikasi-admin';
-  return '/';
+function parseStaffViewFromPath(pathname: string): StaffView {
+  const clean = (pathname.replace(/\/+$/, '') || '/').replace(/^\//, '');
+  if (clean && ALL_MENU_ID_SET.has(clean)) {
+    return clean as AppMenuId;
+  }
+  return 'beranda';
 }
 
-function isProtectedOperatorPath(pathname: string): boolean {
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  return (
-    clean === '/pengaturan' ||
-    clean === '/manajemen-akun-guru' ||
-    clean === '/nipd-validasi' ||
-    clean === '/tanpa-nipd' ||
-    clean === '/tendik' ||
-    clean === '/surat' ||
-    clean === '/sppd' ||
-    clean === '/proposal' ||
-    clean === '/notulen-rapat' ||
-    clean === '/laporan' ||
-    clean === '/papan-pengumuman' ||
-    clean === '/notifikasi-admin'
-  );
+function getPathForStaffView(view: StaffView): string {
+  if (view === 'beranda') return '/';
+  return `/${view}`;
 }
 
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [needsInitialSetup, setNeedsInitialSetup] = useState(false);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [rolePermissions, setRolePermissions] =
+    useState<RolePermissionProfile | null>(null);
   const [publicSchool, setPublicSchool] =
     useState<PublicSchoolInfo>(EMPTY_PUBLIC_SCHOOL);
+  const [schoolSummary, setSchoolSummary] =
+    useState<SchoolDashboardSummary | null>(null);
 
-  const [operatorView, setOperatorView] = useState<OperatorView>(() =>
-    parseOperatorViewFromPath(window.location.pathname)
-  );
-  const [guruView, setGuruView] = useState<GuruView>(() =>
-    parseGuruViewFromPath(window.location.pathname)
+  const [staffView, setStaffView] = useState<StaffView>(() =>
+    parseStaffViewFromPath(window.location.pathname)
   );
   const [dashboardTvBoard, setDashboardTvBoard] = useState<boolean>(
     () => (window.location.pathname.replace(/\/+$/, '') || '/') === '/papan-pengumuman'
@@ -231,6 +153,24 @@ export default function App() {
   );
   const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
 
+  const effectiveProfile = useMemo<RolePermissionProfile | null>(() => {
+    if (!currentUser || !isStaffRole(currentUser.role)) return null;
+    return (
+      rolePermissions ||
+      DEFAULT_ROLE_PERMISSION_PROFILES[currentUser.role]
+    );
+  }, [currentUser, rolePermissions]);
+
+  const allowedMenuSet = useMemo(
+    () => new Set<string>(effectiveProfile?.allowedMenus || []),
+    [effectiveProfile]
+  );
+
+  const visibleMenuItems = useMemo<MenuItem[]>(() => {
+    if (!effectiveProfile) return [];
+    return getMenusForAllowedIds(effectiveProfile.allowedMenus);
+  }, [effectiveProfile]);
+
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -258,10 +198,12 @@ export default function App() {
       setPublicSchool(status.school);
       setCloudSync(status.cloudSync);
       setCurrentUser(status.user);
+      setRolePermissions(status.permissions ?? null);
       setLoginNotice(null);
     } catch (err) {
       if (!preserveOnTransientError) {
         setCurrentUser(null);
+        setRolePermissions(null);
         setLoginNotice(
           err instanceof Error
             ? err.message
@@ -286,6 +228,15 @@ export default function App() {
     }
   }, []);
 
+  const refreshSummary = useCallback(async () => {
+    try {
+      const data = await fetchSchoolDashboardSummary();
+      setSchoolSummary(data);
+    } catch {
+      // Summary strip hides gracefully if unavailable
+    }
+  }, []);
+
   // Enforce RBAC and URL consistency on auth state change and browser history navigation
   useEffect(() => {
     if (authLoading) return;
@@ -303,7 +254,9 @@ export default function App() {
         }
         setResetToken(null);
         if (cleanPath !== '/login' && cleanPath !== '/') {
-          setLoginNotice('Silakan login terlebih dahulu untuk mengakses halaman tersebut.');
+          setLoginNotice(
+            'Silakan login terlebih dahulu untuk mengakses halaman tersebut.'
+          );
         }
         navigateUrl('/login', true);
         return;
@@ -328,35 +281,28 @@ export default function App() {
         return;
       }
 
-      if (currentUser.role === 'GURU') {
-        if (isProtectedOperatorPath(pathname) || !isAllowedGuruPath(pathname)) {
-          setAccessDeniedNote(
-            'Akses ditolak. Halaman ini tidak tersedia untuk akun Guru.'
-          );
-          setGuruView('beranda');
-          navigateUrl('/', true);
-          return;
-        }
-        if (pathname === '/login' || cleanPath === '/portal-siswa') {
-          setGuruView('beranda');
-          navigateUrl('/', true);
-          return;
-        }
-        setGuruView(parseGuruViewFromPath(pathname));
-        return;
-      }
-
-      // OPERATOR
+      // Unified 5-role Staff Navigation (OPERATOR, ADMIN_SISTEM, KEPALA_SEKOLAH, TATA_USAHA, GURU)
       if (
-        pathname === '/login' ||
+        cleanPath === '/login' ||
         cleanPath === '/dashboard-informasi' ||
         cleanPath === '/portal-siswa'
       ) {
-        setOperatorView('beranda');
+        setStaffView('beranda');
         navigateUrl('/', true);
-      } else {
-        setOperatorView(parseOperatorViewFromPath(pathname));
+        return;
       }
+
+      const requestedView = parseStaffViewFromPath(pathname);
+      if (requestedView !== 'beranda' && !allowedMenuSet.has(requestedView)) {
+        setAccessDeniedNote(
+          'Akses ditolak. Menu ini tidak diaktifkan untuk peran akun Anda.'
+        );
+        setStaffView('beranda');
+        navigateUrl('/', true);
+        return;
+      }
+
+      setStaffView(requestedView);
     };
 
     applyRouteRules();
@@ -366,19 +312,21 @@ export default function App() {
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [authLoading, currentUser, navigateUrl]);
+  }, [authLoading, currentUser, allowedMenuSet, navigateUrl]);
 
-  // Load full settings & unread notification count when authenticated as OPERATOR
+  // Load settings, dashboard summary & notification badge for authenticated staff
   useEffect(() => {
-    if (!currentUser || currentUser.role !== 'OPERATOR') {
+    if (!currentUser || !isStaffRole(currentUser.role)) {
       setSettings(EMPTY_SCHOOL_SETTINGS);
+      setSchoolSummary(null);
       setUnreadNotifCount(0);
       return;
     }
+
     let mounted = true;
     loadSchoolSettings()
       .then((loaded) => {
-        if (mounted) {
+        if (mounted && loaded.identity.schoolName) {
           setSettings(loaded);
           setPublicSchool({
             schoolName: loaded.identity.schoolName,
@@ -391,37 +339,42 @@ export default function App() {
         }
       })
       .catch(() => {
-        // Keep defaults if loading fails
+        // Keep existing public school info if restricted
       });
-    fetchAdminUnreadCount()
-      .then((count) => {
-        if (mounted) {
-          setUnreadNotifCount(count);
-        }
-      })
-      .catch(() => {
-        // Ignore transient unread count failure
-      });
+
+    void refreshSummary();
+
+    if (
+      allowedMenuSet.has('notifikasi-admin') ||
+      effectiveProfile?.canApproveDocuments
+    ) {
+      fetchAdminUnreadCount()
+        .then((count) => {
+          if (mounted) setUnreadNotifCount(count);
+        })
+        .catch(() => {});
+    } else {
+      setUnreadNotifCount(0);
+    }
+
     return () => {
       mounted = false;
     };
-  }, [currentUser]);
+  }, [currentUser, allowedMenuSet, effectiveProfile, refreshSummary]);
 
-  // Auto-refresh beranda Operator/Guru, identitas sekolah, dan notifikasi saat ada info baru
+  // Auto-refresh staff dashboard summary, auth status, and notifications on live sync
   useEffect(() => {
-    if (
-      !currentUser ||
-      (currentUser.role !== 'OPERATOR' && currentUser.role !== 'GURU')
-    ) {
+    if (!currentUser || !isStaffRole(currentUser.role)) {
       return;
     }
 
     const syncHomeData = () => {
       setHomeRefreshSignal((prev) => prev + 1);
       void refreshAuth(true);
-      if (currentUser.role === 'OPERATOR') {
-        loadSchoolSettings()
-          .then((loaded) => {
+      void refreshSummary();
+      loadSchoolSettings()
+        .then((loaded) => {
+          if (loaded.identity.schoolName) {
             setSettings(loaded);
             setPublicSchool({
               schoolName: loaded.identity.schoolName,
@@ -431,10 +384,13 @@ export default function App() {
               logoUrl: loaded.files.logo?.url ?? null,
               logoPemdaUrl: loaded.files.logoPemda?.url ?? null,
             });
-          })
-          .catch(() => {
-            // Keep existing settings on transient refresh failure
-          });
+          }
+        })
+        .catch(() => {});
+      if (
+        allowedMenuSet.has('notifikasi-admin') ||
+        effectiveProfile?.canApproveDocuments
+      ) {
         void refreshUnreadNotifications();
       }
     };
@@ -442,7 +398,14 @@ export default function App() {
     return subscribeAppDataUpdated(syncHomeData, {
       intervalMs: 25_000,
     });
-  }, [currentUser, refreshAuth, refreshUnreadNotifications]);
+  }, [
+    currentUser,
+    allowedMenuSet,
+    effectiveProfile,
+    refreshAuth,
+    refreshSummary,
+    refreshUnreadNotifications,
+  ]);
 
   const handleSettingsChange = (next: SchoolSettings) => {
     setSettings(next);
@@ -463,8 +426,7 @@ export default function App() {
     setAccessDeniedNote(null);
     setSelectedMenuId(null);
     setActiveTab('beranda');
-    setOperatorView('beranda');
-    setGuruView('beranda');
+    setStaffView('beranda');
     navigateUrl(
       user.role === 'DASHBOARD_INFO'
         ? '/dashboard-informasi'
@@ -482,10 +444,11 @@ export default function App() {
       await logoutUser();
     } finally {
       setCurrentUser(null);
+      setRolePermissions(null);
+      setSchoolSummary(null);
       setSettings(EMPTY_SCHOOL_SETTINGS);
       setUnreadNotifCount(0);
-      setOperatorView('beranda');
-      setGuruView('beranda');
+      setStaffView('beranda');
       setSelectedMenuId(null);
       setAccessDeniedNote(null);
       setLoginNotice(null);
@@ -495,22 +458,66 @@ export default function App() {
     }
   };
 
+  const returnToBeranda = useCallback(() => {
+    setStaffView('beranda');
+    setActiveTab('beranda');
+    setSelectedMenuId(null);
+    navigateUrl('/');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [navigateUrl]);
+
+  const openStaffMenuById = useCallback(
+    (menuId: AppMenuId) => {
+      if (!currentUser || !isStaffRole(currentUser.role)) return;
+      if (!allowedMenuSet.has(menuId)) {
+        setAccessDeniedNote(
+          'Menu ini belum diaktifkan untuk peran akun Anda.'
+        );
+        return;
+      }
+      setAccessDeniedNote(null);
+      setActiveTab('beranda');
+      setSelectedMenuId(menuId);
+      setStaffView(menuId);
+      navigateUrl(getPathForStaffView(menuId));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [currentUser, allowedMenuSet, navigateUrl]
+  );
+
+  const handleSelectStaffMenu = useCallback(
+    (menu: MenuItem) => {
+      openStaffMenuById(menu.id);
+    },
+    [openStaffMenuById]
+  );
+
   const handleSelectTab = useCallback(
     (tab: NavTabId) => {
       setActiveTab(tab);
       setSelectedMenuId(null);
-      setOperatorView('beranda');
-      setGuruView('beranda');
+      setStaffView('beranda');
       navigateUrl('/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (tab === 'beranda') {
         setHomeRefreshSignal((prev) => prev + 1);
+        void refreshSummary();
       }
-      if ((tab === 'beranda' || tab === 'profil') && currentUser?.role === 'OPERATOR') {
+      if (
+        (tab === 'beranda' || tab === 'profil') &&
+        (allowedMenuSet.has('notifikasi-admin') ||
+          effectiveProfile?.canApproveDocuments)
+      ) {
         void refreshUnreadNotifications();
       }
     },
-    [currentUser?.role, navigateUrl, refreshUnreadNotifications]
+    [
+      allowedMenuSet,
+      effectiveProfile,
+      navigateUrl,
+      refreshSummary,
+      refreshUnreadNotifications,
+    ]
   );
 
   const handleNavigateTarget = useCallback(
@@ -520,76 +527,10 @@ export default function App() {
         handleSelectTab('profil');
         return;
       }
-      if (
-        currentUser.role === 'GURU' &&
-        target !== 'siswa' &&
-        target !== 'guru' &&
-        target !== 'absen-siswa' &&
-        target !== 'layanan-arsip' &&
-        target !== 'link-terkait'
-      ) {
-        return;
-      }
-      setActiveTab('beranda');
-      setSelectedMenuId(target);
-      if (currentUser.role === 'GURU') {
-        setGuruView(target as GuruView);
-        navigateUrl(`/${target}`);
-      } else {
-        setOperatorView(target);
-        navigateUrl(getPathForOperatorView(target));
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      openStaffMenuById(target);
     },
-    [currentUser, handleSelectTab, navigateUrl]
+    [currentUser, handleSelectTab, openStaffMenuById]
   );
-
-  const handleSelectOperatorMenu = (menu: MenuItem) => {
-    setActiveTab('beranda');
-    setSelectedMenuId(menu.id);
-    if (
-      menu.id === 'pengaturan' ||
-      menu.id === 'manajemen-akun-guru' ||
-      menu.id === 'siswa' ||
-      menu.id === 'nipd-validasi' ||
-      menu.id === 'tanpa-nipd' ||
-      menu.id === 'mutasi-siswa' ||
-      menu.id === 'pengumuman' ||
-      menu.id === 'papan-pengumuman' ||
-      menu.id === 'absen-siswa' ||
-      menu.id === 'guru' ||
-      menu.id === 'tendik' ||
-      menu.id === 'surat' ||
-      menu.id === 'sppd' ||
-      menu.id === 'proposal' ||
-      menu.id === 'notulen-rapat' ||
-      menu.id === 'agenda-harian' ||
-      menu.id === 'laporan' ||
-      menu.id === 'sarpras' ||
-      menu.id === 'layanan-arsip' ||
-      menu.id === 'link-terkait'
-    ) {
-      setOperatorView(menu.id);
-      navigateUrl(getPathForOperatorView(menu.id));
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const handleSelectGuruMenu = (menu: MenuItem) => {
-    setActiveTab('beranda');
-    setSelectedMenuId(menu.id);
-    if (
-      menu.id === 'siswa' ||
-      menu.id === 'guru' ||
-      menu.id === 'absen-siswa' ||
-      menu.id === 'layanan-arsip' ||
-      menu.id === 'link-terkait'
-    ) {
-      setGuruView(menu.id);
-      navigateUrl(`/${menu.id}`);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
 
   if (authLoading) {
     return (
@@ -692,48 +633,444 @@ export default function App() {
     );
   }
 
-  if (currentUser.role === 'OPERATOR' && operatorView === 'papan-pengumuman') {
+  if (staffView === 'papan-pengumuman') {
     return (
       <AnnouncementBoardTvPage
         publicSchool={publicSchool}
         onBack={() => {
-          setSelectedMenuId('pengumuman');
-          setOperatorView('pengumuman');
-          navigateUrl('/pengumuman');
+          if (allowedMenuSet.has('pengumuman')) {
+            openStaffMenuById('pengumuman');
+          } else {
+            returnToBeranda();
+          }
         }}
       />
     );
   }
 
-  const effectiveHeaderIdentity =
-    currentUser.role === 'OPERATOR'
-      ? settings.identity
-      : {
-          schoolName: publicSchool.schoolName,
-          city: publicSchool.city,
-          department: publicSchool.department,
-          address: publicSchool.address || '',
-          academicYear: '',
-        };
+  const isGuru = currentUser.role === 'GURU';
+  const canManageSettings = Boolean(effectiveProfile?.canManageSettings);
+  const canManageAccounts = Boolean(effectiveProfile?.canManageAccounts);
+  const canManagePermissions = Boolean(effectiveProfile?.canManagePermissions);
+  const canEditStudents = Boolean(effectiveProfile?.canEditStudents);
+  const canEditAcademic = Boolean(effectiveProfile?.canEditAcademic);
+  const canEditOffice = Boolean(effectiveProfile?.canEditOffice);
+  const canApproveDocuments = Boolean(effectiveProfile?.canApproveDocuments);
+  const canManageSchoolAcademic =
+    !isGuru && (canEditAcademic || canEditOffice || canManageSettings);
+  const canViewNotifications =
+    allowedMenuSet.has('notifikasi-admin') || canApproveDocuments;
 
-  const effectiveLogoUrl =
-    currentUser.role === 'OPERATOR'
-      ? settings.files.logo?.url ?? publicSchool.logoUrl
-      : publicSchool.logoUrl;
+  const effectiveHeaderIdentity = settings.identity.schoolName
+    ? settings.identity
+    : {
+        schoolName: publicSchool.schoolName,
+        city: publicSchool.city,
+        department: publicSchool.department,
+        address: publicSchool.address || '',
+        academicYear: '',
+      };
 
+  const effectiveLogoUrl = settings.files.logo?.url ?? publicSchool.logoUrl;
   const effectiveLogoPemdaUrl =
-    currentUser.role === 'OPERATOR'
-      ? settings.files.logoPemda?.url ?? publicSchool.logoPemdaUrl
-      : publicSchool.logoPemdaUrl;
+    settings.files.logoPemda?.url ?? publicSchool.logoPemdaUrl;
 
   const activeViewKey =
-    currentUser.role === 'GURU'
-      ? guruView === 'beranda'
-        ? `guru-tab-${activeTab}`
-        : `guru-${guruView}`
-      : operatorView === 'beranda'
-      ? `op-tab-${activeTab}`
-      : `op-${operatorView}`;
+    staffView === 'beranda'
+      ? `${currentUser.role}-tab-${activeTab}`
+      : `${currentUser.role}-${staffView}`;
+
+  const renderStaffView = () => {
+    switch (staffView) {
+      case 'pengaturan':
+        return (
+          <SettingsPage
+            settings={settings}
+            cloudSync={cloudSync}
+            onCloudSyncChanged={setCloudSync}
+            onSettingsChange={handleSettingsChange}
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'manajemen-akun-guru':
+        return <TeacherAccountManagement onBack={returnToBeranda} />;
+
+      case 'hak-akses':
+        return (
+          <HakAksesPage
+            onBack={returnToBeranda}
+            currentUserRole={currentUser.role as StaffRole}
+            canManagePermissions={canManagePermissions}
+            onPermissionsUpdated={() => {
+              void refreshAuth(true);
+            }}
+          />
+        );
+
+      case 'siswa':
+        return (
+          <StudentListPage
+            userRole={currentUser.role}
+            assignedClass={currentUser.assignedClass || ''}
+            canEdit={canEditStudents || isGuru}
+            canManageMaster={canEditStudents}
+            onOpenProfil={() => handleSelectTab('profil')}
+            onCreateLetterForStudent={
+              allowedMenuSet.has('surat')
+                ? (student) => {
+                    setLetterPreselectedStudent(student);
+                    openStaffMenuById('surat');
+                  }
+                : undefined
+            }
+            onNavigateMutations={
+              allowedMenuSet.has('mutasi-siswa')
+                ? () => openStaffMenuById('mutasi-siswa')
+                : undefined
+            }
+            onNavigateNipdValidation={
+              allowedMenuSet.has('nipd-validasi')
+                ? () => openStaffMenuById('nipd-validasi')
+                : undefined
+            }
+            onNavigateNoNipd={
+              allowedMenuSet.has('tanpa-nipd')
+                ? () => openStaffMenuById('tanpa-nipd')
+                : undefined
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'ppdb-spmb':
+        return (
+          <PpdbPage
+            onBack={returnToBeranda}
+            canEdit={canEditStudents}
+            canEnroll={canEditStudents}
+          />
+        );
+
+      case 'nipd-validasi':
+      case 'tanpa-nipd':
+        return (
+          <NipdValidationPage
+            academicYear={settings.identity.academicYear}
+            schoolName={settings.identity.schoolName || publicSchool.schoolName}
+            initialTab={staffView === 'tanpa-nipd' ? 'TANPA_NIPD' : 'VALIDASI'}
+            onNavigateStudents={
+              allowedMenuSet.has('siswa')
+                ? () => openStaffMenuById('siswa')
+                : undefined
+            }
+            onNavigateMutations={
+              allowedMenuSet.has('mutasi-siswa')
+                ? () => openStaffMenuById('mutasi-siswa')
+                : undefined
+            }
+            onNavigateLetters={
+              allowedMenuSet.has('surat')
+                ? () => openStaffMenuById('surat')
+                : undefined
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'mutasi-siswa':
+        return (
+          <StudentMutationPage
+            userRole={canEditStudents ? 'OPERATOR' : currentUser.role}
+            settings={settings}
+            onNavigateStudents={
+              allowedMenuSet.has('siswa')
+                ? () => openStaffMenuById('siswa')
+                : undefined
+            }
+            onNavigateLetters={
+              allowedMenuSet.has('surat')
+                ? () => openStaffMenuById('surat')
+                : undefined
+            }
+            onNavigateNipdValidation={
+              allowedMenuSet.has('nipd-validasi')
+                ? () => openStaffMenuById('nipd-validasi')
+                : undefined
+            }
+            onNavigateNoNipd={
+              allowedMenuSet.has('tanpa-nipd')
+                ? () => openStaffMenuById('tanpa-nipd')
+                : undefined
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'absen-siswa':
+      case 'rekap-absensi':
+      case 'absensi-ekskul':
+        return (
+          <AttendancePage
+            userRole={currentUser.role}
+            assignedClass={currentUser.assignedClass || ''}
+            canManageAllTargets={!isGuru}
+            initialSubmenu={
+              staffView === 'rekap-absensi'
+                ? 'REKAP_BULANAN'
+                : staffView === 'absensi-ekskul'
+                  ? 'EKSTRAKURIKULER'
+                  : undefined
+            }
+            settings={settings}
+            currentUser={currentUser}
+            onOpenProfil={() => handleSelectTab('profil')}
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'prestasi-pembinaan':
+        return (
+          <PrestasiPembinaanPage
+            onBack={returnToBeranda}
+            canEdit={canEditStudents || canEditAcademic}
+          />
+        );
+
+      case 'alumni-kelulusan':
+        return (
+          <AlumniPage onBack={returnToBeranda} canEdit={canEditStudents} />
+        );
+
+      case 'guru':
+      case 'tendik':
+        return (
+          <TeacherDataPage
+            userRole={
+              canEditOffice || canManageSettings ? 'OPERATOR' : currentUser.role
+            }
+            mode={staffView === 'tendik' ? 'tendik' : 'guru'}
+            settings={settings}
+            onCreateLetterForTeacher={
+              allowedMenuSet.has('surat')
+                ? (teacher) => {
+                    setLetterPreselectedTeacher(teacher);
+                    openStaffMenuById('surat');
+                  }
+                : undefined
+            }
+            onCreateSppdForTeacher={
+              allowedMenuSet.has('sppd')
+                ? (teacher) => {
+                    setSppdPreselectedTeacher(teacher);
+                    openStaffMenuById('sppd');
+                  }
+                : undefined
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'pembagian-tugas':
+        return (
+          <PembagianTugasPage
+            onBack={returnToBeranda}
+            canManage={canManageSchoolAcademic}
+          />
+        );
+
+      case 'perangkat-pembelajaran':
+        return (
+          <PerangkatPembelajaranPage
+            onBack={returnToBeranda}
+            canEdit={canEditAcademic || canManageSettings}
+            canApprove={canApproveDocuments}
+            defaultTeacherId={currentUser.teacherRecordId ?? null}
+          />
+        );
+
+      case 'jadwal-pelajaran':
+        return (
+          <JadwalPelajaranPage
+            onBack={returnToBeranda}
+            canManage={canManageSchoolAcademic}
+          />
+        );
+
+      case 'e-rapor':
+        return (
+          <ERaporPage
+            onBack={returnToBeranda}
+            canEdit={canEditAcademic || canEditStudents}
+          />
+        );
+
+      case 'agenda-harian':
+        return (
+          <AgendaHarianPage
+            user={
+              canEditOffice || canApproveDocuments
+                ? { ...currentUser, role: 'OPERATOR' }
+                : currentUser
+            }
+            schoolName={
+              settings.identity.schoolName || publicSchool.schoolName
+            }
+            onBack={() => {
+              returnToBeranda();
+              if (canViewNotifications) void refreshUnreadNotifications();
+            }}
+          />
+        );
+
+      case 'surat':
+        return (
+          <LettersPage
+            settings={settings}
+            initialStudent={letterPreselectedStudent}
+            onClearInitialStudent={() => setLetterPreselectedStudent(null)}
+            initialTeacher={letterPreselectedTeacher}
+            onClearInitialTeacher={() => setLetterPreselectedTeacher(null)}
+            onNavigateSettings={() =>
+              canManageSettings && openStaffMenuById('pengaturan')
+            }
+            onNavigateStudents={() => openStaffMenuById('siswa')}
+            onNavigateMutations={
+              allowedMenuSet.has('mutasi-siswa')
+                ? () => openStaffMenuById('mutasi-siswa')
+                : undefined
+            }
+            onNavigateNipdValidation={
+              allowedMenuSet.has('nipd-validasi')
+                ? () => openStaffMenuById('nipd-validasi')
+                : undefined
+            }
+            onNavigateNoNipd={
+              allowedMenuSet.has('tanpa-nipd')
+                ? () => openStaffMenuById('tanpa-nipd')
+                : undefined
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'sppd':
+        return (
+          <SppdPage
+            userRole={canEditOffice ? 'OPERATOR' : 'GURU'}
+            settings={settings}
+            initialTeacher={sppdPreselectedTeacher}
+            onClearInitialTeacher={() => setSppdPreselectedTeacher(null)}
+            onNavigateTeachers={() => openStaffMenuById('guru')}
+            onNavigateSettings={() =>
+              canManageSettings && openStaffMenuById('pengaturan')
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'proposal':
+        return (
+          <ProposalPage
+            settings={settings}
+            onNavigateSettings={() =>
+              canManageSettings && openStaffMenuById('pengaturan')
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'notulen-rapat':
+        return (
+          <NotulenPage
+            settings={settings}
+            onNavigateSettings={() =>
+              canManageSettings && openStaffMenuById('pengaturan')
+            }
+            onNavigateTeachers={() => openStaffMenuById('guru')}
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'sarpras':
+        return (
+          <SarprasPage
+            userRole={canEditOffice ? 'OPERATOR' : 'GURU'}
+            onNavigateReports={
+              allowedMenuSet.has('laporan')
+                ? () => openStaffMenuById('laporan')
+                : undefined
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'layanan-arsip':
+        return (
+          <SchoolOpsPage
+            userRole={canEditOffice ? 'OPERATOR' : 'GURU'}
+            schoolName={settings.identity.schoolName}
+            academicYear={settings.identity.academicYear}
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'kalender-pendidikan':
+        return (
+          <KalenderPendidikanPage
+            onBack={returnToBeranda}
+            canEdit={canEditOffice || canManageSettings || canEditAcademic}
+          />
+        );
+
+      case 'pengumuman':
+        return (
+          <AnnouncementsPage
+            userRole={
+              canEditOffice || canManageSettings ? 'OPERATOR' : currentUser.role
+            }
+            onOpenTvBoard={() => openStaffMenuById('papan-pengumuman')}
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'link-terkait':
+        return (
+          <WorkLinksPage
+            userRole={
+              canEditOffice || canManageSettings ? 'OPERATOR' : currentUser.role
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'laporan':
+        return (
+          <ReportsPage
+            canEdit={canEditOffice || canManageSettings || canApproveDocuments}
+            onBack={() => {
+              returnToBeranda();
+              if (canViewNotifications) void refreshUnreadNotifications();
+            }}
+          />
+        );
+
+      case 'notifikasi-admin':
+        return (
+          <AdminNotificationsPage
+            onUnreadCountChange={setUnreadNotifCount}
+            onNavigateTarget={(target) => handleNavigateTarget(target)}
+            onBack={() => {
+              returnToBeranda();
+              if (canViewNotifications) void refreshUnreadNotifications();
+            }}
+          />
+        );
+
+      default:
+        return null;
+    }
+  };
 
   return (
     <div className="min-h-dvh app-ambient-bg text-slate-900 flex flex-col print:bg-white relative overflow-x-hidden">
@@ -750,77 +1087,18 @@ export default function App() {
             </span>
           </div>
         )}
+
         <div key={activeViewKey} className="page-enter">
-        {currentUser.role === 'GURU' ? (
-          guruView === 'siswa' ? (
-            <StudentListPage
-              userRole="GURU"
-              assignedClass={currentUser.assignedClass || ''}
-              onOpenProfil={() => handleSelectTab('profil')}
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'absen-siswa' ? (
-            <AttendancePage
-              userRole="GURU"
-              assignedClass={currentUser.assignedClass || ''}
-              settings={settings}
-              currentUser={currentUser}
-              onOpenProfil={() => handleSelectTab('profil')}
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'guru' ? (
-            <TeacherDataPage
-              userRole="GURU"
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'layanan-arsip' ? (
-            <SchoolOpsPage
-              userRole="GURU"
-              schoolName={settings.identity.schoolName}
-              academicYear={settings.identity.academicYear}
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          ) : guruView === 'link-terkait' ? (
-            <WorkLinksPage
-              userRole="GURU"
-              onBack={() => {
-                setGuruView('beranda');
-                setActiveTab('beranda');
-                setSelectedMenuId(null);
-                navigateUrl('/');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
+          {staffView !== 'beranda' ? (
+            renderStaffView()
           ) : activeTab !== 'beranda' ? (
             <BottomTabViews
               tab={activeTab as BottomTabId}
               user={currentUser}
               school={publicSchool}
               settings={settings}
+              unreadNotifCount={unreadNotifCount}
+              canViewNotifications={canViewNotifications}
               onBackHome={() => handleSelectTab('beranda')}
               onNavigate={handleNavigateTarget}
               onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
@@ -829,7 +1107,7 @@ export default function App() {
               loggingOut={loggingOut}
             />
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-4 sm:space-y-5">
               {accessDeniedNote && (
                 <div
                   role="alert"
@@ -849,482 +1127,63 @@ export default function App() {
                 </div>
               )}
 
-              <TeacherDashboard
-                user={currentUser}
-                school={publicSchool}
-                selectedMenuId={selectedMenuId}
-                refreshSignal={homeRefreshSignal}
-                onSelectMenu={handleSelectGuruMenu}
-                onOpenProfil={() => handleSelectTab('profil')}
-                onLogout={handleLogout}
-                loggingOut={loggingOut}
-              />
+              {isGuru ? (
+                <TeacherDashboard
+                  user={currentUser}
+                  school={publicSchool}
+                  selectedMenuId={selectedMenuId}
+                  refreshSignal={homeRefreshSignal}
+                  menuItems={visibleMenuItems}
+                  summary={schoolSummary}
+                  allowedMenuIds={allowedMenuSet}
+                  onNavigateMenu={openStaffMenuById}
+                  onSelectMenu={handleSelectStaffMenu}
+                  onOpenProfil={() => handleSelectTab('profil')}
+                  onLogout={handleLogout}
+                  loggingOut={loggingOut}
+                />
+              ) : (
+                <>
+                  <SchoolHeader
+                    identity={effectiveHeaderIdentity}
+                    logoUrl={effectiveLogoUrl}
+                    logoPemdaUrl={effectiveLogoPemdaUrl}
+                  />
+
+                  {allowedMenuSet.has('agenda-harian') && (
+                    <AgendaReminderBanner
+                      refreshSignal={homeRefreshSignal}
+                      onOpenAgenda={() => openStaffMenuById('agenda-harian')}
+                    />
+                  )}
+
+                  <SchoolSummaryStrip
+                    summary={schoolSummary}
+                    allowedMenuIds={allowedMenuSet}
+                    onNavigateMenu={openStaffMenuById}
+                  />
+
+                  <MenuGrid
+                    items={visibleMenuItems}
+                    selectedMenuId={selectedMenuId}
+                    onSelectMenu={handleSelectStaffMenu}
+                    grouped={true}
+                  />
+                </>
+              )}
             </div>
-          )
-        ) : operatorView === 'pengaturan' ? (
-          <SettingsPage
-            settings={settings}
-            cloudSync={cloudSync}
-            onCloudSyncChanged={setCloudSync}
-            onSettingsChange={handleSettingsChange}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'manajemen-akun-guru' ? (
-          <TeacherAccountManagement
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'siswa' ? (
-          <StudentListPage
-            userRole="OPERATOR"
-            onCreateLetterForStudent={(student) => {
-              setLetterPreselectedStudent(student);
-              setSelectedMenuId('surat');
-              setOperatorView('surat');
-              navigateUrl('/surat');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateMutations={() => {
-              setSelectedMenuId('mutasi-siswa');
-              setOperatorView('mutasi-siswa');
-              navigateUrl('/mutasi-siswa');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateNipdValidation={() => {
-              setSelectedMenuId('nipd-validasi');
-              setOperatorView('nipd-validasi');
-              navigateUrl('/nipd-validasi');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateNoNipd={() => {
-              setSelectedMenuId('tanpa-nipd');
-              setOperatorView('tanpa-nipd');
-              navigateUrl('/tanpa-nipd');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'nipd-validasi' || operatorView === 'tanpa-nipd' ? (
-          <NipdValidationPage
-            academicYear={settings.identity.academicYear}
-            schoolName={settings.identity.schoolName || publicSchool.schoolName}
-            initialTab={operatorView === 'tanpa-nipd' ? 'TANPA_NIPD' : 'VALIDASI'}
-            onNavigateStudents={() => {
-              setSelectedMenuId('siswa');
-              setOperatorView('siswa');
-              navigateUrl('/siswa');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateMutations={() => {
-              setSelectedMenuId('mutasi-siswa');
-              setOperatorView('mutasi-siswa');
-              navigateUrl('/mutasi-siswa');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateLetters={() => {
-              setSelectedMenuId('surat');
-              setOperatorView('surat');
-              navigateUrl('/surat');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'mutasi-siswa' ? (
-          <StudentMutationPage
-            userRole="OPERATOR"
-            settings={settings}
-            onNavigateStudents={() => {
-              setSelectedMenuId('siswa');
-              setOperatorView('siswa');
-              navigateUrl('/siswa');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateLetters={() => {
-              setSelectedMenuId('surat');
-              setOperatorView('surat');
-              navigateUrl('/surat');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateNipdValidation={() => {
-              setSelectedMenuId('nipd-validasi');
-              setOperatorView('nipd-validasi');
-              navigateUrl('/nipd-validasi');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateNoNipd={() => {
-              setSelectedMenuId('tanpa-nipd');
-              setOperatorView('tanpa-nipd');
-              navigateUrl('/tanpa-nipd');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'pengumuman' ? (
-          <AnnouncementsPage
-            userRole="OPERATOR"
-            onOpenTvBoard={() => {
-              setSelectedMenuId('papan-pengumuman');
-              setOperatorView('papan-pengumuman');
-              navigateUrl('/papan-pengumuman');
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'absen-siswa' ? (
-          <AttendancePage
-            userRole="OPERATOR"
-            settings={settings}
-            currentUser={currentUser}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'guru' ? (
-          <TeacherDataPage
-            userRole="OPERATOR"
-            mode="guru"
-            settings={settings}
-            onCreateLetterForTeacher={(teacher) => {
-              setLetterPreselectedTeacher(teacher);
-              setSelectedMenuId('surat');
-              setOperatorView('surat');
-              navigateUrl('/surat');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onCreateSppdForTeacher={(teacher) => {
-              setSppdPreselectedTeacher(teacher);
-              setSelectedMenuId('sppd');
-              setOperatorView('sppd');
-              navigateUrl('/sppd');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'tendik' ? (
-          <TeacherDataPage
-            userRole="OPERATOR"
-            mode="tendik"
-            settings={settings}
-            onCreateLetterForTeacher={(teacher) => {
-              setLetterPreselectedTeacher(teacher);
-              setSelectedMenuId('surat');
-              setOperatorView('surat');
-              navigateUrl('/surat');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onCreateSppdForTeacher={(teacher) => {
-              setSppdPreselectedTeacher(teacher);
-              setSelectedMenuId('sppd');
-              setOperatorView('sppd');
-              navigateUrl('/sppd');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'surat' ? (
-          <LettersPage
-            settings={settings}
-            initialStudent={letterPreselectedStudent}
-            onClearInitialStudent={() => setLetterPreselectedStudent(null)}
-            initialTeacher={letterPreselectedTeacher}
-            onClearInitialTeacher={() => setLetterPreselectedTeacher(null)}
-            onNavigateSettings={() => {
-              setSelectedMenuId('pengaturan');
-              setOperatorView('pengaturan');
-              navigateUrl('/pengaturan');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateStudents={() => {
-              setSelectedMenuId('siswa');
-              setOperatorView('siswa');
-              navigateUrl('/siswa');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateMutations={() => {
-              setSelectedMenuId('mutasi-siswa');
-              setOperatorView('mutasi-siswa');
-              navigateUrl('/mutasi-siswa');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateNipdValidation={() => {
-              setSelectedMenuId('nipd-validasi');
-              setOperatorView('nipd-validasi');
-              navigateUrl('/nipd-validasi');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateNoNipd={() => {
-              setSelectedMenuId('tanpa-nipd');
-              setOperatorView('tanpa-nipd');
-              navigateUrl('/tanpa-nipd');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'sppd' ? (
-          <SppdPage
-            userRole="OPERATOR"
-            settings={settings}
-            initialTeacher={sppdPreselectedTeacher}
-            onClearInitialTeacher={() => setSppdPreselectedTeacher(null)}
-            onNavigateTeachers={() => {
-              setSelectedMenuId('guru');
-              setOperatorView('guru');
-              navigateUrl('/guru');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateSettings={() => {
-              setSelectedMenuId('pengaturan');
-              setOperatorView('pengaturan');
-              navigateUrl('/pengaturan');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'proposal' ? (
-          <ProposalPage
-            settings={settings}
-            onNavigateSettings={() => {
-              setSelectedMenuId('pengaturan');
-              setOperatorView('pengaturan');
-              navigateUrl('/pengaturan');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'notulen-rapat' ? (
-          <NotulenPage
-            settings={settings}
-            onNavigateSettings={() => {
-              setSelectedMenuId('pengaturan');
-              setOperatorView('pengaturan');
-              navigateUrl('/pengaturan');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onNavigateTeachers={() => {
-              setSelectedMenuId('guru');
-              setOperatorView('guru');
-              navigateUrl('/guru');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'agenda-harian' ? (
-          <AgendaHarianPage
-            user={currentUser}
-            schoolName={
-              settings.identity.schoolName || publicSchool.schoolName
-            }
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-              void refreshUnreadNotifications();
-            }}
-          />
-        ) : operatorView === 'laporan' ? (
-          <ReportsPage
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-              void refreshUnreadNotifications();
-            }}
-          />
-        ) : operatorView === 'sarpras' ? (
-          <SarprasPage
-            userRole="OPERATOR"
-            onNavigateReports={() => {
-              setSelectedMenuId('laporan');
-              setOperatorView('laporan');
-              navigateUrl('/laporan');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'layanan-arsip' ? (
-          <SchoolOpsPage
-            userRole="OPERATOR"
-            schoolName={settings.identity.schoolName}
-            academicYear={settings.identity.academicYear}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'link-terkait' ? (
-          <WorkLinksPage
-            userRole="OPERATOR"
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-          />
-        ) : operatorView === 'notifikasi-admin' ? (
-          <AdminNotificationsPage
-            onUnreadCountChange={setUnreadNotifCount}
-            onNavigateTarget={(target) => handleNavigateTarget(target)}
-            onBack={() => {
-              setOperatorView('beranda');
-              setActiveTab('beranda');
-              setSelectedMenuId(null);
-              navigateUrl(getPathForOperatorView('beranda'));
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-              void refreshUnreadNotifications();
-            }}
-          />
-        ) : activeTab !== 'beranda' ? (
-          <BottomTabViews
-            tab={activeTab as BottomTabId}
-            user={currentUser}
-            school={publicSchool}
-            settings={settings}
-            unreadNotifCount={unreadNotifCount}
-            onBackHome={() => handleSelectTab('beranda')}
-            onNavigate={handleNavigateTarget}
-            onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
-            onPasswordChanged={(updatedUser) => setCurrentUser(updatedUser)}
-            onLogout={handleLogout}
-            loggingOut={loggingOut}
-          />
-        ) : (
-          <div className="space-y-4 sm:space-y-5">
-            {/* Header Identitas Sekolah */}
-            <SchoolHeader
-              identity={effectiveHeaderIdentity}
-              logoUrl={effectiveLogoUrl}
-              logoPemdaUrl={effectiveLogoPemdaUrl}
-            />
-
-            {/* Pengingat Agenda Hari Ini & Besok */}
-            <AgendaReminderBanner
-              refreshSignal={homeRefreshSignal}
-              onOpenAgenda={() => {
-                setSelectedMenuId('agenda-harian');
-                setOperatorView('agenda-harian');
-                navigateUrl('/agenda-harian');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-
-            {/* Menu Utama Operator */}
-            <MenuGrid
-              items={OPERATOR_MENU_ITEMS}
-              selectedMenuId={selectedMenuId}
-              onSelectMenu={handleSelectOperatorMenu}
-            />
-          </div>
-        )}
+          )}
         </div>
       </main>
 
       <BottomNav
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
-        canGoBack={
-          currentUser.role === 'GURU'
-            ? guruView !== 'beranda' || activeTab !== 'beranda'
-            : operatorView !== 'beranda' || activeTab !== 'beranda'
-        }
+        canGoBack={staffView !== 'beranda' || activeTab !== 'beranda'}
         onBack={() => handleSelectTab('beranda')}
-        menuItems={
-          currentUser.role === 'GURU' ? GURU_MENU_ITEMS : OPERATOR_MENU_ITEMS
-        }
+        menuItems={visibleMenuItems}
         selectedMenuId={selectedMenuId}
-        onSelectMenu={
-          currentUser.role === 'GURU'
-            ? handleSelectGuruMenu
-            : handleSelectOperatorMenu
-        }
+        onSelectMenu={handleSelectStaffMenu}
       />
       <PWAPromptBanner />
     </div>

@@ -572,6 +572,13 @@ export function buildDashboardInfoPayload(deps: {
     (a) => a.priority === 'PENTING'
   ).length;
 
+  const activeDinasItems = dinasItems.filter(
+    (d) =>
+      !d.isCompleted &&
+      d.status !== 'SUDAH_SELESAI' &&
+      d.status !== 'SUDAH_DIKIRIM'
+  );
+
   return {
     school: deps.school,
     todayDate,
@@ -581,7 +588,7 @@ export function buildDashboardInfoPayload(deps: {
     agendasTomorrow,
     announcements: activeAnnouncements,
     mutasiStudents,
-    dinasReports: dinasItems,
+    dinasReports: activeDinasItems,
     warnings: {
       hasWarnings:
         overdueCount > 0 ||
@@ -604,7 +611,7 @@ export function buildDashboardInfoPayload(deps: {
       mutasiKeluarCount,
       announcementActiveCount: activeAnnouncements.length,
       announcementImportantCount,
-      dinasTotalCount: dinasItems.length,
+      dinasTotalCount: activeDinasItems.length,
       dinasPendingCount: unsentCount,
       dinasSentCount,
       dinasIncompleteCount,

@@ -657,12 +657,13 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
           title: centerData.title.toUpperCase(),
           subtitle: `${centerData.schoolName || 'Sekolah'} · Tahun Pelajaran ${centerData.academicYear || '-'}`,
           headers: centerData.columns,
-          rows: centerData.rows.map((row) =>
-            centerData.columns.map((col) => {
-              const val = row[col];
-              return val === undefined || val === null ? '-' : val;
-            })
-          ),
+          rows: centerData.rows.map((row) => {
+            const vals = Object.values(row);
+            return centerData.columns.map((col, cIdx) => {
+              const val = row[col] !== undefined ? row[col] : vals[cIdx];
+              return val === undefined || val === null || val === '' ? '-' : val;
+            });
+          }),
         },
       ],
     });
@@ -682,14 +683,9 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-              Pusat Laporan &amp; Deadline Dinas
-            </h1>
-            <p className="text-xs text-slate-500">
-              Monitor laporan wajib dinas dan rekap administrasi terpadu sekolah
-            </p>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
+            Pusat Laporan &amp; Deadline Dinas
+          </h1>
         </div>
 
         {topTab === 'DINAS' ? (
@@ -874,20 +870,29 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {centerData.rows.map((row, idx) => (
-                          <tr key={idx} className="hover:bg-slate-50/70">
-                            {centerData.columns.map((col) => (
-                              <td
-                                key={col}
-                                className="px-3.5 py-2.5 text-slate-800 tabular-nums whitespace-nowrap"
-                              >
-                                {row[col] !== undefined && row[col] !== ''
-                                  ? String(row[col])
-                                  : '-'}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
+                        {centerData.rows.map((row, idx) => {
+                          const vals = Object.values(row);
+                          return (
+                            <tr key={idx} className="hover:bg-slate-50/70">
+                              {centerData.columns.map((col, cIdx) => {
+                                const rawVal =
+                                  row[col] !== undefined ? row[col] : vals[cIdx];
+                                return (
+                                  <td
+                                    key={col}
+                                    className="px-3.5 py-2.5 text-slate-800 tabular-nums whitespace-nowrap"
+                                  >
+                                    {rawVal !== undefined &&
+                                    rawVal !== null &&
+                                    rawVal !== ''
+                                      ? String(rawVal)
+                                      : '-'}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

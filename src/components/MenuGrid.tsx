@@ -554,8 +554,8 @@ export const SchoolSummaryStrip: React.FC<SchoolSummaryStripProps> = ({
       value: summary.counts.ppdbTotal,
       meta:
         summary.counts.ppdbPending > 0
-          ? `${summary.counts.ppdbPending} menunggu verifikasi`
-          : 'Semua terverifikasi',
+          ? `${summary.counts.ppdbPending} menunggu`
+          : 'Terverifikasi',
       tone:
         summary.counts.ppdbPending > 0
           ? 'border-blue-200 bg-blue-50/70 text-[#1D63D8]'
@@ -790,14 +790,9 @@ export const MenuGrid: React.FC<MenuGridProps> = ({
                 >
                   <CategoryIcon category={meta.id} className="w-4 h-4" />
                 </span>
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold text-[#17325C] leading-tight">
-                    {meta.label}
-                  </h2>
-                  <p className="text-[11px] sm:text-xs text-slate-500">
-                    {meta.subtitle}
-                  </p>
-                </div>
+                <h2 className="text-sm sm:text-base font-extrabold text-[#17325C] leading-tight">
+                  {meta.label}
+                </h2>
               </div>
             </div>
 

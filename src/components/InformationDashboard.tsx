@@ -297,8 +297,8 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
   const effectiveSchool = data?.school ?? publicSchool;
   const schoolName = (effectiveSchool.schoolName || '').trim();
   const marqueeTitle = schoolName
-    ? `DASHBOARD INFORMASI SEKOLAH — ${schoolName.toUpperCase()}`
-    : 'DASHBOARD INFORMASI SEKOLAH';
+    ? `DASHBOARD INFORMASI — ${schoolName.toUpperCase()}`
+    : 'DASHBOARD INFORMASI';
   const logoSrc =
     resolveAssetUrl(effectiveSchool.logoUrl) || DEFAULT_SCHOOL_LOGO_URL;
 
@@ -732,7 +732,7 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                 </div>
               ) : (
                 <span className="text-slate-500 font-medium">
-                  Belum dijadwalkan di menu Piket
+                  Belum dijadwalkan
                 </span>
               )}
               {data.staffSummary.dutyNotes && (
@@ -1010,17 +1010,16 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                       LAPORAN &amp; DEADLINE DINAS
                     </h2>
                     <p className="text-[11px] sm:text-xs font-medium text-slate-600 tabular-nums truncate">
-                      Belum: {stats?.dinasIncompleteCount ?? 0} · Terlambat:{' '}
+                      Belum: {stats?.dinasIncompleteCount ?? unsentReports.length} · Terlambat:{' '}
                       {stats?.dinasOverdueCount ?? 0} · Mendekati:{' '}
-                      {stats?.dinasApproachingCount ?? 0} · Selesai:{' '}
-                      {stats?.dinasCompletedCount ?? 0}
+                      {stats?.dinasApproachingCount ?? 0}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
                   <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-extrabold text-white tabular-nums">
-                    {stats?.dinasTotalCount ?? dinasReports.length}
+                    {unsentReports.length}
                   </span>
                 </div>
               </div>
@@ -1029,16 +1028,16 @@ export const InformationDashboard: React.FC<InformationDashboardProps> = ({
                 speedPxPerSec={18}
                 className="flex-1 min-h-0 p-3.5"
               >
-                {dinasReports.length === 0 ? (
+                {unsentReports.length === 0 ? (
                   <div className="flex flex-col items-center justify-center text-center px-4 py-8 rounded-xl border border-dashed border-slate-200 bg-slate-50/50">
                     <ClipboardList className="w-9 h-9 text-slate-300 mb-2" aria-hidden="true" />
                     <p className="text-base font-bold text-slate-700">
-                      Belum ada data laporan
+                      Semua laporan dinas sudah selesai
                     </p>
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2.5">
-                    {dinasReports.map((item) => {
+                    {unsentReports.map((item) => {
                       const statusMeta = getDinasStatusMeta(item.status);
                       const StatusIcon = statusMeta.Icon;
 

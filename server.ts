@@ -1632,8 +1632,8 @@ async function startServer() {
     }
   );
 
-  // Teacher Account Management (OPERATOR ONLY)
-  app.get('/api/teacher-accounts', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+  // Teacher Account Management (Manajemen Akun)
+  app.get('/api/teacher-accounts', requireAuth, requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'), (_req, res) => {
     res.json({
       accounts: classAssignment.enrichTeacherAccountList(
         authStore.listTeacherAccounts()
@@ -1644,7 +1644,7 @@ async function startServer() {
   app.post(
     '/api/teacher-accounts',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -1703,7 +1703,7 @@ async function startServer() {
   app.post(
     '/api/teacher-accounts/generate-all',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -1736,7 +1736,7 @@ async function startServer() {
   app.put(
     '/api/teacher-accounts/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -1782,7 +1782,7 @@ async function startServer() {
   app.post(
     '/api/teacher-accounts/:id/reset-password',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -1806,7 +1806,7 @@ async function startServer() {
   app.post(
     '/api/teacher-accounts/:id/reset-link',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     async (req, res) => {
       try {
         const issued = authStore.createPasswordResetForTeacher(req.params.id);
@@ -1840,7 +1840,7 @@ async function startServer() {
   app.patch(
     '/api/teacher-accounts/:id/status',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -1865,7 +1865,7 @@ async function startServer() {
   app.delete(
     '/api/teacher-accounts/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     (req, res) => {
       try {
         const existingUser = authStore.getUserById(req.params.id);
@@ -1890,8 +1890,8 @@ async function startServer() {
     res.json(settings);
   });
 
-  // PUT update text settings (OPERATOR ONLY)
-  app.put('/api/settings', requireAuth, requireRole('OPERATOR'), express.json({ limit: '1mb' }), (req, res) => {
+  // PUT update text settings
+  app.put('/api/settings', requireAuth, requireStaffPermission('pengaturan', 'canManageSettings'), express.json({ limit: '1mb' }), (req, res) => {
     try {
       const current = readSettings();
       const body = req.body as Partial<SchoolSettings>;
@@ -1934,11 +1934,11 @@ async function startServer() {
     }
   });
 
-  // POST upload & save file for a specific slot (OPERATOR ONLY)
+  // POST upload & save file for a specific slot
   app.post(
     '/api/settings/files/:slot',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('pengaturan', 'canManageSettings'),
     express.raw({ type: ['image/png', 'image/jpeg', 'image/jpg'], limit: '10mb' }),
     (req, res) => {
       const { slot } = req.params;
@@ -2011,8 +2011,8 @@ async function startServer() {
     }
   );
 
-  // DELETE saved file for a specific slot (OPERATOR ONLY)
-  app.delete('/api/settings/files/:slot', requireAuth, requireRole('OPERATOR'), (req, res) => {
+  // DELETE saved file for a specific slot
+  app.delete('/api/settings/files/:slot', requireAuth, requireStaffPermission('pengaturan', 'canManageSettings'), (req, res) => {
     const { slot } = req.params;
     if (!isValidSlot(slot)) {
       res.status(400).json({ error: 'Jenis file tidak valid.' });
@@ -2321,11 +2321,11 @@ async function startServer() {
     }
   );
 
-  // Delete ALL students (OPERATOR ONLY)
+  // Delete ALL students
   app.delete(
     '/api/students',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('siswa', 'canEditStudents'),
     (_req, res) => {
       try {
         const deletedStudentIds = studentStore.deleteAllStudents();
@@ -2345,11 +2345,11 @@ async function startServer() {
     }
   );
 
-  // Delete student (OPERATOR ONLY)
+  // Delete student
   app.delete(
     '/api/students/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('siswa', 'canEditStudents'),
     (req, res) => {
       try {
         const studentAccounts = authStore
@@ -2376,11 +2376,11 @@ async function startServer() {
     }
   );
 
-  // Batch promote / move rombel (OPERATOR ONLY)
+  // Batch promote / move rombel
   app.post(
     '/api/students/promote-rombel',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('siswa', 'canEditStudents'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -2415,11 +2415,11 @@ async function startServer() {
     }
   );
 
-  // Preview Dapodik Excel upload in memory (OPERATOR ONLY, no public storage)
+  // Preview Dapodik Excel upload in memory
   app.post(
     '/api/students/import/preview',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('siswa', 'canEditStudents'),
     express.raw({
       type: [
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -2480,11 +2480,11 @@ async function startServer() {
     }
   );
 
-  // Commit previewed Dapodik import to database (OPERATOR ONLY)
+  // Commit previewed Dapodik import to database
   app.post(
     '/api/students/import/commit',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('siswa', 'canEditStudents'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       pruneExpiredPreviews();
@@ -2579,11 +2579,11 @@ async function startServer() {
     }
   );
 
-  // Download Excel Template matching Daftar guru header row 5 (OPERATOR / ADMIN)
+  // Download Excel Template matching Daftar guru header row 5
   app.get(
     '/api/teachers/template',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru'),
     (_req, res) => {
       try {
         const settings = readSettings();
@@ -2636,11 +2636,11 @@ async function startServer() {
     }
   );
 
-  // Preview uploaded Teacher Excel file in memory (OPERATOR ONLY)
+  // Preview uploaded Teacher Excel file in memory
   app.post(
     '/api/teachers/import/preview',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.raw({
       type: [
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -2702,11 +2702,11 @@ async function startServer() {
     }
   );
 
-  // Commit previewed Teacher Excel import to server database (OPERATOR ONLY)
+  // Commit previewed Teacher Excel import to server database
   app.post(
     '/api/teachers/import/commit',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       pruneExpiredPreviews();
@@ -2760,11 +2760,11 @@ async function startServer() {
     }
   );
 
-  // Download Excel Report from an import result (OPERATOR ONLY)
+  // Download Excel Report from an import result
   app.post(
     '/api/teachers/import/report',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '2mb' }),
     (req, res) => {
       try {
@@ -2812,11 +2812,11 @@ async function startServer() {
     }
   });
 
-  // Create teacher manually (OPERATOR ONLY)
+  // Create teacher manually
   app.post(
     '/api/teachers',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -2847,11 +2847,11 @@ async function startServer() {
     }
   );
 
-  // Update teacher manually (OPERATOR ONLY)
+  // Update teacher manually
   app.put(
     '/api/teachers/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -2888,11 +2888,11 @@ async function startServer() {
     }
   );
 
-  // Delete teacher record (OPERATOR ONLY)
+  // Delete teacher record
   app.delete(
     '/api/teachers/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     (req, res) => {
       try {
         classAssignment.cleanupOnTeacherDelete(req.params.id);
@@ -2911,11 +2911,11 @@ async function startServer() {
     }
   );
 
-  // Link Data Induk Guru with an existing Akun Login Guru using validated NIP (OPERATOR ONLY)
+  // Link Data Induk Guru with an existing Akun Login Guru using validated NIP
   app.post(
     '/api/teachers/:id/link-account',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -2981,7 +2981,7 @@ async function startServer() {
   app.put(
     '/api/kgb/config',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -3090,7 +3090,7 @@ async function startServer() {
   app.post(
     '/api/teachers/:id/kgb',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -3115,7 +3115,7 @@ async function startServer() {
   app.put(
     '/api/kgb/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -3135,7 +3135,7 @@ async function startServer() {
   app.delete(
     '/api/kgb/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     (req, res) => {
       try {
         const result = kgbStore.deleteKgbRecord(req.params.id);
@@ -3155,7 +3155,7 @@ async function startServer() {
   app.post(
     '/api/kgb/:id/document',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     express.raw({
       type: [
         'application/pdf',
@@ -3200,7 +3200,7 @@ async function startServer() {
   app.get(
     '/api/kgb/:id/document',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru'),
     (req, res) => {
       try {
         const { meta, buffer } = kgbStore.readKgbDocumentBuffer(req.params.id);
@@ -3226,7 +3226,7 @@ async function startServer() {
   app.delete(
     '/api/kgb/:id/document',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('guru', 'canEditOffice'),
     (req, res) => {
       try {
         const result = kgbStore.deleteKgbDocument(req.params.id);
@@ -6375,7 +6375,7 @@ async function startServer() {
   app.put(
     '/api/agenda/config',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('agenda-harian', 'canEditOffice'),
     express.json({ limit: '1mb' }),
     (req, res) => {
       try {
@@ -6618,7 +6618,7 @@ async function startServer() {
   app.post(
     '/api/notifications/read-all',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('notifikasi-admin'),
     (_req, res) => {
       try {
         const result = notificationStore.markAllAsRead();
@@ -6635,7 +6635,7 @@ async function startServer() {
   app.delete(
     '/api/notifications/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('notifikasi-admin'),
     (req, res) => {
       try {
         notificationStore.deleteNotification(req.params.id);
@@ -6655,7 +6655,7 @@ async function startServer() {
   app.delete(
     '/api/notifications',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('notifikasi-admin'),
     (req, res) => {
       try {
         const mode = req.query.mode === 'read' ? 'read' : 'all';
@@ -6679,11 +6679,11 @@ async function startServer() {
   // CLOUD FIRESTORE SYNC SNAPSHOT & NON-DESTRUCTIVE RESTORE ROUTES
   // =========================================================================
 
-  app.get('/api/sync/status', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+  app.get('/api/sync/status', requireAuth, requireStaffPermission('pengaturan', 'canManageSettings'), (_req, res) => {
     res.json({ cloudSync: firestoreBridge.getStatus() });
   });
 
-  app.post('/api/sync/server-sync', requireAuth, requireRole('OPERATOR'), async (_req, res) => {
+  app.post('/api/sync/server-sync', requireAuth, requireStaffPermission('pengaturan', 'canManageSettings'), async (_req, res) => {
     try {
       const result = await firestoreBridge.syncNow(false);
       res.json({
@@ -6695,7 +6695,7 @@ async function startServer() {
     }
   });
 
-  app.get('/api/sync/snapshot', requireAuth, requireRole('OPERATOR'), (_req, res) => {
+  app.get('/api/sync/snapshot', requireAuth, requireStaffPermission('pengaturan', 'canManageSettings'), (_req, res) => {
     try {
       res.json({
         version: 1,
@@ -6713,7 +6713,7 @@ async function startServer() {
       const token = extractToken(req);
       const user = authStore.getUserFromToken(token);
       if (user) {
-        if (!isAdminRole(user.role)) {
+        if (!isAdminRole(user.role) && !hasStaffCapability(user.role, 'canManageSettings')) {
           res.status(403).json({
             error: 'Akses ditolak. Hanya Operator/Admin Sistem yang dapat memulihkan snapshot data.',
           });
@@ -8329,11 +8329,11 @@ async function startServer() {
     }
   );
 
-  // Student Accounts Management (OPERATOR ONLY)
+  // Student Accounts Management
   app.get(
     '/api/student-accounts',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     (_req, res) => {
       try {
         const accounts = authStore.listStudentAccounts();
@@ -8350,7 +8350,7 @@ async function startServer() {
   app.post(
     '/api/student-accounts/generate',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -8381,7 +8381,7 @@ async function startServer() {
   app.post(
     '/api/student-accounts/:id/reset-password',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -8408,7 +8408,7 @@ async function startServer() {
   app.put(
     '/api/student-accounts/:id/status',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     express.json({ limit: '256kb' }),
     (req, res) => {
       try {
@@ -8429,7 +8429,7 @@ async function startServer() {
   app.delete(
     '/api/student-accounts/:id',
     requireAuth,
-    requireRole('OPERATOR'),
+    requireStaffPermission('manajemen-akun-guru', 'canManageAccounts'),
     (req, res) => {
       try {
         authStore.deleteStudentAccount(req.params.id);

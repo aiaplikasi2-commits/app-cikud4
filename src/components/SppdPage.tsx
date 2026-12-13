@@ -18,7 +18,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  Settings as SettingsIcon,
   Trash2,
   UserCheck,
   Users,
@@ -69,8 +68,6 @@ interface SppdPageProps {
   settings: SchoolSettings;
   initialTeacher?: TeacherRecord | null;
   onClearInitialTeacher?: () => void;
-  onNavigateTeachers?: () => void;
-  onNavigateSettings?: () => void;
   onBack: () => void;
 }
 
@@ -111,8 +108,6 @@ export const SppdPage: React.FC<SppdPageProps> = ({
   settings,
   initialTeacher = null,
   onClearInitialTeacher,
-  onNavigateTeachers,
-  onNavigateSettings,
   onBack,
 }) => {
   const isOperator = userRole === 'OPERATOR';
@@ -951,26 +946,6 @@ export const SppdPage: React.FC<SppdPageProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isOperator && onNavigateTeachers && (
-              <button
-                type="button"
-                onClick={onNavigateTeachers}
-                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-              >
-                <Users className="w-4 h-4 text-slate-600" />
-                Data Guru
-              </button>
-            )}
-            {isOperator && onNavigateSettings && (
-              <button
-                type="button"
-                onClick={onNavigateSettings}
-                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-              >
-                <SettingsIcon className="w-4 h-4 text-slate-600" />
-                Kop &amp; Logo
-              </button>
-            )}
             <button
               type="button"
               onClick={() => void loadData()}

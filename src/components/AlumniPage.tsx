@@ -208,9 +208,6 @@ export const AlumniPage: React.FC<AlumniPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               Data Alumni & Kelulusan
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Arsip siswa lulus, nomor ijazah/SKL, serta penelusuran sekolah lanjutan (tracer study)
-            </p>
           </div>
         </div>
 

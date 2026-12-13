@@ -270,9 +270,6 @@ export const PrestasiPembinaanPage: React.FC<PrestasiPembinaanPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               Prestasi & Pembinaan Siswa
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Pencatatan kejuaraan siswa, pembinaan karakter, tindak lanjut, dan poin
-            </p>
           </div>
         </div>
 

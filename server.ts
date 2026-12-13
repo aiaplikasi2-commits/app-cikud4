@@ -172,6 +172,11 @@ import type {
   StudentAchievementRecord,
 } from './src/types/studentAffairs.ts';
 import type { StudentRaporLiveRow } from './src/types/academic.ts';
+import type { DapodikDatasetType } from './src/types/dapodik.ts';
+import {
+  createDapodikSyncStore,
+  DapodikSyncError,
+} from './server/dapodikSyncStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -474,6 +479,14 @@ async function startServer() {
   const academicStore = createAcademicStore(STORAGE_DIR);
   const studentAffairsStore = createStudentAffairsStore(STORAGE_DIR);
   const calendarStore = createCalendarStore(STORAGE_DIR);
+  const dapodikSyncStore = createDapodikSyncStore(STORAGE_DIR, {
+    readSettings,
+    writeSettingsAtomic,
+    studentStore,
+    teacherStore,
+    attendanceStore,
+    authStore,
+  });
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -10658,6 +10671,687 @@ async function startServer() {
     }
   );
 
+  // --- Jurnal Mengajar Harian (Guru) ---
+  app.get(
+    '/api/academic/journals/attendance-lookup',
+    requireAuth,
+    requireStaffPermission('jurnal-mengajar'),
+    (req, res) => {
+      try {
+        const date = typeof req.query.date === 'string' ? req.query.date.trim() : '';
+        const rombel = typeof req.query.rombel === 'string' ? req.query.rombel.trim() : '';
+        if (!date || !rombel) {
+          res.status(400).json({ error: 'Tanggal dan rombel wajib diisi.' });
+          return;
+        }
+        const result = attendanceStore.getSheet(date, rombel);
+        const activeStudents = studentStore
+          .getActiveRaw()
+          .filter((s) => normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(rombel));
+
+        let hadir = 0;
+        let sakit = 0;
+        let izin = 0;
+        let alpa = 0;
+        if (result.sheet?.entries) {
+          for (const entry of Object.values(result.sheet.entries)) {
+            if (entry?.status === 'H') hadir++;
+            else if (entry?.status === 'S') sakit++;
+            else if (entry?.status === 'I') izin++;
+            else if (entry?.status === 'A') alpa++;
+          }
+        }
+        res.json({
+          found: Boolean(result.sheet),
+          totalStudents: activeStudents.length,
+          hadir,
+          sakit,
+          izin,
+          alpa,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data kehadiran rombel.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/journals',
+    requireAuth,
+    requireStaffPermission('jurnal-mengajar'),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const queryTeacherId =
+          typeof req.query.teacherId === 'string' ? req.query.teacherId.trim() : '';
+        const all = academicStore.listTeachingJournals({
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          semester: typeof req.query.semester === 'string' ? req.query.semester : '',
+          rombel: typeof req.query.rombel === 'string' ? req.query.rombel : '',
+          month: typeof req.query.month === 'string' ? req.query.month : '',
+        });
+        const ownIds = new Set(
+          [user.teacherRecordId, user.id].filter((v): v is string => Boolean(v))
+        );
+        const journals =
+          user.role === 'GURU'
+            ? all.filter((j) => ownIds.has(j.teacherId))
+            : queryTeacherId
+              ? all.filter((j) => j.teacherId === queryTeacherId)
+              : all;
+        res.json({ journals });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat jurnal mengajar.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/journals',
+    requireAuth,
+    requireStaffPermission('jurnal-mengajar', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const body = { ...(req.body || {}) };
+        if (user.role === 'GURU') {
+          body.teacherId = user.teacherRecordId || user.id;
+        } else if (!body.teacherId) {
+          body.teacherId = user.teacherRecordId || user.id;
+        }
+        const matchedTeacher = teacherStore
+          .getAllRaw()
+          .find((t) => t.id === body.teacherId);
+        const teacherName =
+          matchedTeacher?.nama || user.fullName || user.username || 'Guru';
+        const canApprove = hasStaffCapability(user.role, 'canApproveDocuments');
+        const record = academicStore.createTeachingJournal(body, teacherName, canApprove);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan jurnal mengajar.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/journals/:id',
+    requireAuth,
+    requireStaffPermission('jurnal-mengajar'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const canEdit = hasStaffCapability(user.role, 'canEditAcademic');
+        const canApprove = hasStaffCapability(user.role, 'canApproveDocuments');
+        if (!canEdit && !canApprove) {
+          res.status(403).json({
+            error: 'Akses ditolak. Anda tidak memiliki izin mengubah atau memverifikasi jurnal.',
+          });
+          return;
+        }
+        const existing = academicStore.getTeachingJournalById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Jurnal mengajar tidak ditemukan.' });
+          return;
+        }
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat mengubah jurnal mengajar milik sendiri.',
+            });
+            return;
+          }
+        }
+        const payload = canEdit
+          ? (req.body || {})
+          : {
+              status: req.body?.status,
+              supervisorNote: req.body?.supervisorNote,
+            };
+        const targetTeacherId = String(payload?.teacherId ?? existing.teacherId).trim();
+        const teacher = teacherStore.getAllRaw().find((t) => t.id === targetTeacherId);
+        const record = academicStore.updateTeachingJournal(
+          req.params.id,
+          payload,
+          {
+            teacherName: teacher?.nama,
+            approverName: user.fullName || user.username,
+            canApprove,
+          }
+        );
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui jurnal mengajar.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/journals/:id',
+    requireAuth,
+    requireStaffPermission('jurnal-mengajar', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getTeachingJournalById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Jurnal mengajar tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat menghapus jurnal mengajar milik sendiri.',
+            });
+            return;
+          }
+        }
+        academicStore.deleteTeachingJournal(req.params.id);
+        void firestoreBridge.deleteAcademicData(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus jurnal mengajar.' });
+      }
+    }
+  );
+
+  // --- Penilaian Harian & Bank Soal (Guru) ---
+  app.get(
+    '/api/academic/gradebooks/rombel-students',
+    requireAuth,
+    requireStaffPermission('penilaian-harian'),
+    (req, res) => {
+      try {
+        const rombel = typeof req.query.rombel === 'string' ? req.query.rombel.trim() : '';
+        const activeStudents = studentStore.getActiveRaw();
+        const rombels = Array.from(
+          new Set(activeStudents.map((s) => s.rombelSaatIni.trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b, 'id', { numeric: true }));
+        const targetRombel = rombel || rombels[0] || '';
+        const students = activeStudents
+          .filter(
+            (s) =>
+              !targetRombel ||
+              normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(targetRombel)
+          )
+          .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+          .map((s) => ({
+            id: s.id,
+            nama: s.nama,
+            nisn: s.nisn,
+            nipd: s.nipd,
+            jk: s.jk,
+            rombelSaatIni: s.rombelSaatIni,
+          }));
+        res.json({ rombels, selectedRombel: targetRombel, students });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat daftar siswa rombel.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/gradebooks',
+    requireAuth,
+    requireStaffPermission('penilaian-harian'),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const queryTeacherId =
+          typeof req.query.teacherId === 'string' ? req.query.teacherId.trim() : '';
+        const all = academicStore.listDailyGradebooks({
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          semester: typeof req.query.semester === 'string' ? req.query.semester : '',
+          rombel: typeof req.query.rombel === 'string' ? req.query.rombel : '',
+        });
+        const ownIds = new Set(
+          [user.teacherRecordId, user.id].filter((v): v is string => Boolean(v))
+        );
+        const gradebooks =
+          user.role === 'GURU'
+            ? all.filter((g) => ownIds.has(g.teacherId))
+            : queryTeacherId
+              ? all.filter((g) => g.teacherId === queryTeacherId)
+              : all;
+        res.json({ gradebooks });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat buku nilai harian.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/gradebooks',
+    requireAuth,
+    requireStaffPermission('penilaian-harian', 'canEditAcademic'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const body = { ...(req.body || {}) };
+        if (body.id) {
+          const existing = academicStore.getDailyGradebookById(String(body.id));
+          if (existing && user.role === 'GURU') {
+            const ownTeacherId = user.teacherRecordId || user.id;
+            if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+              res.status(403).json({
+                error: 'Anda hanya dapat mengubah buku nilai milik sendiri.',
+              });
+              return;
+            }
+          }
+        }
+        if (user.role === 'GURU') {
+          body.teacherId = user.teacherRecordId || user.id;
+        } else if (!body.teacherId) {
+          body.teacherId = user.teacherRecordId || user.id;
+        }
+        const matchedTeacher = teacherStore
+          .getAllRaw()
+          .find((t) => t.id === body.teacherId);
+        const teacherName =
+          matchedTeacher?.nama || user.fullName || user.username || 'Guru';
+        const record = academicStore.upsertDailyGradebook(body, teacherName);
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan buku nilai harian.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/gradebooks/:id/sync-rapor',
+    requireAuth,
+    requireStaffPermission('penilaian-harian', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getDailyGradebookById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Buku nilai tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat menyinkronkan buku nilai milik sendiri.',
+            });
+            return;
+          }
+        }
+        const studentIds = studentStore
+          .getActiveRaw()
+          .filter(
+            (s) => normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(existing.rombel)
+          )
+          .map((s) => s.id);
+        const result = academicStore.syncGradebookToRapor(
+          existing.id,
+          studentIds,
+          user.fullName || user.username || 'Guru'
+        );
+        firestoreBridge.schedulePush();
+        res.json(result);
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyinkronkan nilai ke e-Rapor.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/gradebooks/:id',
+    requireAuth,
+    requireStaffPermission('penilaian-harian', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getDailyGradebookById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Buku nilai tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat menghapus buku nilai milik sendiri.',
+            });
+            return;
+          }
+        }
+        academicStore.deleteDailyGradebook(req.params.id);
+        void firestoreBridge.deleteAcademicData(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus buku nilai harian.' });
+      }
+    }
+  );
+
+  // --- Bank Soal & Kisi-Kisi ---
+  app.get(
+    '/api/academic/questions',
+    requireAuth,
+    requireStaffPermission('penilaian-harian'),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const queryTeacherId =
+          typeof req.query.teacherId === 'string' ? req.query.teacherId.trim() : '';
+        const all = academicStore.listQuestionBank({
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+          semester: typeof req.query.semester === 'string' ? req.query.semester : '',
+          subjectName:
+            typeof req.query.subjectName === 'string' ? req.query.subjectName : '',
+          gradeOrPhase:
+            typeof req.query.gradeOrPhase === 'string' ? req.query.gradeOrPhase : '',
+        });
+        const ownIds = new Set(
+          [user.teacherRecordId, user.id].filter((v): v is string => Boolean(v))
+        );
+        const questions =
+          user.role === 'GURU'
+            ? all.filter((q) => ownIds.has(q.teacherId))
+            : queryTeacherId
+              ? all.filter((q) => q.teacherId === queryTeacherId)
+              : all;
+        res.json({ questions });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat bank soal.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/questions',
+    requireAuth,
+    requireStaffPermission('penilaian-harian', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const body = { ...(req.body || {}) };
+        if (user.role === 'GURU') {
+          body.teacherId = user.teacherRecordId || user.id;
+        } else if (!body.teacherId) {
+          body.teacherId = user.teacherRecordId || user.id;
+        }
+        const matchedTeacher = teacherStore
+          .getAllRaw()
+          .find((t) => t.id === body.teacherId);
+        const teacherName =
+          matchedTeacher?.nama || user.fullName || user.username || 'Guru';
+        const record = academicStore.createQuestion(body, teacherName);
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menambahkan butir soal.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/questions/:id',
+    requireAuth,
+    requireStaffPermission('penilaian-harian', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getQuestionById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Butir soal tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat mengubah butir soal milik sendiri.',
+            });
+            return;
+          }
+        }
+        const targetTeacherId = String(req.body?.teacherId ?? existing.teacherId).trim();
+        const teacher = teacherStore.getAllRaw().find((t) => t.id === targetTeacherId);
+        const record = academicStore.updateQuestion(
+          req.params.id,
+          req.body || {},
+          teacher?.nama
+        );
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui butir soal.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/questions/:id',
+    requireAuth,
+    requireStaffPermission('penilaian-harian', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getQuestionById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Butir soal tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat menghapus butir soal milik sendiri.',
+            });
+            return;
+          }
+        }
+        academicStore.deleteQuestion(req.params.id);
+        void firestoreBridge.deleteAcademicData(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus butir soal.' });
+      }
+    }
+  );
+
+  // --- Portofolio, Diklat & Kinerja Guru (PKG/SKP) ---
+  app.get(
+    '/api/academic/portfolios',
+    requireAuth,
+    requireStaffPermission('portofolio-guru'),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const queryTeacherId =
+          typeof req.query.teacherId === 'string' ? req.query.teacherId.trim() : '';
+        const all = academicStore.listTeacherPortfolios({
+          category: typeof req.query.category === 'string' ? req.query.category : '',
+          academicYear:
+            typeof req.query.academicYear === 'string' ? req.query.academicYear : '',
+        });
+        const ownIds = new Set(
+          [user.teacherRecordId, user.id].filter((v): v is string => Boolean(v))
+        );
+        const portfolios =
+          user.role === 'GURU'
+            ? all.filter((p) => ownIds.has(p.teacherId))
+            : queryTeacherId
+              ? all.filter((p) => p.teacherId === queryTeacherId)
+              : all;
+        res.json({ portfolios });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat portofolio guru.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/portfolios',
+    requireAuth,
+    requireStaffPermission('portofolio-guru', 'canEditAcademic'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const body = { ...(req.body || {}) };
+        if (user.role === 'GURU') {
+          body.teacherId = user.teacherRecordId || user.id;
+        } else if (!body.teacherId) {
+          body.teacherId = user.teacherRecordId || user.id;
+        }
+        const matchedTeacher = teacherStore
+          .getAllRaw()
+          .find((t) => t.id === body.teacherId);
+        const teacherName =
+          matchedTeacher?.nama || user.fullName || user.username || 'Guru';
+        const canApprove = hasStaffCapability(user.role, 'canApproveDocuments');
+        const record = academicStore.createTeacherPortfolio(
+          body,
+          teacherName,
+          canApprove
+        );
+        firestoreBridge.schedulePush();
+        res.status(201).json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan portofolio guru.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/portfolios/:id',
+    requireAuth,
+    requireStaffPermission('portofolio-guru'),
+    express.json({ limit: '512kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const canEdit = hasStaffCapability(user.role, 'canEditAcademic');
+        const canApprove = hasStaffCapability(user.role, 'canApproveDocuments');
+        if (!canEdit && !canApprove) {
+          res.status(403).json({
+            error: 'Akses ditolak. Anda tidak memiliki izin mengubah atau memverifikasi portofolio.',
+          });
+          return;
+        }
+        const existing = academicStore.getTeacherPortfolioById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Portofolio guru tidak ditemukan.' });
+          return;
+        }
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat mengubah portofolio milik sendiri.',
+            });
+            return;
+          }
+        }
+        const payload = canEdit
+          ? (req.body || {})
+          : {
+              status: req.body?.status,
+              verifierNote: req.body?.verifierNote,
+            };
+        const targetTeacherId = String(payload?.teacherId ?? existing.teacherId).trim();
+        const teacher = teacherStore.getAllRaw().find((t) => t.id === targetTeacherId);
+        const record = academicStore.updateTeacherPortfolio(
+          req.params.id,
+          payload,
+          {
+            teacherName: teacher?.nama,
+            approverName: user.fullName || user.username,
+            canApprove,
+          }
+        );
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui portofolio guru.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/portfolios/:id',
+    requireAuth,
+    requireStaffPermission('portofolio-guru', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const existing = academicStore.getTeacherPortfolioById(req.params.id);
+        if (!existing) {
+          res.status(404).json({ error: 'Portofolio guru tidak ditemukan.' });
+          return;
+        }
+        const user = req.authUser!;
+        if (user.role === 'GURU') {
+          const ownTeacherId = user.teacherRecordId || user.id;
+          if (existing.teacherId !== ownTeacherId && existing.teacherId !== user.id) {
+            res.status(403).json({
+              error: 'Anda hanya dapat menghapus portofolio milik sendiri.',
+            });
+            return;
+          }
+        }
+        academicStore.deleteTeacherPortfolio(req.params.id);
+        void firestoreBridge.deleteAcademicData(req.params.id);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus portofolio guru.' });
+      }
+    }
+  );
+
   // =========================================================================
   // KALENDER PENDIDIKAN (TERHUBUNG DENGAN AGENDA HARIAN)
   // =========================================================================
@@ -10824,6 +11518,270 @@ async function startServer() {
         res.json({ ok: true });
       } catch {
         res.status(500).json({ error: 'Gagal menghapus agenda kalender pendidikan.' });
+      }
+    }
+  );
+
+  // =========================================================================
+  // TARIK DATA DAPODIK WEB SERVICE & LOCAL BRIDGE API
+  // =========================================================================
+
+  function resolveServerOriginForBridge(req: Request): string {
+    const envPublic = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
+    if (envPublic) return envPublic;
+    const protoHeader = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+      .split(',')[0]
+      .trim();
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000')
+      .split(',')[0]
+      .trim();
+    return `${protoHeader}://${hostHeader}`;
+  }
+
+  app.get(
+    '/api/dapodik/status',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik'),
+    (_req, res) => {
+      try {
+        res.json(dapodikSyncStore.getStatusPayload());
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat status koneksi Dapodik.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/dapodik/config',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    express.json({ limit: '1mb' }),
+    (req, res) => {
+      try {
+        const rawMode = String(req.body?.connectionMode ?? '').trim();
+        const connectionMode =
+          rawMode === 'RADMIN_VPN'
+            ? 'RADMIN_VPN'
+            : rawMode === 'DIRECT'
+              ? 'DIRECT'
+              : 'LOCAL_BRIDGE';
+        const connection = dapodikSyncStore.saveConnectionConfig({
+          connectionMode,
+          useBridgeRelay: Boolean(req.body?.useBridgeRelay),
+          host: req.body?.host,
+          port: Number(req.body?.port ?? 5774),
+          npsn: req.body?.npsn,
+          token: typeof req.body?.token === 'string' ? req.body.token : undefined,
+        });
+        res.json({ ok: true, connection });
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan konfigurasi Web Service Dapodik.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dapodik/test',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    express.json({ limit: '1mb' }),
+    async (_req, res) => {
+      try {
+        const result = await dapodikSyncStore.testConnection();
+        res.json(result);
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menguji koneksi Web Service Dapodik.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dapodik/disconnect',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    (_req, res) => {
+      try {
+        const connection = dapodikSyncStore.disconnectConnection();
+        res.json({ ok: true, connection });
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memutuskan koneksi Dapodik.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dapodik/bridge/key',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    (req, res) => {
+      try {
+        const appBaseUrl = resolveServerOriginForBridge(req);
+        const generated = dapodikSyncStore.generateBridgeKey(appBaseUrl);
+        res.json(generated);
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membuat kunci Local Bridge Dapodik.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/dapodik/bridge/script',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    (req, res) => {
+      try {
+        const appBaseUrl = resolveServerOriginForBridge(req);
+        const script = dapodikSyncStore.buildBridgeScriptMjs(appBaseUrl);
+        res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="dapodik-bridge.mjs"');
+        res.send(script);
+      } catch {
+        res.status(500).json({ error: 'Gagal mengunduh skrip Local Bridge.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dapodik/pull',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    express.json({ limit: '1mb' }),
+    async (req: AuthedRequest, res) => {
+      try {
+        const rawDatasets = Array.isArray(req.body?.datasets)
+          ? req.body.datasets
+          : ['SEKOLAH', 'ROMBEL', 'GTK', 'PESERTA_DIDIK', 'PENGGUNA'];
+        const preview = await dapodikSyncStore.pullAndStagePreview(
+          rawDatasets as DapodikDatasetType[],
+          req.authUser!.id
+        );
+        res.json({ ok: true, preview });
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menarik data dari Web Service Dapodik.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dapodik/commit/:sessionId',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    (req: AuthedRequest, res) => {
+      try {
+        const result = dapodikSyncStore.commitStagingSession(
+          req.params.sessionId,
+          req.authUser!.id,
+          req.authUser!.fullName
+        );
+        firestoreBridge.schedulePush();
+        res.json({ ok: true, result });
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan hasil tarikan Dapodik ke database.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dapodik/cancel/:sessionId',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    (req: AuthedRequest, res) => {
+      try {
+        const historyEntry = dapodikSyncStore.cancelStagingSession(
+          req.params.sessionId,
+          req.authUser!.id,
+          req.authUser!.fullName
+        );
+        res.json({ ok: true, historyEntry });
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membatalkan sesi penarikan Dapodik.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/dapodik/backups/:backupId/restore',
+    requireAuth,
+    requireStaffPermission('tarik-dapodik', 'canManageSettings'),
+    (req: AuthedRequest, res) => {
+      try {
+        const restored = dapodikSyncStore.restoreBackupSnapshot(
+          req.params.backupId,
+          req.authUser!.fullName
+        );
+        firestoreBridge.schedulePush();
+        res.json({ ok: true, ...restored });
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memulihkan backup sebelum sinkronisasi.' });
+      }
+    }
+  );
+
+  // Local Bridge agent routes (authenticated via server-issued Bearer bridge key)
+  app.get('/api/dapodik/bridge/poll', (req, res) => {
+    try {
+      const version = typeof req.query.v === 'string' ? req.query.v : '';
+      const job = dapodikSyncStore.pollBridgeJob(req.headers.authorization, version);
+      res.json({ ok: true, job });
+    } catch (err) {
+      if (err instanceof DapodikSyncError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      res.status(500).json({ error: 'Gagal memeriksa antrian bridge Dapodik.' });
+    }
+  });
+
+  app.post(
+    '/api/dapodik/bridge/result',
+    express.json({ limit: '25mb' }),
+    (req, res) => {
+      try {
+        const jobId = String(req.body?.jobId ?? '').trim();
+        const results =
+          req.body?.results && typeof req.body.results === 'object'
+            ? req.body.results
+            : {};
+        dapodikSyncStore.submitBridgeJobResult(req.headers.authorization, jobId, results);
+        res.json({ ok: true });
+      } catch (err) {
+        if (err instanceof DapodikSyncError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memproses hasil Local Bridge Dapodik.' });
       }
     }
   );

@@ -69,7 +69,6 @@ import {
 interface SarprasPageProps {
   onBack: () => void;
   userRole: 'OPERATOR' | 'GURU';
-  onNavigateReports?: () => void;
 }
 
 type SarprasTab = 'INVENTARIS' | 'PERPUSTAKAAN';
@@ -182,7 +181,6 @@ function printHtmlViaIframe(html: string): void {
 export const SarprasPage: React.FC<SarprasPageProps> = ({
   onBack,
   userRole,
-  onNavigateReports,
 }) => {
   const isOperator = userRole === 'OPERATOR';
   const todayIso = getTodayJakartaIso();
@@ -757,17 +755,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
             <span>{successMsg}</span>
           </div>
           <div className="flex items-center gap-3 ml-auto">
-            {isOperator &&
-              onNavigateReports &&
-              successMsg.toLowerCase().includes('laporan') && (
-                <button
-                  type="button"
-                  onClick={onNavigateReports}
-                  className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-xs font-bold text-white cursor-pointer"
-                >
-                  Buka Menu Laporan
-                </button>
-              )}
             <button
               type="button"
               onClick={() => setSuccessMsg(null)}

@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
-  FileText,
   MessageCircle,
   Pencil,
   Plus,
@@ -19,7 +18,6 @@ import {
   Search,
   Settings as SettingsIcon,
   Trash2,
-  Users,
   X,
 } from 'lucide-react';
 import type { UserRole } from '../types/auth';
@@ -61,10 +59,6 @@ interface StudentMutationPageProps {
   userRole: UserRole;
   settings: SchoolSettings;
   onBack: () => void;
-  onNavigateStudents?: () => void;
-  onNavigateLetters?: () => void;
-  onNavigateNipdValidation?: () => void;
-  onNavigateNoNipd?: () => void;
 }
 
 type MutationTab = 'ALL' | 'MASUK' | 'KELUAR' | 'NIPD';
@@ -121,10 +115,6 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
   userRole,
   settings,
   onBack,
-  onNavigateStudents,
-  onNavigateLetters,
-  onNavigateNipdValidation,
-  onNavigateNoNipd,
 }) => {
   const isOperator = userRole === 'OPERATOR';
 
@@ -589,61 +579,11 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
             <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight truncate">
               Rekap Siswa Keluar Masuk
             </h1>
-            <p className="text-xs text-teal-100 mt-0.5 truncate">
-              Mutasi siswa masuk, keluar, arsip &amp; penomoran NIPD
-            </p>
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-2">
-          {onNavigateStudents && (
-            <button
-              type="button"
-              onClick={onNavigateStudents}
-              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
-            >
-              <Users className="w-4 h-4" />
-              Data Siswa
-            </button>
-          )}
-          {isOperator && onNavigateNoNipd && (
-            <button
-              type="button"
-              onClick={onNavigateNoNipd}
-              className={`h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap ${
-                (nipdValidationStats?.emptyNipdCount || 0) > 0
-                  ? 'bg-amber-500 hover:bg-amber-600 border-amber-200/60'
-                  : 'bg-white/15 hover:bg-white/25 border-white/30'
-              }`}
-            >
-              <AlertCircle className="w-4 h-4" />
-              Tanpa NIPD
-              {(nipdValidationStats?.emptyNipdCount || 0) > 0
-                ? ` (${nipdValidationStats?.emptyNipdCount})`
-                : ''}
-            </button>
-          )}
-          {isOperator && onNavigateNipdValidation && (
-            <button
-              type="button"
-              onClick={onNavigateNipdValidation}
-              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
-            >
-              <SettingsIcon className="w-4 h-4" />
-              Cek NIPD
-            </button>
-          )}
-          {isOperator && onNavigateLetters && (
-            <button
-              type="button"
-              onClick={onNavigateLetters}
-              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
-            >
-              <FileText className="w-4 h-4" />
-              Buat Surat
-            </button>
-          )}
-          {isOperator && activeTab !== 'NIPD' && (
+        {isOperator && activeTab !== 'NIPD' && (
+          <div className="relative z-10 flex items-center gap-2">
             <button
               type="button"
               onClick={() =>
@@ -654,8 +594,8 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
               <Plus className="w-4 h-4" />
               Tambah Mutasi
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Notifikasi */}
@@ -811,35 +751,10 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
       {activeTab === 'NIPD' && isOperator ? (
         /* Tab Integrasi Penomoran NIPD Standar TTTT-KK-NNNN */
         <section className="print-hidden bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-6 shadow-xs space-y-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-base font-extrabold text-[#17325C]">
-                Penomoran NIPD Otomatis (TTTT-KK-NNNN)
-              </h2>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {onNavigateNoNipd && (
-                <button
-                  type="button"
-                  onClick={onNavigateNoNipd}
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  <AlertCircle className="w-4 h-4" />
-                  Buka Tanpa NIPD
-                  {nipdValidationStats ? ` (${nipdValidationStats.noNipdMenuCount})` : ''}
-                </button>
-              )}
-              {onNavigateNipdValidation && (
-                <button
-                  type="button"
-                  onClick={onNavigateNipdValidation}
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3.5 text-xs font-bold text-[#1D63D8] cursor-pointer whitespace-nowrap"
-                >
-                  <SettingsIcon className="w-4 h-4" />
-                  NIPD &amp; Validasi
-                </button>
-              )}
-            </div>
+          <div>
+            <h2 className="text-base font-extrabold text-[#17325C]">
+              Penomoran NIPD Otomatis (TTTT-KK-NNNN)
+            </h2>
           </div>
 
           {nipdValidationStats && (
@@ -887,28 +802,6 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
                   ? 'BATAS 9999 TERCAPAI'
                   : nipdPreview || '2627-01-0001'}
               </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onNavigateStudents && (
-                <button
-                  type="button"
-                  onClick={onNavigateStudents}
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
-                >
-                  <Users className="w-4 h-4" />
-                  Data Siswa
-                </button>
-              )}
-              {onNavigateLetters && (
-                <button
-                  type="button"
-                  onClick={onNavigateLetters}
-                  className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
-                >
-                  <FileText className="w-4 h-4" />
-                  Surat Diterima
-                </button>
-              )}
             </div>
           </div>
 

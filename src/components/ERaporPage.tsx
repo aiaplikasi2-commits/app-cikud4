@@ -272,9 +272,6 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               e-Rapor & Penilaian Siswa
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Terintegrasi otomatis dengan rekap kehadiran kelas dan ekstrakurikuler siswa
-            </p>
           </div>
         </div>
 

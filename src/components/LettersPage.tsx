@@ -3,7 +3,6 @@ import {
   AlertCircle,
   Archive,
   ArrowLeft,
-  ArrowRightLeft,
   CheckCircle2,
   ClipboardList,
   Download,
@@ -14,7 +13,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  Settings as SettingsIcon,
   Trash2,
   Users,
   X,
@@ -36,7 +34,6 @@ import {
   deleteLetter,
   listLetters,
   updateLetterWithIntegration,
-  type LetterIntegrationInfo,
 } from '../lib/letterApi';
 import { previewNextNipd } from '../lib/mutationApi';
 import {
@@ -76,11 +73,6 @@ interface LettersPageProps {
   initialTeacher?: TeacherRecord | null;
   onClearInitialTeacher?: () => void;
   onBack: () => void;
-  onNavigateSettings: () => void;
-  onNavigateStudents: () => void;
-  onNavigateMutations?: () => void;
-  onNavigateNipdValidation?: () => void;
-  onNavigateNoNipd?: () => void;
 }
 
 type LettersTab = 'editor' | 'archive';
@@ -107,11 +99,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   initialTeacher,
   onClearInitialTeacher,
   onBack,
-  onNavigateSettings,
-  onNavigateStudents,
-  onNavigateMutations,
-  onNavigateNipdValidation,
-  onNavigateNoNipd,
 }) => {
   const [activeTab, setActiveTab] = useState<LettersTab>('editor');
   const [selectedType, setSelectedType] = useState<LetterTypeId>(
@@ -180,8 +167,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LetterRecord | null>(null);
   const [dinasModalOpen, setDinasModalOpen] = useState(false);
-  const [integrationBanner, setIntegrationBanner] =
-    useState<LetterIntegrationInfo | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -663,7 +648,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const handleSave = async (): Promise<LetterRecord | null> => {
     setErrorMsg(null);
     setSuccessMsg(null);
-    setIntegrationBanner(null);
 
     if (!formData.letterNumber.trim()) {
       setErrorMsg('Nomor surat wajib diisi.');
@@ -730,7 +714,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       setLastSavedSnapshot(JSON.stringify({ type: saved.type, data: hydrated }));
 
       if (result.integration) {
-        setIntegrationBanner(result.integration);
         if (result.integration.action === 'STUDENT_EXITED') {
           setSuccessMsg(
             `Surat ${saved.letterNumber} tersimpan ke arsip. "${result.integration.studentName}" berstatus Keluar dan dipindahkan ke Rekap Mutasi.`
@@ -1039,71 +1022,13 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                 Lengkapi <strong>{missingSettingsFields.join(', ')}</strong> di Pengaturan.
               </span>
             </div>
-            <button
-              type="button"
-              onClick={onNavigateSettings}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-bold text-white whitespace-nowrap cursor-pointer"
-            >
-              <SettingsIcon className="w-3.5 h-3.5" />
-              Pengaturan
-            </button>
           </div>
         ) : (
-          <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
-              <strong className="text-[#17325C]">{settings.identity.schoolName}</strong>
-              <span>
-                Kepsek: <strong className="text-[#17325C]">{settings.principal.name}</strong>
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {onNavigateNoNipd && (
-                <button
-                  type="button"
-                  onClick={onNavigateNoNipd}
-                  className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-amber-200 bg-amber-50 hover:bg-amber-100 px-3 text-xs font-semibold text-amber-900 whitespace-nowrap cursor-pointer"
-                >
-                  <AlertCircle className="w-3.5 h-3.5 text-amber-700" />
-                  Tanpa NIPD
-                </button>
-              )}
-              {onNavigateNipdValidation && (
-                <button
-                  type="button"
-                  onClick={onNavigateNipdValidation}
-                  className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-semibold text-[#1D63D8] whitespace-nowrap cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Cek NIPD
-                </button>
-              )}
-              {onNavigateMutations && (
-                <button
-                  type="button"
-                  onClick={onNavigateMutations}
-                  className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-semibold text-[#1D63D8] whitespace-nowrap cursor-pointer"
-                >
-                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                  Rekap Mutasi
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={onNavigateStudents}
-                className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
-              >
-                <Users className="w-3.5 h-3.5 text-blue-600" />
-                Data Siswa
-              </button>
-              <button
-                type="button"
-                onClick={onNavigateSettings}
-                className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[104px] rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 text-xs font-semibold text-slate-700 whitespace-nowrap cursor-pointer"
-              >
-                <SettingsIcon className="w-3.5 h-3.5 text-blue-600" />
-                Pengaturan
-              </button>
-            </div>
+          <div className="rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+            <strong className="text-[#17325C]">{settings.identity.schoolName}</strong>
+            <span>
+              Kepsek: <strong className="text-[#17325C]">{settings.principal.name}</strong>
+            </span>
           </div>
         )}
       </div>
@@ -1118,39 +1043,14 @@ export const LettersPage: React.FC<LettersPageProps> = ({
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span className="font-medium">{successMsg}</span>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            {integrationBanner && (
-              <>
-                <button
-                  type="button"
-                  onClick={onNavigateStudents}
-                  className="rounded-lg border border-emerald-300 bg-white hover:bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800 cursor-pointer whitespace-nowrap"
-                >
-                  Cek Data Siswa
-                </button>
-                {onNavigateMutations && (
-                  <button
-                    type="button"
-                    onClick={onNavigateMutations}
-                    className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                  >
-                    Lihat Rekap Mutasi
-                  </button>
-                )}
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setSuccessMsg(null);
-                setIntegrationBanner(null);
-              }}
-              className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer"
-              aria-label="Tutup"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessMsg(null)}
+            className="p-1 text-emerald-700 hover:text-emerald-900 cursor-pointer shrink-0"
+            aria-label="Tutup"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -1914,14 +1814,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                       </strong>
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onNavigateSettings}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-[#1D63D8] whitespace-nowrap cursor-pointer"
-                  >
-                    <SettingsIcon className="w-3.5 h-3.5" />
-                    Ubah di Pengaturan
-                  </button>
                 </div>
 
                 {/* Template Cepat & Tarik Data Guru/PTK */}
@@ -2618,26 +2510,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                                   ? 'NIPD tidak berawalan tahun ajaran (contoh valid: 212201030 atau 2627-01-0001).'
                                   : 'NIPD harus berupa angka berawalan tahun ajaran yang valid (format baru TTTT-KK-NNNN).'}
                             </p>
-                            <div className="flex flex-wrap items-center gap-2">
-                              {onNavigateNoNipd && (
-                                <button
-                                  type="button"
-                                  onClick={onNavigateNoNipd}
-                                  className="font-bold underline text-amber-800 cursor-pointer"
-                                >
-                                  Buka Tanpa NIPD
-                                </button>
-                              )}
-                              {onNavigateNipdValidation && (
-                                <button
-                                  type="button"
-                                  onClick={onNavigateNipdValidation}
-                                  className="font-bold underline text-[#1D63D8] cursor-pointer"
-                                >
-                                  Cek NIPD
-                                </button>
-                              )}
-                            </div>
                           </div>
                         );
                       })()}

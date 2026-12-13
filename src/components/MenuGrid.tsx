@@ -38,6 +38,10 @@ import {
   AbsensiEkskulIcon,
   KalenderPendidikanIcon,
   HakAksesIcon,
+  TarikDapodikIcon,
+  JurnalMengajarIcon,
+  PenilaianHarianIcon,
+  PortofolioGuruIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -266,6 +270,18 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     icon: <PerangkatAjarIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
+    id: 'jurnal-mengajar',
+    category: 'GURU_PEMBELAJARAN',
+    title: 'Jurnal Mengajar',
+    description: 'Catatan KBM Harian',
+    cardClass:
+      'bg-gradient-to-br from-[#2DD4BF] via-[#0D9488] to-[#115E59] border-[#99F6E4]/80 shadow-[0_10px_24px_-6px_rgba(13,148,136,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(13,148,136,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(4,47,46,0.42)]',
+    descClass: 'text-teal-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <JurnalMengajarIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
     id: 'jadwal-pelajaran',
     category: 'GURU_PEMBELAJARAN',
     title: 'Jadwal Pelajaran',
@@ -276,6 +292,18 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     descClass: 'text-sky-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <JadwalPelajaranIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'penilaian-harian',
+    category: 'GURU_PEMBELAJARAN',
+    title: 'Nilai & Bank Soal',
+    description: 'Formatif, Sumatif & Soal',
+    cardClass:
+      'bg-gradient-to-br from-[#FB7185] via-[#E11D48] to-[#9F1239] border-[#FECDD3]/80 shadow-[0_10px_24px_-6px_rgba(225,29,72,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(225,29,72,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(76,5,25,0.42)]',
+    descClass: 'text-rose-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <PenilaianHarianIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
     id: 'e-rapor',
@@ -312,6 +340,18 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     descClass: 'text-teal-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <AgendaHarianIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'portofolio-guru',
+    category: 'GURU_PEMBELAJARAN',
+    title: 'Portofolio & PKG',
+    description: 'Diklat, Supervisi & SKP',
+    cardClass:
+      'bg-gradient-to-br from-[#F59E0B] via-[#D97706] to-[#78350F] border-[#FDE68A]/80 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(180,83,9,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(69,26,3,0.45)]',
+    descClass: 'text-amber-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <PortofolioGuruIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
 
   // =========================================================================
@@ -406,6 +446,18 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     icon: <PengaturanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
+    id: 'tarik-dapodik',
+    category: 'PENGATURAN_INFORMASI',
+    title: 'Tarik Data Dapodik',
+    description: 'Sinkron Web Service',
+    cardClass:
+      'bg-gradient-to-br from-[#38BDF8] via-[#0284C7] to-[#1E3A8A] border-[#7DD3FC]/80 shadow-[0_10px_24px_-6px_rgba(2,132,199,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(2,132,199,0.58)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,45,72,0.45)]',
+    descClass: 'text-sky-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <TarikDapodikIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
     id: 'kalender-pendidikan',
     category: 'PENGATURAN_INFORMASI',
     title: 'Kalender Pendidikan',
@@ -495,10 +547,14 @@ export const GURU_MENU_ITEMS: MenuItem[] = ALL_MENU_ITEMS.filter((item) =>
     'guru',
     'pembagian-tugas',
     'perangkat-pembelajaran',
+    'jurnal-mengajar',
     'jadwal-pelajaran',
+    'penilaian-harian',
     'e-rapor',
     'absensi-ekskul',
     'agenda-harian',
+    'portofolio-guru',
+    'sarpras',
     'layanan-arsip',
     'kalender-pendidikan',
     'pengumuman',

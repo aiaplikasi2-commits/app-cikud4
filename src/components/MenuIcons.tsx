@@ -1031,4 +1031,130 @@ export const HakAksesIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) =
   );
 };
 
+export const TarikDapodikIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-db`} x1="16" y1="14" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#DBEAFE" />
+        </linearGradient>
+        <linearGradient id={`${uid}-sync`} x1="46" y1="38" x2="66" y2="60" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#22C55E" />
+          <stop offset="1" stopColor="#059669" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#0F172A" fillOpacity="0.22" />
+      <ellipse cx="36" cy="21" rx="20" ry="7.5" fill={`url(#${uid}-db)`} stroke="#1D4ED8" strokeWidth="1.6" />
+      <path
+        d="M16 21V51C16 55.1 25 58.5 36 58.5C47 58.5 56 55.1 56 51V21"
+        fill={`url(#${uid}-db)`}
+        stroke="#1D4ED8"
+        strokeWidth="1.6"
+      />
+      <ellipse cx="36" cy="21" rx="20" ry="7.5" fill="#EFF6FF" stroke="#1D4ED8" strokeWidth="1.6" />
+      <path d="M16 34C16 38.1 25 41.5 36 41.5C47 41.5 56 38.1 56 34" stroke="#2563EB" strokeWidth="1.5" />
+      <path d="M16 45.5C16 49.6 25 53 36 53C40.5 53 44.6 52.4 48 51.4" stroke="#2563EB" strokeWidth="1.5" />
+      <circle cx="56" cy="50" r="13" fill={`url(#${uid}-sync)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path
+        d="M50.5 48.5C51.4 45.8 53.9 44 56.8 44C59.3 44 61.4 45.3 62.5 47.3M62.5 44.3V47.5H59.3"
+        stroke="#FFFFFF"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M61.5 52C60.6 54.6 58.1 56.4 55.2 56.4C52.7 56.4 50.6 55.1 49.5 53.1M49.5 56.1V52.9H52.7"
+        stroke="#FFFFFF"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};
+
+export const JurnalMengajarIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-book`} x1="14" y1="14" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#ECFDF5" />
+        </linearGradient>
+        <linearGradient id={`${uid}-pen`} x1="45" y1="36" x2="67" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FBBF24" />
+          <stop offset="1" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#064E3B" fillOpacity="0.22" />
+      <rect x="14" y="14" width="46" height="46" rx="7" fill={`url(#${uid}-book)`} stroke="#065F46" strokeWidth="1.5" />
+      <rect x="14" y="14" width="10" height="46" rx="3.5" fill="#059669" />
+      <rect x="29" y="21" width="24" height="6" rx="2.5" fill="#10B981" />
+      <line x1="29" y1="34" x2="52" y2="34" stroke="#065F46" strokeWidth="2.4" strokeLinecap="round" />
+      <line x1="29" y1="42" x2="48" y2="42" stroke="#64748B" strokeWidth="2.2" strokeLinecap="round" />
+      <line x1="29" y1="50" x2="43" y2="50" stroke="#94A3B8" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="56" cy="50" r="12" fill={`url(#${uid}-pen)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M51 54.5L52.3 50.2L59.4 43.1L62.4 46.1L55.3 53.2L51 54.5Z" fill="#FFFFFF" />
+    </svg>
+  );
+};
+
+export const PenilaianHarianIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-sheet`} x1="14" y1="14" x2="60" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#FFF1F2" />
+        </linearGradient>
+        <linearGradient id={`${uid}-badge`} x1="45" y1="36" x2="67" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#38BDF8" />
+          <stop offset="1" stopColor="#0284C7" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#881337" fillOpacity="0.22" />
+      <rect x="14" y="14" width="46" height="46" rx="7" fill={`url(#${uid}-sheet)`} stroke="#9F1239" strokeWidth="1.5" />
+      <rect x="20" y="21" width="34" height="7" rx="2.5" fill="#E11D48" />
+      <rect x="20" y="33" width="14" height="6" rx="2" fill="#FDA4AF" />
+      <rect x="37" y="33" width="15" height="6" rx="2" fill="#FECDD3" />
+      <rect x="20" y="43" width="14" height="6" rx="2" fill="#FECDD3" />
+      <rect x="37" y="43" width="15" height="6" rx="2" fill="#FDA4AF" />
+      <circle cx="56" cy="50" r="12" fill={`url(#${uid}-badge)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <text x="56" y="54" textAnchor="middle" fill="#FFFFFF" fontSize="10.5" fontWeight="900" fontFamily="sans-serif">
+        95
+      </text>
+    </svg>
+  );
+};
+
+export const PortofolioGuruIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-case`} x1="14" y1="18" x2="64" y2="60" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#FEF3C7" />
+        </linearGradient>
+        <linearGradient id={`${uid}-seal`} x1="46" y1="38" x2="68" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#34D399" />
+          <stop offset="1" stopColor="#059669" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#78350F" fillOpacity="0.22" />
+      <rect x="30" y="14" width="20" height="8" rx="3.5" stroke="#92400E" strokeWidth="2.2" fill="#FDE68A" />
+      <rect x="13" y="20" width="52" height="39" rx="7" fill={`url(#${uid}-case)`} stroke="#92400E" strokeWidth="1.5" />
+      <path d="M13 33H65" stroke="#D97706" strokeWidth="2" />
+      <rect x="34" y="29" width="10" height="8" rx="2.5" fill="#D97706" />
+      <circle cx="56" cy="50" r="12" fill={`url(#${uid}-seal)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M51.5 50.2L54.8 53.5L61 46.5" stroke="#FFFFFF" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+
+
 

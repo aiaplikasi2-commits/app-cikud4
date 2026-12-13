@@ -17,7 +17,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  Settings as SettingsIcon,
   Trash2,
   UserCheck,
   UserPlus,
@@ -61,8 +60,6 @@ import { NotulenIcon } from './MenuIcons';
 interface NotulenPageProps {
   settings: SchoolSettings;
   onBack: () => void;
-  onNavigateSettings?: () => void;
-  onNavigateTeachers?: () => void;
 }
 
 type NotulenViewMode = 'archive' | 'form' | 'detail';
@@ -104,8 +101,6 @@ function recordToFormPayload(record: NotulenRecord): NotulenInputPayload {
 export const NotulenPage: React.FC<NotulenPageProps> = ({
   settings,
   onBack,
-  onNavigateSettings,
-  onNavigateTeachers,
 }) => {
   const [viewMode, setViewMode] = useState<NotulenViewMode>('archive');
   const [items, setItems] = useState<NotulenRecord[]>([]);
@@ -1022,37 +1017,17 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
           className="print-hidden space-y-4"
         >
           {missingKopNotice && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
               <span>{missingKopNotice}</span>
-              {onNavigateSettings && (
-                <button
-                  type="button"
-                  onClick={onNavigateSettings}
-                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 cursor-pointer"
-                >
-                  <SettingsIcon className="w-3.5 h-3.5" />
-                  <span>Buka Pengaturan</span>
-                </button>
-              )}
             </div>
           )}
 
           {/* Bagian 1: Identitas & Waktu Rapat */}
           <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-4 shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div>
-                <h2 className="text-sm sm:text-base font-extrabold text-[#17325C]">
-                  {editingId ? 'Edit Notulen Rapat' : 'Formulir Notulen Rapat Baru'}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewMode('archive')}
-                className="h-9 min-w-[96px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 text-xs font-bold text-slate-700 cursor-pointer"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Ke Arsip</span>
-              </button>
+            <div className="border-b border-slate-100 pb-3">
+              <h2 className="text-sm sm:text-base font-extrabold text-[#17325C]">
+                {editingId ? 'Edit Notulen Rapat' : 'Formulir Notulen Rapat Baru'}
+              </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -1200,22 +1175,11 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
 
           {/* Bagian 2: Pimpinan Rapat & Notulis (Terintegrasi Data Guru) */}
           <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 space-y-4 shadow-[0_4px_16px_rgba(15,23,42,0.04)]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <UserCheck className="w-4 h-4 text-[#1D63D8]" />
-                <h3 className="text-sm font-extrabold text-[#17325C]">
-                  Pimpinan Rapat &amp; Notulis
-                </h3>
-              </div>
-              {teachers.length === 0 && !teachersLoading && onNavigateTeachers && (
-                <button
-                  type="button"
-                  onClick={onNavigateTeachers}
-                  className="text-xs font-bold text-[#1D63D8] hover:underline cursor-pointer"
-                >
-                  Kelola Data Guru &rarr;
-                </button>
-              )}
+            <div className="flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-[#1D63D8]" />
+              <h3 className="text-sm font-extrabold text-[#17325C]">
+                Pimpinan Rapat &amp; Notulis
+              </h3>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

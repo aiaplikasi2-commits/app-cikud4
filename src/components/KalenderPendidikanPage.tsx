@@ -247,9 +247,6 @@ export const KalenderPendidikanPage: React.FC<KalenderPendidikanPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               Kalender Pendidikan
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Hari efektif belajar, jadwal ujian/penilaian, libur nasional, dan sinkronisasi Agenda Harian
-            </p>
           </div>
         </div>
 

@@ -3,12 +3,10 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
-  ArrowRightLeft,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Download,
-  FileText,
   FileWarning,
   History,
   Info,
@@ -20,7 +18,6 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
-  Users,
   UserX,
   Wrench,
   X,
@@ -57,9 +54,6 @@ interface NipdValidationPageProps {
   schoolName?: string;
   initialTab?: MainTab;
   onBack: () => void;
-  onNavigateStudents?: () => void;
-  onNavigateMutations?: () => void;
-  onNavigateLetters?: () => void;
 }
 
 type MainTab = 'VALIDASI' | 'TANPA_NIPD' | 'LEDGER_AUDIT' | 'PANDUAN';
@@ -114,9 +108,6 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
   schoolName = '',
   initialTab = 'VALIDASI',
   onBack,
-  onNavigateStudents,
-  onNavigateMutations,
-  onNavigateLetters,
 }) => {
   const [report, setReport] = useState<NipdValidationReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1149,37 +1140,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           </div>
         </div>
 
-        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 w-full">
-          {onNavigateStudents && (
-            <button
-              type="button"
-              onClick={onNavigateStudents}
-              className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              Siswa
-            </button>
-          )}
-          {onNavigateMutations && (
-            <button
-              type="button"
-              onClick={onNavigateMutations}
-              className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
-              Mutasi
-            </button>
-          )}
-          {onNavigateLetters && (
-            <button
-              type="button"
-              onClick={onNavigateLetters}
-              className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              Surat
-            </button>
-          )}
+        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-5 gap-2 w-full">
           <button
             type="button"
             disabled={scanning || loading}
@@ -1338,13 +1299,9 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
               {allWithoutNipd.length}
             </p>
             {activeWithoutNipd.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('TANPA_NIPD')}
-                className="text-[11px] font-bold text-[#1D63D8] hover:underline mt-0.5 cursor-pointer"
-              >
-                Kelola Tanpa NIPD ({activeWithoutNipd.length})
-              </button>
+              <p className="text-[11px] font-semibold text-rose-700 mt-0.5">
+                {activeWithoutNipd.length} siswa aktif
+              </p>
             ) : (
               <p className="text-[11px] text-emerald-700 mt-0.5">Semua Valid</p>
             )}

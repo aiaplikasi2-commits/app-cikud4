@@ -269,9 +269,6 @@ export const PembagianTugasPage: React.FC<PembagianTugasPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               Pembagian Tugas Mengajar
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Penugasan wali kelas, guru mata pelajaran, pembina ekstrakurikuler, dan beban JP mingguan
-            </p>
           </div>
         </div>
 

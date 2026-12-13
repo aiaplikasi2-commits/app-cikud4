@@ -22,10 +22,13 @@ export type AppMenuId =
   | 'tendik'
   | 'pembagian-tugas'
   | 'perangkat-pembelajaran'
+  | 'jurnal-mengajar'
   | 'jadwal-pelajaran'
+  | 'penilaian-harian'
   | 'e-rapor'
   | 'absensi-ekskul'
   | 'agenda-harian'
+  | 'portofolio-guru'
   // 3. Tata Usaha & Persuratan
   | 'surat'
   | 'sppd'
@@ -35,6 +38,7 @@ export type AppMenuId =
   | 'layanan-arsip'
   // 4. Pengaturan & Informasi Terpadu
   | 'pengaturan'
+  | 'tarik-dapodik'
   | 'kalender-pendidikan'
   | 'pengumuman'
   | 'papan-pengumuman'
@@ -58,10 +62,13 @@ export const ALL_MENU_IDS: AppMenuId[] = [
   'tendik',
   'pembagian-tugas',
   'perangkat-pembelajaran',
+  'jurnal-mengajar',
   'jadwal-pelajaran',
+  'penilaian-harian',
   'e-rapor',
   'absensi-ekskul',
   'agenda-harian',
+  'portofolio-guru',
   'surat',
   'sppd',
   'proposal',
@@ -69,6 +76,7 @@ export const ALL_MENU_IDS: AppMenuId[] = [
   'sarpras',
   'layanan-arsip',
   'pengaturan',
+  'tarik-dapodik',
   'kalender-pendidikan',
   'pengumuman',
   'papan-pengumuman',
@@ -106,6 +114,7 @@ export interface RolePermissionMatrix {
   roles: Record<StaffRole, RolePermissionProfile>;
   updatedAt: string;
   updatedBy: string;
+  migratedFlags?: string[];
 }
 
 export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionProfile> = {
@@ -155,10 +164,13 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
       'tendik',
       'pembagian-tugas',
       'perangkat-pembelajaran',
+      'jurnal-mengajar',
       'jadwal-pelajaran',
+      'penilaian-harian',
       'e-rapor',
       'absensi-ekskul',
       'agenda-harian',
+      'portofolio-guru',
       'surat',
       'sppd',
       'proposal',
@@ -224,7 +236,7 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
     role: 'GURU',
     label: 'Guru / Wali Kelas',
     description:
-      'Pengelolaan kelas binaan, absensi harian & ekskul, perangkat pembelajaran, e-Rapor, prestasi siswa, serta layanan piket.',
+      'Pengelolaan kelas binaan, absensi, jurnal mengajar, perangkat ajar, nilai harian, bank soal, e-Rapor, portofolio, dan layanan guru.',
     allowedMenus: [
       'siswa',
       'absen-siswa',
@@ -233,10 +245,14 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
       'guru',
       'pembagian-tugas',
       'perangkat-pembelajaran',
+      'jurnal-mengajar',
       'jadwal-pelajaran',
+      'penilaian-harian',
       'e-rapor',
       'absensi-ekskul',
       'agenda-harian',
+      'portofolio-guru',
+      'sarpras',
       'layanan-arsip',
       'kalender-pendidikan',
       'pengumuman',

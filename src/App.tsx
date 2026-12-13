@@ -42,6 +42,10 @@ import { JadwalPelajaranPage } from './components/JadwalPelajaranPage';
 import { ERaporPage } from './components/ERaporPage';
 import { KalenderPendidikanPage } from './components/KalenderPendidikanPage';
 import { HakAksesPage } from './components/HakAksesPage';
+import { DapodikSyncPage } from './components/DapodikSyncPage';
+import { JurnalMengajarPage } from './components/JurnalMengajarPage';
+import { PenilaianHarianPage } from './components/PenilaianHarianPage';
+import { PortofolioGuruPage } from './components/PortofolioGuruPage';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -724,21 +728,6 @@ export default function App() {
                   }
                 : undefined
             }
-            onNavigateMutations={
-              allowedMenuSet.has('mutasi-siswa')
-                ? () => openStaffMenuById('mutasi-siswa')
-                : undefined
-            }
-            onNavigateNipdValidation={
-              allowedMenuSet.has('nipd-validasi')
-                ? () => openStaffMenuById('nipd-validasi')
-                : undefined
-            }
-            onNavigateNoNipd={
-              allowedMenuSet.has('tanpa-nipd')
-                ? () => openStaffMenuById('tanpa-nipd')
-                : undefined
-            }
             onBack={returnToBeranda}
           />
         );
@@ -759,21 +748,6 @@ export default function App() {
             academicYear={settings.identity.academicYear}
             schoolName={settings.identity.schoolName || publicSchool.schoolName}
             initialTab={staffView === 'tanpa-nipd' ? 'TANPA_NIPD' : 'VALIDASI'}
-            onNavigateStudents={
-              allowedMenuSet.has('siswa')
-                ? () => openStaffMenuById('siswa')
-                : undefined
-            }
-            onNavigateMutations={
-              allowedMenuSet.has('mutasi-siswa')
-                ? () => openStaffMenuById('mutasi-siswa')
-                : undefined
-            }
-            onNavigateLetters={
-              allowedMenuSet.has('surat')
-                ? () => openStaffMenuById('surat')
-                : undefined
-            }
             onBack={returnToBeranda}
           />
         );
@@ -783,26 +757,6 @@ export default function App() {
           <StudentMutationPage
             userRole={canEditStudents ? 'OPERATOR' : currentUser.role}
             settings={settings}
-            onNavigateStudents={
-              allowedMenuSet.has('siswa')
-                ? () => openStaffMenuById('siswa')
-                : undefined
-            }
-            onNavigateLetters={
-              allowedMenuSet.has('surat')
-                ? () => openStaffMenuById('surat')
-                : undefined
-            }
-            onNavigateNipdValidation={
-              allowedMenuSet.has('nipd-validasi')
-                ? () => openStaffMenuById('nipd-validasi')
-                : undefined
-            }
-            onNavigateNoNipd={
-              allowedMenuSet.has('tanpa-nipd')
-                ? () => openStaffMenuById('tanpa-nipd')
-                : undefined
-            }
             onBack={returnToBeranda}
           />
         );
@@ -889,6 +843,17 @@ export default function App() {
           />
         );
 
+      case 'jurnal-mengajar':
+        return (
+          <JurnalMengajarPage
+            onBack={returnToBeranda}
+            canEdit={canEditAcademic || canManageSettings}
+            canApprove={canApproveDocuments}
+            defaultTeacherId={currentUser.teacherRecordId || currentUser.id}
+            defaultRombel={currentUser.assignedClass || ''}
+          />
+        );
+
       case 'jadwal-pelajaran':
         return (
           <JadwalPelajaranPage
@@ -897,11 +862,31 @@ export default function App() {
           />
         );
 
+      case 'penilaian-harian':
+        return (
+          <PenilaianHarianPage
+            onBack={returnToBeranda}
+            canEdit={canEditAcademic || canManageSettings}
+            defaultTeacherId={currentUser.teacherRecordId || currentUser.id}
+            defaultRombel={currentUser.assignedClass || ''}
+          />
+        );
+
       case 'e-rapor':
         return (
           <ERaporPage
             onBack={returnToBeranda}
             canEdit={canEditAcademic || canEditStudents}
+          />
+        );
+
+      case 'portofolio-guru':
+        return (
+          <PortofolioGuruPage
+            onBack={returnToBeranda}
+            canEdit={canEditAcademic || canManageSettings}
+            canApprove={canApproveDocuments}
+            defaultTeacherId={currentUser.teacherRecordId || currentUser.id}
           />
         );
 
@@ -931,25 +916,6 @@ export default function App() {
             onClearInitialStudent={() => setLetterPreselectedStudent(null)}
             initialTeacher={letterPreselectedTeacher}
             onClearInitialTeacher={() => setLetterPreselectedTeacher(null)}
-            onNavigateSettings={() =>
-              canManageSettings && openStaffMenuById('pengaturan')
-            }
-            onNavigateStudents={() => openStaffMenuById('siswa')}
-            onNavigateMutations={
-              allowedMenuSet.has('mutasi-siswa')
-                ? () => openStaffMenuById('mutasi-siswa')
-                : undefined
-            }
-            onNavigateNipdValidation={
-              allowedMenuSet.has('nipd-validasi')
-                ? () => openStaffMenuById('nipd-validasi')
-                : undefined
-            }
-            onNavigateNoNipd={
-              allowedMenuSet.has('tanpa-nipd')
-                ? () => openStaffMenuById('tanpa-nipd')
-                : undefined
-            }
             onBack={returnToBeranda}
           />
         );
@@ -961,10 +927,6 @@ export default function App() {
             settings={settings}
             initialTeacher={sppdPreselectedTeacher}
             onClearInitialTeacher={() => setSppdPreselectedTeacher(null)}
-            onNavigateTeachers={() => openStaffMenuById('guru')}
-            onNavigateSettings={() =>
-              canManageSettings && openStaffMenuById('pengaturan')
-            }
             onBack={returnToBeranda}
           />
         );
@@ -973,9 +935,6 @@ export default function App() {
         return (
           <ProposalPage
             settings={settings}
-            onNavigateSettings={() =>
-              canManageSettings && openStaffMenuById('pengaturan')
-            }
             onBack={returnToBeranda}
           />
         );
@@ -984,10 +943,6 @@ export default function App() {
         return (
           <NotulenPage
             settings={settings}
-            onNavigateSettings={() =>
-              canManageSettings && openStaffMenuById('pengaturan')
-            }
-            onNavigateTeachers={() => openStaffMenuById('guru')}
             onBack={returnToBeranda}
           />
         );
@@ -996,11 +951,6 @@ export default function App() {
         return (
           <SarprasPage
             userRole={canEditOffice ? 'OPERATOR' : 'GURU'}
-            onNavigateReports={
-              allowedMenuSet.has('laporan')
-                ? () => openStaffMenuById('laporan')
-                : undefined
-            }
             onBack={returnToBeranda}
           />
         );
@@ -1063,6 +1013,33 @@ export default function App() {
             onBack={() => {
               returnToBeranda();
               if (canViewNotifications) void refreshUnreadNotifications();
+            }}
+          />
+        );
+
+      case 'tarik-dapodik':
+        return (
+          <DapodikSyncPage
+            canManage={canManageSettings}
+            onBack={returnToBeranda}
+            onDataSynced={() => {
+              loadSchoolSettings()
+                .then((loaded) => {
+                  if (loaded.identity.schoolName) {
+                    setSettings(loaded);
+                    setPublicSchool({
+                      schoolName: loaded.identity.schoolName,
+                      city: loaded.identity.city,
+                      department: loaded.identity.department,
+                      address: loaded.identity.address,
+                      logoUrl: loaded.files.logo?.url ?? null,
+                      logoPemdaUrl: loaded.files.logoPemda?.url ?? null,
+                    });
+                  }
+                })
+                .catch(() => {});
+              void refreshSummary();
+              void refreshAuth(true);
             }}
           />
         );

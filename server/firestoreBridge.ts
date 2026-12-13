@@ -125,10 +125,14 @@ import {
 import type { UserRole, StaffRole } from '../src/types/auth.ts';
 import type {
   AcademicStoreSnapshot,
+  DailyGradebookRecord,
   LearningMaterialRecord,
   LessonScheduleRecord,
+  QuestionBankRecord,
   StudentRaporRecord,
+  TeacherPortfolioRecord,
   TeachingAssignmentRecord,
+  TeachingJournalRecord,
 } from '../src/types/academic.ts';
 import type {
   AlumniRecord,
@@ -3389,8 +3393,16 @@ const VALID_STAFF_ROLE_KEYS: StaffRole[] = [
 ];
 
 function buildAcademicEntryPayload(
-  kind: 'TEACHING_ASSIGNMENT' | 'LEARNING_MATERIAL' | 'LESSON_SCHEDULE' | 'RAPOR_ENTRY',
-  item: { id: string; academicYear: string; semester: string; updatedAt: string; createdAt?: string },
+  kind:
+    | 'TEACHING_ASSIGNMENT'
+    | 'LEARNING_MATERIAL'
+    | 'LESSON_SCHEDULE'
+    | 'RAPOR_ENTRY'
+    | 'TEACHING_JOURNAL'
+    | 'DAILY_GRADEBOOK'
+    | 'QUESTION_BANK'
+    | 'TEACHER_PORTFOLIO',
+  item: { id: string; academicYear: string; semester?: string; updatedAt: string; createdAt?: string },
   title: string,
   ownerUid: string,
   existingCreatedAt: unknown
@@ -3975,6 +3987,10 @@ export function createFirestoreBridge(deps: {
         const learningMaterials: LearningMaterialRecord[] = [];
         const schedules: LessonScheduleRecord[] = [];
         const raporEntries: StudentRaporRecord[] = [];
+        const teachingJournals: TeachingJournalRecord[] = [];
+        const dailyGradebooks: DailyGradebookRecord[] = [];
+        const questionBank: QuestionBankRecord[] = [];
+        const teacherPortfolios: TeacherPortfolioRecord[] = [];
         academicDataMap.forEach((val) => {
           const kind = String(val.kind ?? '');
           if (kind === 'TEACHING_ASSIGNMENT') {
@@ -3989,6 +4005,18 @@ export function createFirestoreBridge(deps: {
           } else if (kind === 'RAPOR_ENTRY') {
             const p = parseJsonRecord<StudentRaporRecord>(val.payloadJson);
             if (p?.id) raporEntries.push(p);
+          } else if (kind === 'TEACHING_JOURNAL') {
+            const p = parseJsonRecord<TeachingJournalRecord>(val.payloadJson);
+            if (p?.id) teachingJournals.push(p);
+          } else if (kind === 'DAILY_GRADEBOOK') {
+            const p = parseJsonRecord<DailyGradebookRecord>(val.payloadJson);
+            if (p?.id) dailyGradebooks.push(p);
+          } else if (kind === 'QUESTION_BANK') {
+            const p = parseJsonRecord<QuestionBankRecord>(val.payloadJson);
+            if (p?.id) questionBank.push(p);
+          } else if (kind === 'TEACHER_PORTFOLIO') {
+            const p = parseJsonRecord<TeacherPortfolioRecord>(val.payloadJson);
+            if (p?.id) teacherPortfolios.push(p);
           }
         });
 
@@ -4125,6 +4153,10 @@ export function createFirestoreBridge(deps: {
             learningMaterials,
             schedules,
             raporEntries,
+            teachingJournals,
+            dailyGradebooks,
+            questionBank,
+            teacherPortfolios,
           },
           studentAffairs: {
             ppdbRegistrations,
@@ -4174,6 +4206,10 @@ export function createFirestoreBridge(deps: {
         (snapshot.academicData?.learningMaterials || []).length > 0 ||
         (snapshot.academicData?.schedules || []).length > 0 ||
         (snapshot.academicData?.raporEntries || []).length > 0 ||
+        (snapshot.academicData?.teachingJournals || []).length > 0 ||
+        (snapshot.academicData?.dailyGradebooks || []).length > 0 ||
+        (snapshot.academicData?.questionBank || []).length > 0 ||
+        (snapshot.academicData?.teacherPortfolios || []).length > 0 ||
         (snapshot.studentAffairs?.ppdbRegistrations || []).length > 0 ||
         (snapshot.studentAffairs?.studentAchievements || []).length > 0 ||
         (snapshot.studentAffairs?.alumniRecords || []).length > 0 ||
@@ -4897,6 +4933,70 @@ export function createFirestoreBridge(deps: {
               'RAPOR_ENTRY',
               rpr,
               `Rapor ${rpr.rombel} ${rpr.studentId}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const jrn of snapshot.academicData?.teachingJournals || []) {
+          if (!jrn?.id) continue;
+          const prev = academicDataMap.get(jrn.id);
+          if (prev && prev.clientUpdatedAt === jrn.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(jrn.id),
+            data: buildAcademicEntryPayload(
+              'TEACHING_JOURNAL',
+              jrn,
+              `${jrn.date} ${jrn.rombel} - ${jrn.subjectName}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const gbk of snapshot.academicData?.dailyGradebooks || []) {
+          if (!gbk?.id) continue;
+          const prev = academicDataMap.get(gbk.id);
+          if (prev && prev.clientUpdatedAt === gbk.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(gbk.id),
+            data: buildAcademicEntryPayload(
+              'DAILY_GRADEBOOK',
+              gbk,
+              `Nilai ${gbk.rombel} - ${gbk.subjectName}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const qst of snapshot.academicData?.questionBank || []) {
+          if (!qst?.id) continue;
+          const prev = academicDataMap.get(qst.id);
+          if (prev && prev.clientUpdatedAt === qst.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(qst.id),
+            data: buildAcademicEntryPayload(
+              'QUESTION_BANK',
+              qst,
+              `${qst.subjectName} - ${qst.topic || qst.questionType}`,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const ptf of snapshot.academicData?.teacherPortfolios || []) {
+          if (!ptf?.id) continue;
+          const prev = academicDataMap.get(ptf.id);
+          if (prev && prev.clientUpdatedAt === ptf.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('academicData').doc(ptf.id),
+            data: buildAcademicEntryPayload(
+              'TEACHER_PORTFOLIO',
+              ptf,
+              `${ptf.teacherNameSnapshot} - ${ptf.title}`,
               String(prev?.ownerUid || ownerUid),
               prev?.createdAt
             ),

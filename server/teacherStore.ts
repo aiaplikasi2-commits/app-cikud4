@@ -928,9 +928,289 @@ export function createTeacherStore(storageDir: string) {
     return { restored, updated };
   }
 
+  function mergeNonEmptyTeacherPayload(
+    existing: TeacherRecord,
+    incoming: Partial<TeacherInputPayload>
+  ): TeacherInputPayload {
+    const pick = (inc: unknown, cur: unknown) => {
+      const a = cleanStr(inc);
+      return a || cleanStr(cur);
+    };
+
+    return sanitizeTeacherPayload({
+      no: pick(incoming.no, existing.no),
+      nama: pick(incoming.nama, existing.nama),
+      nuptk: pick(incoming.nuptk, existing.nuptk),
+      jk: pick(incoming.jk, existing.jk),
+      tempatLahir: pick(incoming.tempatLahir, existing.tempatLahir),
+      tanggalLahir: pick(incoming.tanggalLahir, existing.tanggalLahir),
+      nip: pick(incoming.nip, existing.nip),
+      statusKepegawaian: pick(
+        incoming.statusKepegawaian,
+        existing.statusKepegawaian
+      ),
+      jenisPtk: pick(incoming.jenisPtk, existing.jenisPtk),
+      agama: pick(incoming.agama, existing.agama),
+      alamatJalan: pick(incoming.alamatJalan, existing.alamatJalan),
+      rt: pick(incoming.rt, existing.rt),
+      rw: pick(incoming.rw, existing.rw),
+      namaDusun: pick(incoming.namaDusun, existing.namaDusun),
+      desaKelurahan: pick(incoming.desaKelurahan, existing.desaKelurahan),
+      kecamatan: pick(incoming.kecamatan, existing.kecamatan),
+      kodePos: pick(incoming.kodePos, existing.kodePos),
+      telepon: pick(incoming.telepon, existing.telepon),
+      hp: pick(incoming.hp, existing.hp),
+      email: pick(incoming.email, existing.email),
+      tugasTambahan: pick(incoming.tugasTambahan, existing.tugasTambahan),
+      skCpns: pick(incoming.skCpns, existing.skCpns),
+      tanggalCpns: pick(incoming.tanggalCpns, existing.tanggalCpns),
+      skPengangkatan: pick(incoming.skPengangkatan, existing.skPengangkatan),
+      tmtPengangkatan: pick(incoming.tmtPengangkatan, existing.tmtPengangkatan),
+      lembagaPengangkatan: pick(
+        incoming.lembagaPengangkatan,
+        existing.lembagaPengangkatan
+      ),
+      pangkatGolongan: pick(incoming.pangkatGolongan, existing.pangkatGolongan),
+      sumberGaji: pick(incoming.sumberGaji, existing.sumberGaji),
+      tmtPns: pick(incoming.tmtPns, existing.tmtPns),
+      namaIbuKandung: pick(incoming.namaIbuKandung, existing.namaIbuKandung),
+      statusPerkawinan: pick(
+        incoming.statusPerkawinan,
+        existing.statusPerkawinan
+      ),
+      namaSuamiIstri: pick(incoming.namaSuamiIstri, existing.namaSuamiIstri),
+      nipSuamiIstri: pick(incoming.nipSuamiIstri, existing.nipSuamiIstri),
+      pekerjaanSuamiIstri: pick(
+        incoming.pekerjaanSuamiIstri,
+        existing.pekerjaanSuamiIstri
+      ),
+      sudahLisensi: pick(incoming.sudahLisensi, existing.sudahLisensi),
+      kepalaSekolah: pick(incoming.kepalaSekolah, existing.kepalaSekolah),
+      pernahDiklatKepengawasan: pick(
+        incoming.pernahDiklatKepengawasan,
+        existing.pernahDiklatKepengawasan
+      ),
+      keahlianBraille: pick(incoming.keahlianBraille, existing.keahlianBraille),
+      keahlianBahasaIsyarat: pick(
+        incoming.keahlianBahasaIsyarat,
+        existing.keahlianBahasaIsyarat
+      ),
+      npwp: pick(incoming.npwp, existing.npwp),
+      namaWajibPajak: pick(incoming.namaWajibPajak, existing.namaWajibPajak),
+      kewarganegaraan: pick(incoming.kewarganegaraan, existing.kewarganegaraan),
+      bank: pick(incoming.bank, existing.bank),
+      nomorRekeningBank: pick(
+        incoming.nomorRekeningBank,
+        existing.nomorRekeningBank
+      ),
+      rekeningAtasNama: pick(
+        incoming.rekeningAtasNama,
+        existing.rekeningAtasNama
+      ),
+      nik: pick(incoming.nik, existing.nik),
+      noKk: pick(incoming.noKk, existing.noKk),
+      karpeg: pick(incoming.karpeg, existing.karpeg),
+      karisKarsu: pick(incoming.karisKarsu, existing.karisKarsu),
+      lintang: pick(incoming.lintang, existing.lintang),
+      bujur: pick(incoming.bujur, existing.bujur),
+      nuks: pick(incoming.nuks, existing.nuks),
+      assignedClass: cleanStr(existing.assignedClass) || cleanStr(incoming.assignedClass),
+      jabatan: pick(incoming.jabatan, existing.jabatan),
+      unitKerja: pick(incoming.unitKerja, existing.unitKerja),
+      tmtBekerja: pick(incoming.tmtBekerja, existing.tmtBekerja),
+      skAwalBulan: pick(incoming.skAwalBulan, existing.skAwalBulan),
+      skAwalTahun: pick(incoming.skAwalTahun, existing.skAwalTahun),
+      batasUsiaPensiun: pick(
+        incoming.batasUsiaPensiun,
+        existing.batasUsiaPensiun
+      ),
+      pendidikanTerakhir: pick(
+        incoming.pendidikanTerakhir,
+        existing.pendidikanTerakhir
+      ),
+      catatan: pick(incoming.catatan, existing.catatan),
+    });
+  }
+
+  function applyDapodikTeacherSyncBatch(
+    items: Array<{
+      externalId: string;
+      targetTeacherId: string | null;
+      payload: Partial<TeacherInputPayload>;
+    }>
+  ): {
+    insertedCount: number;
+    updatedCount: number;
+    unchangedCount: number;
+    idMappings: Array<{ externalId: string; internalId: string }>;
+    failures: Array<{ name: string; reason: string }>;
+  } {
+    const all = readAll();
+    const byId = new Map<string, number>();
+    const byNip = new Map<string, number>();
+    const byNuptk = new Map<string, number>();
+
+    const rebuildIndexes = () => {
+      byId.clear();
+      byNip.clear();
+      byNuptk.clear();
+      all.forEach((t, idx) => {
+        byId.set(t.id, idx);
+        if (t.nip.trim()) byNip.set(t.nip.trim(), idx);
+        if (t.nuptk.trim()) byNuptk.set(t.nuptk.trim(), idx);
+      });
+    };
+    rebuildIndexes();
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let unchangedCount = 0;
+    const idMappings: Array<{ externalId: string; internalId: string }> = [];
+    const failures: Array<{ name: string; reason: string }> = [];
+    const nowIso = new Date().toISOString();
+
+    for (const item of items) {
+      const incoming = sanitizeTeacherPayload(item.payload);
+      const label = incoming.nama || item.externalId || 'GTK Dapodik';
+
+      if (!incoming.nama) {
+        failures.push({ name: label, reason: 'Nama GTK dari Dapodik kosong.' });
+        continue;
+      }
+
+      let targetIdx: number | undefined =
+        item.targetTeacherId && byId.has(item.targetTeacherId)
+          ? byId.get(item.targetTeacherId)
+          : undefined;
+      if (targetIdx === undefined && incoming.nip && byNip.has(incoming.nip)) {
+        targetIdx = byNip.get(incoming.nip);
+      }
+      if (
+        targetIdx === undefined &&
+        incoming.nuptk &&
+        byNuptk.has(incoming.nuptk)
+      ) {
+        targetIdx = byNuptk.get(incoming.nuptk);
+      }
+
+      if (targetIdx !== undefined) {
+        const existing = all[targetIdx];
+        if (
+          incoming.nip &&
+          byNip.has(incoming.nip) &&
+          byNip.get(incoming.nip) !== targetIdx
+        ) {
+          failures.push({
+            name: label,
+            reason: `NIP ${incoming.nip} bentrok dengan PTK lain di database.`,
+          });
+          continue;
+        }
+        if (
+          incoming.nuptk &&
+          byNuptk.has(incoming.nuptk) &&
+          byNuptk.get(incoming.nuptk) !== targetIdx
+        ) {
+          failures.push({
+            name: label,
+            reason: `NUPTK ${incoming.nuptk} bentrok dengan PTK lain di database.`,
+          });
+          continue;
+        }
+
+        const merged = mergeNonEmptyTeacherPayload(existing, incoming);
+        const coreChanged =
+          diffTeacherFields(existing, merged).length > 0 ||
+          cleanStr(existing.statusKepegawaian) !== cleanStr(merged.statusKepegawaian) ||
+          cleanStr(existing.jenisPtk) !== cleanStr(merged.jenisPtk) ||
+          cleanStr(existing.tugasTambahan) !== cleanStr(merged.tugasTambahan) ||
+          cleanStr(existing.pangkatGolongan) !== cleanStr(merged.pangkatGolongan) ||
+          cleanStr(existing.jabatan) !== cleanStr(merged.jabatan) ||
+          cleanStr(existing.unitKerja) !== cleanStr(merged.unitKerja);
+
+        if (item.externalId) {
+          idMappings.push({ externalId: item.externalId, internalId: existing.id });
+        }
+
+        if (!coreChanged) {
+          unchangedCount++;
+          continue;
+        }
+
+        all[targetIdx] = {
+          ...existing,
+          ...merged,
+          id: existing.id,
+          linkedAccountId: existing.linkedAccountId ?? null,
+          statusData: computeStatusData(merged),
+          createdAt: existing.createdAt,
+          updatedAt: nowIso,
+        };
+        rebuildIndexes();
+        updatedCount++;
+        continue;
+      }
+
+      const created: TeacherRecord = {
+        id: crypto.randomUUID(),
+        ...incoming,
+        no: incoming.no || String(all.length + 1),
+        linkedAccountId: null,
+        statusData: computeStatusData(incoming),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      all.push(created);
+      rebuildIndexes();
+      if (item.externalId) {
+        idMappings.push({ externalId: item.externalId, internalId: created.id });
+      }
+      insertedCount++;
+    }
+
+    if (insertedCount > 0 || updatedCount > 0) {
+      writeAllAtomic(all);
+    }
+
+    return {
+      insertedCount,
+      updatedCount,
+      unchangedCount,
+      idMappings,
+      failures,
+    };
+  }
+
+  function replaceFromBackupSnapshot(records: unknown[]): number {
+    if (!Array.isArray(records)) return readAll().length;
+    const restoredList: TeacherRecord[] = [];
+    const nowIso = new Date().toISOString();
+    for (const raw of records) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Partial<TeacherRecord>;
+      const id = String(item.id ?? '').trim();
+      const payload = sanitizeTeacherPayload(item);
+      if (!id || !payload.nama) continue;
+      restoredList.push({
+        id,
+        ...payload,
+        linkedAccountId:
+          typeof item.linkedAccountId === 'string' && item.linkedAccountId.trim()
+            ? item.linkedAccountId.trim()
+            : null,
+        statusData: computeStatusData(payload),
+        createdAt: String(item.createdAt ?? '').trim() || nowIso,
+        updatedAt: String(item.updatedAt ?? '').trim() || nowIso,
+      });
+    }
+    writeAllAtomic(restoredList);
+    return restoredList.length;
+  }
+
   return {
     getAllRaw,
     restoreRawTeachers,
+    replaceFromBackupSnapshot,
     listTeachers,
     listForAccountCreation,
     getTeacherById,
@@ -942,5 +1222,6 @@ export function createTeacherStore(storageDir: string) {
     setLinkedAccountIdsBatch,
     setAssignedClass,
     commitTeacherImport,
+    applyDapodikTeacherSyncBatch,
   };
 }

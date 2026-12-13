@@ -1064,6 +1064,116 @@ export function createAttendanceStore(storageDir: string) {
     };
   }
 
+  function applyDapodikHomeroomSyncBatch(
+    items: Array<{
+      rombel: string;
+      teacherId: string | null;
+      teacherName: string;
+      teacherNip: string;
+    }>
+  ): {
+    insertedCount: number;
+    updatedCount: number;
+    unchangedCount: number;
+  } {
+    const store = readAll();
+    const nowIso = new Date().toISOString();
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let unchangedCount = 0;
+    let changed = false;
+
+    for (const item of items) {
+      const cleanRombel = cleanStr(item.rombel, 80);
+      if (!cleanRombel) continue;
+      const targetKey = normalizeRombelKey(cleanRombel);
+      const existingEntry = Object.entries(store.homerooms).find(
+        ([k]) => normalizeRombelKey(k) === targetKey
+      );
+
+      const incomingTeacherName = cleanStr(item.teacherName, 160);
+      const incomingTeacherId =
+        typeof item.teacherId === 'string' && item.teacherId.trim()
+          ? item.teacherId.trim()
+          : null;
+      const incomingTeacherNip = cleanStr(item.teacherNip, 50);
+
+      if (!existingEntry) {
+        store.homerooms[cleanRombel] = {
+          rombel: cleanRombel,
+          teacherId: incomingTeacherId,
+          teacherName: incomingTeacherName,
+          teacherNip: incomingTeacherNip,
+          updatedAt: nowIso,
+        };
+        insertedCount++;
+        changed = true;
+        continue;
+      }
+
+      const [existingKey, existing] = existingEntry;
+      const nextTeacherId = incomingTeacherId || existing.teacherId || null;
+      const nextTeacherName = incomingTeacherName || cleanStr(existing.teacherName, 160);
+      const nextTeacherNip = incomingTeacherNip || cleanStr(existing.teacherNip, 50);
+
+      if (
+        nextTeacherId === (existing.teacherId ?? null) &&
+        nextTeacherName === cleanStr(existing.teacherName, 160) &&
+        nextTeacherNip === cleanStr(existing.teacherNip, 50)
+      ) {
+        unchangedCount++;
+        continue;
+      }
+
+      store.homerooms[existingKey] = {
+        rombel: existing.rombel || cleanRombel,
+        teacherId: nextTeacherId,
+        teacherName: nextTeacherName,
+        teacherNip: nextTeacherNip,
+        updatedAt: nowIso,
+      };
+      updatedCount++;
+      changed = true;
+    }
+
+    if (changed) {
+      writeAllAtomic(store);
+    }
+
+    return {
+      insertedCount,
+      updatedCount,
+      unchangedCount,
+    };
+  }
+
+  function replaceFromBackupSnapshot(incoming: {
+    homerooms?: Record<string, ClassHomeroomAssignment>;
+  }): number {
+    const store = readAll();
+    if (incoming && typeof incoming.homerooms === 'object' && incoming.homerooms !== null) {
+      const nextHomerooms: Record<string, ClassHomeroomAssignment> = {};
+      for (const [k, rawHm] of Object.entries(incoming.homerooms)) {
+        if (!rawHm || typeof rawHm !== 'object') continue;
+        const rombel = cleanStr(rawHm.rombel || k, 80);
+        if (!rombel) continue;
+        nextHomerooms[rombel] = {
+          rombel,
+          teacherId:
+            typeof rawHm.teacherId === 'string' && rawHm.teacherId.trim()
+              ? rawHm.teacherId.trim()
+              : null,
+          teacherName: cleanStr(rawHm.teacherName, 160),
+          teacherNip: cleanStr(rawHm.teacherNip, 50),
+          updatedAt: cleanStr(rawHm.updatedAt, 64) || new Date().toISOString(),
+        };
+      }
+      store.homerooms = nextHomerooms;
+      writeAllAtomic(store);
+    }
+    return store.sheets.length;
+  }
+
   return {
     getAllRaw,
     getSheet,
@@ -1081,8 +1191,10 @@ export function createAttendanceStore(storageDir: string) {
     clearHomeroomsForTeacher,
     deleteSheet,
     restoreRawAttendance,
+    replaceFromBackupSnapshot,
     appendAuditLog,
     listAuditLogs,
     getStudentAttendanceSummary,
+    applyDapodikHomeroomSyncBatch,
   };
 }

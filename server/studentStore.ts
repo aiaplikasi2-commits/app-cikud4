@@ -1364,6 +1364,285 @@ export function createStudentStore(storageDir: string) {
     };
   }
 
+  function mergeNonEmptyStudentPayload(
+    existing: StudentRecord,
+    incoming: Partial<StudentInputPayload>
+  ): StudentInputPayload {
+    const pick = (inc: unknown, cur: unknown) => {
+      const a = cleanStr(inc);
+      return a || cleanStr(cur);
+    };
+    const pickParent = (
+      inc: Partial<StudentInputPayload['ayah']> | undefined,
+      cur: StudentInputPayload['ayah'] | undefined
+    ) => ({
+      nama: pick(inc?.nama, cur?.nama),
+      tahunLahir: pick(inc?.tahunLahir, cur?.tahunLahir),
+      jenjangPendidikan: pick(inc?.jenjangPendidikan, cur?.jenjangPendidikan),
+      pekerjaan: pick(inc?.pekerjaan, cur?.pekerjaan),
+      penghasilan: pick(inc?.penghasilan, cur?.penghasilan),
+      nik: pick(inc?.nik, cur?.nik),
+    });
+
+    return sanitizeStudentPayload({
+      no: pick(incoming.no, existing.no),
+      nama: pick(incoming.nama, existing.nama),
+      nipd: pick(incoming.nipd, existing.nipd),
+      jk: pick(incoming.jk, existing.jk),
+      nisn: pick(incoming.nisn, existing.nisn),
+      tempatLahir: pick(incoming.tempatLahir, existing.tempatLahir),
+      tanggalLahir: pick(incoming.tanggalLahir, existing.tanggalLahir),
+      nik: pick(incoming.nik, existing.nik),
+      agama: pick(incoming.agama, existing.agama),
+      noRegistrasiAktaLahir: pick(
+        incoming.noRegistrasiAktaLahir,
+        existing.noRegistrasiAktaLahir
+      ),
+      noKk: pick(incoming.noKk, existing.noKk),
+      kebutuhanKhusus: pick(incoming.kebutuhanKhusus, existing.kebutuhanKhusus),
+      anakKeBerapa: pick(incoming.anakKeBerapa, existing.anakKeBerapa),
+      jmlSaudaraKandung: pick(
+        incoming.jmlSaudaraKandung,
+        existing.jmlSaudaraKandung
+      ),
+      alamat: pick(incoming.alamat, existing.alamat),
+      rt: pick(incoming.rt, existing.rt),
+      rw: pick(incoming.rw, existing.rw),
+      dusun: pick(incoming.dusun, existing.dusun),
+      kelurahan: pick(incoming.kelurahan, existing.kelurahan),
+      kecamatan: pick(incoming.kecamatan, existing.kecamatan),
+      kodePos: pick(incoming.kodePos, existing.kodePos),
+      jenisTinggal: pick(incoming.jenisTinggal, existing.jenisTinggal),
+      alatTransportasi: pick(
+        incoming.alatTransportasi,
+        existing.alatTransportasi
+      ),
+      telepon: pick(incoming.telepon, existing.telepon),
+      hp: pick(incoming.hp, existing.hp),
+      email: pick(incoming.email, existing.email),
+      lintang: pick(incoming.lintang, existing.lintang),
+      bujur: pick(incoming.bujur, existing.bujur),
+      jarakRumahKeSekolahKm: pick(
+        incoming.jarakRumahKeSekolahKm,
+        existing.jarakRumahKeSekolahKm
+      ),
+      ayah: pickParent(incoming.ayah, existing.ayah),
+      ibu: pickParent(incoming.ibu, existing.ibu),
+      wali: pickParent(incoming.wali, existing.wali),
+      rombelSaatIni: pick(incoming.rombelSaatIni, existing.rombelSaatIni),
+      sekolahAsal: pick(incoming.sekolahAsal, existing.sekolahAsal),
+      skhun: pick(incoming.skhun, existing.skhun),
+      noPesertaUjianNasional: pick(
+        incoming.noPesertaUjianNasional,
+        existing.noPesertaUjianNasional
+      ),
+      noSeriIjazah: pick(incoming.noSeriIjazah, existing.noSeriIjazah),
+      penerimaKps: pick(incoming.penerimaKps, existing.penerimaKps),
+      noKps: pick(incoming.noKps, existing.noKps),
+      penerimaKip: pick(incoming.penerimaKip, existing.penerimaKip),
+      nomorKip: pick(incoming.nomorKip, existing.nomorKip),
+      namaDiKip: pick(incoming.namaDiKip, existing.namaDiKip),
+      nomorKks: pick(incoming.nomorKks, existing.nomorKks),
+      bank: pick(incoming.bank, existing.bank),
+      nomorRekeningBank: pick(
+        incoming.nomorRekeningBank,
+        existing.nomorRekeningBank
+      ),
+      rekeningAtasNama: pick(
+        incoming.rekeningAtasNama,
+        existing.rekeningAtasNama
+      ),
+      layakPip: pick(incoming.layakPip, existing.layakPip),
+      alasanLayakPip: pick(incoming.alasanLayakPip, existing.alasanLayakPip),
+      beratBadan: pick(incoming.beratBadan, existing.beratBadan),
+      tinggiBadan: pick(incoming.tinggiBadan, existing.tinggiBadan),
+      lingkarKepala: pick(incoming.lingkarKepala, existing.lingkarKepala),
+    });
+  }
+
+  function applyDapodikStudentSyncBatch(
+    items: Array<{
+      externalId: string;
+      targetStudentId: string | null;
+      payload: Partial<StudentInputPayload>;
+      academicYear?: string;
+    }>
+  ): {
+    insertedCount: number;
+    updatedCount: number;
+    unchangedCount: number;
+    idMappings: Array<{ externalId: string; internalId: string }>;
+    updatedStudentIds: string[];
+    failures: Array<{ name: string; reason: string }>;
+  } {
+    const all = readAll();
+    const byId = new Map<string, number>();
+    const byNisn = new Map<string, number>();
+    const byNipd = new Map<string, number>();
+
+    const rebuildIndexes = () => {
+      byId.clear();
+      byNisn.clear();
+      byNipd.clear();
+      all.forEach((s, idx) => {
+        byId.set(s.id, idx);
+        if (s.nisn.trim()) byNisn.set(s.nisn.trim(), idx);
+        if (s.nipd.trim()) byNipd.set(s.nipd.trim(), idx);
+      });
+    };
+    rebuildIndexes();
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let unchangedCount = 0;
+    const idMappings: Array<{ externalId: string; internalId: string }> = [];
+    const updatedStudentIds: string[] = [];
+    const failures: Array<{ name: string; reason: string }> = [];
+    const nowIso = new Date().toISOString();
+
+    for (const item of items) {
+      const incoming = sanitizeStudentPayload(item.payload);
+      const label = incoming.nama || item.externalId || 'Siswa Dapodik';
+
+      if (!incoming.nama) {
+        failures.push({ name: label, reason: 'Nama siswa dari Dapodik kosong.' });
+        continue;
+      }
+
+      let targetIdx: number | undefined =
+        item.targetStudentId && byId.has(item.targetStudentId)
+          ? byId.get(item.targetStudentId)
+          : undefined;
+
+      if (targetIdx === undefined && incoming.nisn && byNisn.has(incoming.nisn)) {
+        targetIdx = byNisn.get(incoming.nisn);
+      }
+      if (targetIdx === undefined && incoming.nipd && byNipd.has(incoming.nipd)) {
+        targetIdx = byNipd.get(incoming.nipd);
+      }
+
+      if (targetIdx !== undefined) {
+        const existing = all[targetIdx];
+        if (
+          incoming.nisn &&
+          byNisn.has(incoming.nisn) &&
+          byNisn.get(incoming.nisn) !== targetIdx
+        ) {
+          failures.push({
+            name: label,
+            reason: `NISN ${incoming.nisn} bentrok dengan data siswa lain di database.`,
+          });
+          continue;
+        }
+        if (
+          incoming.nipd &&
+          byNipd.has(incoming.nipd) &&
+          byNipd.get(incoming.nipd) !== targetIdx
+        ) {
+          failures.push({
+            name: label,
+            reason: `NIPD ${incoming.nipd} bentrok dengan data siswa lain di database.`,
+          });
+          continue;
+        }
+
+        const merged = mergeNonEmptyStudentPayload(existing, incoming);
+        const changed = diffStudentFields(existing, merged);
+        if (item.externalId) {
+          idMappings.push({ externalId: item.externalId, internalId: existing.id });
+        }
+
+        if (changed.length === 0) {
+          unchangedCount++;
+          continue;
+        }
+
+        const history = Array.isArray(existing.classHistory)
+          ? [...existing.classHistory]
+          : [];
+        if (
+          cleanStr(existing.rombelSaatIni) &&
+          cleanStr(merged.rombelSaatIni) &&
+          cleanStr(existing.rombelSaatIni).toLowerCase() !==
+            cleanStr(merged.rombelSaatIni).toLowerCase()
+        ) {
+          history.push({
+            fromRombel: cleanStr(existing.rombelSaatIni),
+            toRombel: cleanStr(merged.rombelSaatIni),
+            changedAt: nowIso,
+            reason: 'Sinkronisasi Web Service Dapodik',
+            academicYear: cleanStr(item.academicYear),
+          });
+        }
+
+        all[targetIdx] = {
+          ...existing,
+          ...merged,
+          id: existing.id,
+          statusData: computeStatusData(merged),
+          statusMutasi: sanitizeStatusMutasi(existing.statusMutasi),
+          mutationInfo: existing.mutationInfo,
+          classHistory: history,
+          createdAt: existing.createdAt,
+          updatedAt: nowIso,
+        };
+        rebuildIndexes();
+        updatedStudentIds.push(existing.id);
+        updatedCount++;
+        continue;
+      }
+
+      if (!incoming.nisn && !incoming.nipd && !incoming.nik) {
+        failures.push({
+          name: label,
+          reason: 'NISN, NIPD, dan NIK kosong sehingga identitas unik siswa tidak valid.',
+        });
+        continue;
+      }
+
+      const created: StudentRecord = {
+        id: crypto.randomUUID(),
+        ...incoming,
+        no: incoming.no || String(all.filter(isStudentActive).length + 1),
+        statusData: computeStatusData(incoming),
+        statusMutasi: 'AKTIF',
+        classHistory: incoming.rombelSaatIni
+          ? [
+              {
+                fromRombel: '',
+                toRombel: incoming.rombelSaatIni,
+                changedAt: nowIso,
+                reason: 'Tarik Data Dapodik',
+                academicYear: cleanStr(item.academicYear),
+              },
+            ]
+          : [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      all.push(created);
+      rebuildIndexes();
+      if (item.externalId) {
+        idMappings.push({ externalId: item.externalId, internalId: created.id });
+      }
+      updatedStudentIds.push(created.id);
+      insertedCount++;
+    }
+
+    if (insertedCount > 0 || updatedCount > 0) {
+      writeAllAtomic(all);
+    }
+
+    return {
+      insertedCount,
+      updatedCount,
+      unchangedCount,
+      idMappings,
+      updatedStudentIds,
+      failures,
+    };
+  }
+
   function deleteAllStudents(): string[] {
     const all = readAll();
     const deletedIds = all.map((s) => s.id);
@@ -1371,10 +1650,39 @@ export function createStudentStore(storageDir: string) {
     return deletedIds;
   }
 
+  function replaceFromBackupSnapshot(records: unknown[]): number {
+    if (!Array.isArray(records)) return readAll().length;
+    const restoredList: StudentRecord[] = [];
+    const nowIso = new Date().toISOString();
+    for (const raw of records) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Partial<StudentRecord>;
+      const id = String(item.id ?? '').trim();
+      const payload = sanitizeStudentPayload(item);
+      if (!id || !payload.nama) continue;
+      restoredList.push({
+        id,
+        ...payload,
+        statusData: computeStatusData(payload),
+        statusMutasi: sanitizeStatusMutasi(item.statusMutasi),
+        mutationInfo:
+          item.mutationInfo && typeof item.mutationInfo === 'object'
+            ? item.mutationInfo
+            : undefined,
+        classHistory: Array.isArray(item.classHistory) ? item.classHistory : undefined,
+        createdAt: String(item.createdAt ?? '').trim() || nowIso,
+        updatedAt: String(item.updatedAt ?? '').trim() || nowIso,
+      });
+    }
+    writeAllAtomic(restoredList);
+    return restoredList.length;
+  }
+
   return {
     getAllRaw,
     getActiveRaw,
     restoreRawStudents,
+    replaceFromBackupSnapshot,
     listStudents,
     getStudentById,
     createStudent,
@@ -1389,6 +1697,7 @@ export function createStudentStore(storageDir: string) {
     restoreStudentActive,
     admitOrLinkStudent,
     commitDapodikImport,
+    applyDapodikStudentSyncBatch,
     promoteRombel,
   };
 }

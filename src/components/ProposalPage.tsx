@@ -15,7 +15,6 @@ import {
   RefreshCw,
   Save,
   Search,
-  Settings as SettingsIcon,
   Sparkles,
   Table2,
   Trash2,
@@ -67,7 +66,6 @@ import { ProposalIcon } from './MenuIcons';
 interface ProposalPageProps {
   settings: SchoolSettings;
   onBack: () => void;
-  onNavigateSettings: () => void;
 }
 
 type ProposalTab = 'generate' | 'editor' | 'history';
@@ -77,7 +75,6 @@ type EditorAccordion = 'meta' | 'style' | 'sections' | 'approval';
 export const ProposalPage: React.FC<ProposalPageProps> = ({
   settings,
   onBack,
-  onNavigateSettings,
 }) => {
   const [activeTab, setActiveTab] = useState<ProposalTab>('generate');
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('split');
@@ -662,14 +659,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                   {showSupplementalForm
                     ? 'Tutup Pelengkap'
                     : 'Lengkapi Khusus Proposal'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onNavigateSettings}
-                  className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap"
-                >
-                  <SettingsIcon className="h-3.5 w-3.5" />
-                  Pengaturan Utama
                 </button>
               </div>
             </div>

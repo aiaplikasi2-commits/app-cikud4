@@ -319,9 +319,6 @@ export const PpdbPage: React.FC<PpdbPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               PPDB / SPMB Peserta Didik Baru
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Pendaftaran, seleksi jalur masuk, dan aktivasi otomatis ke Data Induk Siswa
-            </p>
           </div>
         </div>
 

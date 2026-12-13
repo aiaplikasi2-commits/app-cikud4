@@ -4,6 +4,12 @@ import type { AuthUser, PublicSchoolInfo } from '../types/auth';
 import type { SchoolDashboardSummary } from '../types/dashboardInfo';
 import type { AppMenuId } from '../types/rolePermissions';
 import { getExtracurricularOverview } from '../lib/attendanceApi';
+import {
+  listLearningMaterials,
+  listLessonSchedules,
+  listTeacherPortfolios,
+  listTeachingJournals,
+} from '../lib/academicApi';
 import { SchoolHeader } from './SchoolHeader';
 import {
   GURU_MENU_ITEMS,
@@ -46,6 +52,21 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
 }) => {
   const [guideOpen, setGuideOpen] = useState(false);
   const [supervisedEkskuls, setSupervisedEkskuls] = useState<string[]>([]);
+  const [teacherStats, setTeacherStats] = useState<{
+    todayScheduleCount: number;
+    monthJournalCount: number;
+    materialCount: number;
+    materialApprovedCount: number;
+    totalJp: number;
+    portfolioCount: number;
+  }>({
+    todayScheduleCount: 0,
+    monthJournalCount: 0,
+    materialCount: 0,
+    materialApprovedCount: 0,
+    totalJp: 0,
+    portfolioCount: 0,
+  });
   const assignedClass = (user.assignedClass || '').trim();
 
   useEffect(() => {
@@ -57,13 +78,94 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
         }
       })
       .catch(() => undefined);
+
+    const ownIds = new Set(
+      [user.teacherRecordId, user.id].filter((v): v is string => Boolean(v))
+    );
+    const todayJsDay = new Date().getDay(); // 0 Sun, 1 Mon..6 Sat
+    const currentMonth = new Date().toISOString().slice(0, 7);
+    const canCheck = (id: AppMenuId) => !allowedMenuIds || allowedMenuIds.has(id);
+
+    Promise.all([
+      canCheck('jadwal-pelajaran')
+        ? listLessonSchedules().catch(() => [])
+        : Promise.resolve([]),
+      canCheck('jurnal-mengajar')
+        ? listTeachingJournals({ month: currentMonth }).catch(() => [])
+        : Promise.resolve([]),
+      canCheck('perangkat-pembelajaran')
+        ? listLearningMaterials().catch(() => [])
+        : Promise.resolve([]),
+      canCheck('portofolio-guru')
+        ? listTeacherPortfolios().catch(() => [])
+        : Promise.resolve([]),
+    ]).then(([schedules, journals, materials, portfolios]) => {
+      if (!mounted) return;
+      const mySchedulesToday = schedules.filter(
+        (s) => ownIds.has(s.teacherId) && s.dayOfWeek === todayJsDay
+      ).length;
+      const myMaterials = materials.filter((m) => ownIds.has(m.teacherId));
+      const myApprovedMaterials = myMaterials.filter(
+        (m) => m.approvalStatus === 'DISETUJUI'
+      ).length;
+      const myPortfolios = portfolios.filter((p) => ownIds.has(p.teacherId));
+      const totalJp = myPortfolios.reduce((acc, p) => acc + (Number(p.jpHours) || 0), 0);
+      setTeacherStats({
+        todayScheduleCount: mySchedulesToday,
+        monthJournalCount: journals.length,
+        materialCount: myMaterials.length,
+        materialApprovedCount: myApprovedMaterials,
+        totalJp,
+        portfolioCount: myPortfolios.length,
+      });
+    });
+
     return () => {
       mounted = false;
     };
-  }, [refreshSignal]);
+  }, [refreshSignal, user.id, user.teacherRecordId, allowedMenuIds]);
 
   const hasPembina = supervisedEkskuls.length > 0;
   const activeMenuItems = menuItems && menuItems.length > 0 ? menuItems : GURU_MENU_ITEMS;
+  const canOpen = (id: AppMenuId) => !allowedMenuIds || allowedMenuIds.has(id);
+
+  const rawTeacherCards: Array<{
+    id: AppMenuId;
+    label: string;
+    value: string | number;
+    meta: string;
+    tone: string;
+  }> = [
+    {
+      id: 'jadwal-pelajaran',
+      label: 'Jadwal Hari Ini',
+      value: teacherStats.todayScheduleCount,
+      meta: 'Jam mengajar saya',
+      tone: 'border-sky-200 bg-sky-50/70 text-sky-900',
+    },
+    {
+      id: 'jurnal-mengajar',
+      label: 'Jurnal Bulan Ini',
+      value: teacherStats.monthJournalCount,
+      meta: 'Pertemuan tercatat',
+      tone: 'border-teal-200 bg-teal-50/70 text-teal-900',
+    },
+    {
+      id: 'perangkat-pembelajaran',
+      label: 'Perangkat Ajar',
+      value: teacherStats.materialCount,
+      meta: `${teacherStats.materialApprovedCount} disetujui KS`,
+      tone: 'border-purple-200 bg-purple-50/70 text-purple-900',
+    },
+    {
+      id: 'portofolio-guru',
+      label: 'Portofolio & JP',
+      value: `${teacherStats.totalJp} JP`,
+      meta: `${teacherStats.portfolioCount} kegiatan/karya`,
+      tone: 'border-amber-200 bg-amber-50/70 text-amber-900',
+    },
+  ];
+  const teacherCards = rawTeacherCards.filter((c) => canOpen(c.id));
 
   return (
     <div className="space-y-4 sm:space-y-5">
@@ -163,6 +265,32 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
           </div>
         )}
       </section>
+
+      {onNavigateMenu && teacherCards.length > 0 && (
+        <section
+          aria-label="Ringkasan Tugas Mengajar"
+          className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
+        >
+          {teacherCards.map((card) => (
+            <button
+              key={card.id}
+              type="button"
+              onClick={() => onNavigateMenu(card.id)}
+              className={`rounded-2xl border px-3.5 py-2.5 text-left transition-all hover:border-[#1D63D8]/50 hover:shadow-xs cursor-pointer ${card.tone}`}
+            >
+              <div className="text-[11px] font-bold opacity-80 truncate">
+                {card.label}
+              </div>
+              <div className="mt-0.5 text-xl font-extrabold tabular-nums">
+                {card.value}
+              </div>
+              <div className="mt-0.5 text-[11px] opacity-75 truncate tabular-nums">
+                {card.meta}
+              </div>
+            </button>
+          ))}
+        </section>
+      )}
 
       {summary && onNavigateMenu && (
         <SchoolSummaryStrip

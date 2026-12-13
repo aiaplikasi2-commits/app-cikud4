@@ -126,10 +126,14 @@ import type {
 import type { UserRole, StaffRole } from '../types/auth';
 import type {
   AcademicStoreSnapshot,
+  DailyGradebookRecord,
   LearningMaterialRecord,
   LessonScheduleRecord,
+  QuestionBankRecord,
   StudentRaporRecord,
+  TeacherPortfolioRecord,
   TeachingAssignmentRecord,
+  TeachingJournalRecord,
 } from '../types/academic';
 import type {
   AlumniRecord,
@@ -3458,8 +3462,16 @@ const VALID_CLOUD_STAFF_ROLES: StaffRole[] = [
 ];
 
 function buildCloudAcademicEntryPayload(
-  kind: 'TEACHING_ASSIGNMENT' | 'LEARNING_MATERIAL' | 'LESSON_SCHEDULE' | 'RAPOR_ENTRY',
-  item: { id: string; academicYear: string; semester: string; updatedAt: string; createdAt?: string },
+  kind:
+    | 'TEACHING_ASSIGNMENT'
+    | 'LEARNING_MATERIAL'
+    | 'LESSON_SCHEDULE'
+    | 'RAPOR_ENTRY'
+    | 'TEACHING_JOURNAL'
+    | 'DAILY_GRADEBOOK'
+    | 'QUESTION_BANK'
+    | 'TEACHER_PORTFOLIO',
+  item: { id: string; academicYear: string; semester?: string; updatedAt: string; createdAt?: string },
   title: string,
   ownerUid: string,
   existingCreatedAt: unknown
@@ -4572,6 +4584,82 @@ export async function syncSnapshotToCloud(
     });
   }
 
+  for (const jrn of snapshot.academicData?.teachingJournals || []) {
+    if (!jrn?.id) continue;
+    const prev = existingAcademicData.get(jrn.id);
+    if (prev && prev.clientUpdatedAt === jrn.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${jrn.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', jrn.id),
+      data: buildCloudAcademicEntryPayload(
+        'TEACHING_JOURNAL',
+        jrn,
+        `${jrn.date} ${jrn.rombel} - ${jrn.subjectName}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
+  for (const gbk of snapshot.academicData?.dailyGradebooks || []) {
+    if (!gbk?.id) continue;
+    const prev = existingAcademicData.get(gbk.id);
+    if (prev && prev.clientUpdatedAt === gbk.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${gbk.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', gbk.id),
+      data: buildCloudAcademicEntryPayload(
+        'DAILY_GRADEBOOK',
+        gbk,
+        `Nilai ${gbk.rombel} - ${gbk.subjectName}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
+  for (const qst of snapshot.academicData?.questionBank || []) {
+    if (!qst?.id) continue;
+    const prev = existingAcademicData.get(qst.id);
+    if (prev && prev.clientUpdatedAt === qst.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${qst.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', qst.id),
+      data: buildCloudAcademicEntryPayload(
+        'QUESTION_BANK',
+        qst,
+        `${qst.subjectName} - ${qst.topic || qst.questionType}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
+  for (const ptf of snapshot.academicData?.teacherPortfolios || []) {
+    if (!ptf?.id) continue;
+    const prev = existingAcademicData.get(ptf.id);
+    if (prev && prev.clientUpdatedAt === ptf.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${ACADEMIC_DATA_COL_PATH}/${ptf.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'academicData', ptf.id),
+      data: buildCloudAcademicEntryPayload(
+        'TEACHER_PORTFOLIO',
+        ptf,
+        `${ptf.teacherNameSnapshot} - ${ptf.title}`,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'academicData',
+    });
+  }
+
   for (const ppdb of snapshot.studentAffairs?.ppdbRegistrations || []) {
     if (!ppdb?.id) continue;
     const prev = existingStudentAffairs.get(ppdb.id);
@@ -4902,6 +4990,10 @@ export async function fetchCloudSnapshot(): Promise<{
     learningMaterials: [],
     schedules: [],
     raporEntries: [],
+    teachingJournals: [],
+    dailyGradebooks: [],
+    questionBank: [],
+    teacherPortfolios: [],
   };
   const emptyStudentAffairs: StudentAffairsStoreSnapshot = {
     ppdbRegistrations: [],
@@ -5304,6 +5396,10 @@ export async function fetchCloudSnapshot(): Promise<{
   const learningMaterials: LearningMaterialRecord[] = [];
   const schedules: LessonScheduleRecord[] = [];
   const raporEntries: StudentRaporRecord[] = [];
+  const teachingJournals: TeachingJournalRecord[] = [];
+  const dailyGradebooks: DailyGradebookRecord[] = [];
+  const questionBank: QuestionBankRecord[] = [];
+  const teacherPortfolios: TeacherPortfolioRecord[] = [];
   academicDataMap.forEach((val) => {
     const kind = String(val.kind ?? '');
     if (kind === 'TEACHING_ASSIGNMENT') {
@@ -5318,6 +5414,18 @@ export async function fetchCloudSnapshot(): Promise<{
     } else if (kind === 'RAPOR_ENTRY') {
       const p = parseCloudJsonRecord<StudentRaporRecord>(val.payloadJson);
       if (p?.id) raporEntries.push(p);
+    } else if (kind === 'TEACHING_JOURNAL') {
+      const p = parseCloudJsonRecord<TeachingJournalRecord>(val.payloadJson);
+      if (p?.id) teachingJournals.push(p);
+    } else if (kind === 'DAILY_GRADEBOOK') {
+      const p = parseCloudJsonRecord<DailyGradebookRecord>(val.payloadJson);
+      if (p?.id) dailyGradebooks.push(p);
+    } else if (kind === 'QUESTION_BANK') {
+      const p = parseCloudJsonRecord<QuestionBankRecord>(val.payloadJson);
+      if (p?.id) questionBank.push(p);
+    } else if (kind === 'TEACHER_PORTFOLIO') {
+      const p = parseCloudJsonRecord<TeacherPortfolioRecord>(val.payloadJson);
+      if (p?.id) teacherPortfolios.push(p);
     }
   });
 
@@ -5439,6 +5547,10 @@ export async function fetchCloudSnapshot(): Promise<{
     learningMaterials.length > 0 ||
     schedules.length > 0 ||
     raporEntries.length > 0 ||
+    teachingJournals.length > 0 ||
+    dailyGradebooks.length > 0 ||
+    questionBank.length > 0 ||
+    teacherPortfolios.length > 0 ||
     ppdbRegistrations.length > 0 ||
     studentAchievements.length > 0 ||
     alumniRecords.length > 0 ||
@@ -5493,6 +5605,10 @@ export async function fetchCloudSnapshot(): Promise<{
       learningMaterials,
       schedules,
       raporEntries,
+      teachingJournals,
+      dailyGradebooks,
+      questionBank,
+      teacherPortfolios,
     },
     studentAffairs: {
       ppdbRegistrations,

@@ -126,9 +126,131 @@ export interface StudentRaporLiveRow {
   rapor: StudentRaporRecord | null;
 }
 
+export type TeachingJournalStatus = 'TERCATAT' | 'DIVERIFIKASI_KS';
+
+export interface TeachingJournalInput {
+  academicYear: string;
+  semester: SchoolSemester;
+  date: string; // YYYY-MM-DD
+  periodStart: number;
+  periodEnd: number;
+  rombel: string;
+  subjectName: string;
+  teacherId: string;
+  topic: string;
+  learningObjective: string;
+  teachingMethod: string;
+  hadirCount: number;
+  sakitCount: number;
+  izinCount: number;
+  alpaCount: number;
+  reflection: string;
+  followUp: string;
+  status: TeachingJournalStatus;
+  supervisorNote: string;
+}
+
+export interface TeachingJournalRecord extends TeachingJournalInput {
+  id: string;
+  teacherNameSnapshot: string;
+  verifiedBy: string;
+  verifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DailyAssessmentCategory = 'FORMATIF' | 'SUMATIF';
+
+export interface DailyAssessmentColumn {
+  id: string;
+  title: string;
+  category: DailyAssessmentCategory;
+  date: string;
+}
+
+export interface DailyGradebookInput {
+  academicYear: string;
+  semester: SchoolSemester;
+  rombel: string;
+  subjectName: string;
+  teacherId: string;
+  kktp: number;
+  columns: DailyAssessmentColumn[];
+  scores: Record<string, Record<string, number | null>>;
+}
+
+export interface DailyGradebookRecord extends DailyGradebookInput {
+  id: string;
+  teacherNameSnapshot: string;
+  lastSyncedRaporAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type QuestionBankType = 'PG' | 'ISIAN' | 'URAIAN' | 'PRAKTIK';
+export type QuestionDifficulty = 'MUDAH' | 'SEDANG' | 'SUKAR';
+
+export interface QuestionBankInput {
+  academicYear: string;
+  semester: SchoolSemester;
+  subjectName: string;
+  gradeOrPhase: string;
+  topic: string;
+  questionType: QuestionBankType;
+  difficulty: QuestionDifficulty;
+  questionText: string;
+  options: string[];
+  answerKey: string;
+  scoringRubric: string;
+  teacherId: string;
+}
+
+export interface QuestionBankRecord extends QuestionBankInput {
+  id: string;
+  teacherNameSnapshot: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TeacherPortfolioCategory =
+  | 'DIKLAT_PMM'
+  | 'SUPERVISI'
+  | 'KARYA_INOVASI'
+  | 'SKP_PKG';
+
+export type TeacherPortfolioStatus = 'TERCATAT' | 'DIVERIFIKASI';
+
+export interface TeacherPortfolioInput {
+  category: TeacherPortfolioCategory;
+  academicYear: string;
+  teacherId: string;
+  title: string;
+  organizer: string;
+  eventDate: string;
+  jpHours: number;
+  certificateNumber: string;
+  scoreOrPredicate: string;
+  summary: string;
+  status: TeacherPortfolioStatus;
+  verifierNote: string;
+}
+
+export interface TeacherPortfolioRecord extends TeacherPortfolioInput {
+  id: string;
+  teacherNameSnapshot: string;
+  verifiedBy: string;
+  verifiedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AcademicStoreSnapshot {
   teachingAssignments: TeachingAssignmentRecord[];
   learningMaterials: LearningMaterialRecord[];
   schedules: LessonScheduleRecord[];
   raporEntries: StudentRaporRecord[];
+  teachingJournals?: TeachingJournalRecord[];
+  dailyGradebooks?: DailyGradebookRecord[];
+  questionBank?: QuestionBankRecord[];
+  teacherPortfolios?: TeacherPortfolioRecord[];
 }

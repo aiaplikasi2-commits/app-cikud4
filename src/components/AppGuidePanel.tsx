@@ -104,12 +104,22 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
   {
     id: 'ptk-tugas-perangkat-jadwal-rapor',
     group: 'GURU_AKADEMIK',
-    title: '6. Data Guru, Tendik, Pembagian Tugas, Perangkat & e-Rapor',
-    connectedTo: ['Data Guru & Tendik', 'Pembagian Tugas', 'Perangkat Ajar', 'Jadwal & e-Rapor'],
+    title: '6. Data Guru, Pembagian Tugas, Perangkat, Jurnal, Nilai & Portofolio Guru',
+    connectedTo: [
+      'Data Guru & Tendik',
+      'Pembagian Tugas',
+      'Perangkat Ajar',
+      'Jurnal Mengajar',
+      'Nilai & Bank Soal',
+      'e-Rapor & Nilai',
+      'Portofolio & PKG',
+    ],
     steps: [
       'Data Guru & Tendik menghitung Masa Kerja, jadwal KGB, serta estimasi Pensiun BUP (60 tahun Guru/KS, 58 tahun Tendik) secara otomatis.',
-      'Pembagian Tugas menghubungkan Guru, Wali Kelas, Mapel, dan Pembina Ekskul ke Jadwal Pelajaran dan hak kelola kelas.',
-      'Perangkat Ajar (TP/ATP, Modul Ajar, Prota, Promes) mendukung pengajuan dan persetujuan Kepala Sekolah, lalu terintegrasi dengan e-Rapor & Nilai serta Absensi Ekskul.',
+      'Pembagian Tugas menghubungkan Guru, Wali Kelas, Mapel, dan Pembina Ekskul ke Jadwal Pelajaran serta menu Perangkat Ajar (TP/ATP, Modul Ajar, Prota, Promes) yang dapat diajukan dan disetujui Kepala Sekolah.',
+      'Jurnal Mengajar Harian merekam KBM per tanggal dan jam pelajaran, dapat menarik materi dari Perangkat Ajar serta data H/S/I/A langsung dari Absensi Siswa, lengkap dengan verifikasi Kepala Sekolah dan cetak lembar tanda tangan.',
+      'Nilai & Bank Soal menyediakan buku nilai Formatif/Sumatif harian yang otomatis menghitung nilai akhir lalu mengirimkannya ke e-Rapor lewat tombol Sinkron ke e-Rapor, ditambah arsip Bank Soal & Kisi-Kisi.',
+      'Portofolio & PKG mencatat Diklat/PMM (hitung JP otomatis), Supervisi Akademik, Karya Inovasi, dan SKP/PKG; guru juga dapat meminjam buku pustaka dan melapor kerusakan sarana kelas melalui menu Sarpras & Buku.',
     ],
   },
   {
@@ -143,6 +153,18 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
       'Pengaturan menyediakan Cadangan JSON lengkap seluruh modul serta Sinkronisasi Cloud ke Firestore.',
       'Pusat Laporan menggabungkan Monitor Deadline Dinas (beserta pengingat suara tiap 30 menit) dan Rekap Terpadu lintas kategori siap ekspor Excel.',
       'Laporan dinas yang sudah berstatus Selesai atau Sudah Dikirim tetap tercatat di Pusat Laporan namun otomatis dihilangkan dari Dashboard Informasi TV agar layar hanya menampilkan tugas aktif.',
+    ],
+  },
+  {
+    id: 'tarik-dapodik-radmin',
+    group: 'LAPORAN_TV',
+    title: '10. Tarik Data Dapodik (Radmin VPN, Local Bridge & Backup)',
+    connectedTo: ['Tarik Data Dapodik', 'Data Induk Siswa', 'Data Guru & Tendik', 'Pengaturan'],
+    steps: [
+      'Pilih mode Radmin VPN (seperti e-Rapor) lalu masukkan IP virtual Radmin komputer Dapodik (26.x.x.x), Port 5774, NPSN, dan Token dari menu Pengaturan → Web Service di Dapodik.',
+      'Jika server aplikasi berjalan di PC/VPS yang ikut login Radmin VPN, klik Simpan Koneksi lalu Tes Koneksi langsung. Jika mengakses dari aplikasi Cloud, centang opsi Teruskan lewat agen PC Radmin VPN, unduh dapodik-bridge.mjs, lalu jalankan "node dapodik-bridge.mjs" (Node.js v18+) di salah satu PC yang login Radmin VPN.',
+      'Untuk komputer Dapodik lokal tanpa Radmin VPN (127.0.0.1 / LAN), gunakan mode Local Bridge dengan skrip dapodik-bridge.mjs yang sama.',
+      'Penarikan 5 endpoint resmi (Sekolah, Rombel, GTK, Peserta Didik, Pengguna) masuk ke Pratinjau terlebih dahulu. Klik Simpan ke Database untuk sinkronisasi aman tanpa menghapus data manual maupun dokumen KK/Akta; snapshot backup otomatis dibuat dan dapat dipulihkan dari tab Riwayat & Backup.',
     ],
   },
 ];
@@ -217,7 +239,7 @@ export const AppGuideContent: React.FC<{ compact?: boolean }> = ({
               <span>4. Pengaturan &amp; Info</span>
             </div>
             <p className="text-[11px] text-slate-600">
-              Kalender &amp; Hak Akses <ArrowRight className="inline w-3 h-3" /> Pusat Laporan &amp; TV.
+              Kalender, Dapodik &amp; Hak Akses <ArrowRight className="inline w-3 h-3" /> Pusat Laporan &amp; TV.
             </p>
           </div>
         </div>

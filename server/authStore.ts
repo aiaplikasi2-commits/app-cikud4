@@ -1981,11 +1981,261 @@ export function createAuthStore(storageDir: string) {
     writeResetTokens(readResetTokens().filter((r) => r.userId !== id));
   }
 
+  function applyDapodikUserSyncBatch(
+    items: Array<{
+      externalId: string;
+      targetUserId: string | null;
+      fullName: string;
+      nip: string;
+      username: string;
+      email: string;
+      role: StaffRole | 'SISWA';
+      teacherRecordId?: string | null;
+      studentRecordId?: string | null;
+      assignedClass?: string;
+    }>
+  ): {
+    insertedCount: number;
+    updatedCount: number;
+    unchangedCount: number;
+    idMappings: Array<{ externalId: string; internalId: string }>;
+    failures: Array<{ name: string; reason: string }>;
+  } {
+    const users = readUsers();
+    const byId = new Map<string, number>();
+    const byUsername = new Map<string, number>();
+    const byEmail = new Map<string, number>();
+
+    const rebuildIndexes = () => {
+      byId.clear();
+      byUsername.clear();
+      byEmail.clear();
+      users.forEach((u, idx) => {
+        byId.set(u.id, idx);
+        if (u.username.trim()) byUsername.set(normalizeUsername(u.username), idx);
+        if (u.email.trim()) byEmail.set(normalizeEmail(u.email), idx);
+      });
+    };
+    rebuildIndexes();
+
+    let insertedCount = 0;
+    let updatedCount = 0;
+    let unchangedCount = 0;
+    const idMappings: Array<{ externalId: string; internalId: string }> = [];
+    const failures: Array<{ name: string; reason: string }> = [];
+    const nowIso = new Date().toISOString();
+
+    for (const item of items) {
+      const cleanName = String(item.fullName ?? '').trim();
+      const cleanNip = String(item.nip ?? '').trim();
+      const rawUsername = String(item.username ?? '').trim();
+      const cleanEmail = String(item.email ?? '').trim();
+      const label = cleanName || rawUsername || cleanEmail || item.externalId;
+
+      if (!cleanName && !rawUsername) {
+        failures.push({ name: label, reason: 'Nama dan username pengguna kosong.' });
+        continue;
+      }
+
+      let targetIdx: number | undefined =
+        item.targetUserId && byId.has(item.targetUserId)
+          ? byId.get(item.targetUserId)
+          : undefined;
+      if (targetIdx === undefined && rawUsername) {
+        targetIdx = byUsername.get(normalizeUsername(rawUsername));
+      }
+      if (targetIdx === undefined && cleanEmail) {
+        targetIdx = byEmail.get(normalizeEmail(cleanEmail));
+      }
+      if (targetIdx === undefined && item.teacherRecordId) {
+        const idx = users.findIndex((u) => u.teacherRecordId === item.teacherRecordId);
+        if (idx !== -1) targetIdx = idx;
+      }
+      if (targetIdx === undefined && item.studentRecordId) {
+        const idx = users.findIndex((u) => u.studentRecordId === item.studentRecordId);
+        if (idx !== -1) targetIdx = idx;
+      }
+
+      if (targetIdx !== undefined) {
+        const existing = users[targetIdx];
+        const nextFullName = cleanName || existing.fullName;
+        const nextNip = cleanNip || existing.nip;
+        const emailConflict =
+          cleanEmail &&
+          byEmail.has(normalizeEmail(cleanEmail)) &&
+          byEmail.get(normalizeEmail(cleanEmail)) !== targetIdx;
+        const nextEmail =
+          cleanEmail && !emailConflict && validateEmailFormat(cleanEmail) === null
+            ? cleanEmail
+            : existing.email;
+        const nextTeacherId = existing.teacherRecordId || item.teacherRecordId || null;
+        const nextStudentId = existing.studentRecordId || item.studentRecordId || null;
+        const nextAssignedClass =
+          String(existing.assignedClass ?? '').trim() ||
+          String(item.assignedClass ?? '').trim();
+
+        if (item.externalId) {
+          idMappings.push({ externalId: item.externalId, internalId: existing.id });
+        }
+
+        if (
+          nextFullName === existing.fullName &&
+          nextNip === existing.nip &&
+          nextEmail === existing.email &&
+          nextTeacherId === (existing.teacherRecordId ?? null) &&
+          nextStudentId === (existing.studentRecordId ?? null) &&
+          nextAssignedClass === String(existing.assignedClass ?? '').trim()
+        ) {
+          unchangedCount++;
+          continue;
+        }
+
+        users[targetIdx] = {
+          ...existing,
+          fullName: nextFullName,
+          nip: nextNip,
+          email: nextEmail,
+          teacherRecordId: nextTeacherId,
+          studentRecordId: nextStudentId,
+          assignedClass: nextAssignedClass,
+          updatedAt: nowIso,
+        };
+        rebuildIndexes();
+        updatedCount++;
+        continue;
+      }
+
+      // Create new user with safe default role (never auto-elevate to OPERATOR) and random temporary password
+      let candidateUsername = rawUsername
+        .replace(/\s+/g, '')
+        .replace(/[^a-zA-Z0-9._-]/g, '.')
+        .slice(0, 40);
+      if (validateUsernameFormat(candidateUsername) !== null) {
+        const emailPrefix = cleanEmail.split('@')[0]?.replace(/[^a-zA-Z0-9._-]/g, '');
+        if (emailPrefix && validateUsernameFormat(emailPrefix) === null) {
+          candidateUsername = emailPrefix;
+        } else {
+          failures.push({
+            name: label,
+            reason: 'Username pengguna Dapodik tidak memenuhi format 4-40 karakter.',
+          });
+          continue;
+        }
+      }
+
+      if (
+        normalizeUsername(candidateUsername) === normalizeUsername(getDashboardUsername()) ||
+        byUsername.has(normalizeUsername(candidateUsername))
+      ) {
+        failures.push({
+          name: label,
+          reason: `Username ${candidateUsername} sudah digunakan akun lain.`,
+        });
+        continue;
+      }
+
+      const safeEmail =
+        cleanEmail &&
+        validateEmailFormat(cleanEmail) === null &&
+        !byEmail.has(normalizeEmail(cleanEmail))
+          ? cleanEmail
+          : '';
+      const safeRole: UserRole =
+        item.role === 'SISWA'
+          ? 'SISWA'
+          : item.role === 'TATA_USAHA' || item.role === 'KEPALA_SEKOLAH'
+            ? item.role
+            : 'GURU';
+
+      const randomTempSecret = crypto.randomBytes(12).toString('hex') + 'A1';
+      const { salt, hash } = hashPassword(randomTempSecret);
+      const record: StoredUserRecord = {
+        id: crypto.randomUUID(),
+        fullName: cleanName || candidateUsername,
+        nip: cleanNip,
+        username: candidateUsername,
+        email: safeEmail,
+        role: safeRole,
+        status: 'ACTIVE',
+        mustChangePassword: true,
+        teacherRecordId: item.teacherRecordId ?? null,
+        studentRecordId: item.studentRecordId ?? null,
+        assignedClass: String(item.assignedClass ?? '').trim(),
+        passwordSalt: salt,
+        passwordHash: hash,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        deactivatedAt: null,
+      };
+
+      users.push(record);
+      rebuildIndexes();
+      if (item.externalId) {
+        idMappings.push({ externalId: item.externalId, internalId: record.id });
+      }
+      insertedCount++;
+    }
+
+    if (insertedCount > 0 || updatedCount > 0) {
+      writeUsers(users);
+    }
+
+    return {
+      insertedCount,
+      updatedCount,
+      unchangedCount,
+      idMappings,
+      failures,
+    };
+  }
+
+  function replaceFromBackupSnapshot(records: unknown[]): number {
+    if (!Array.isArray(records) || records.length === 0) {
+      return readUsers().length;
+    }
+    const valid: StoredUserRecord[] = [];
+    for (const raw of records) {
+      if (!raw || typeof raw !== 'object') continue;
+      const item = raw as Partial<StoredUserRecord>;
+      const id = String(item.id ?? '').trim();
+      const fullName = String(item.fullName ?? '').trim();
+      const username = String(item.username ?? '').trim();
+      const passwordSalt = String(item.passwordSalt ?? '').trim();
+      const passwordHash = String(item.passwordHash ?? '').trim();
+      if (!id || !fullName || !username || !passwordSalt || !passwordHash || !item.role) {
+        continue;
+      }
+      valid.push({
+        id,
+        fullName,
+        nip: String(item.nip ?? '').trim(),
+        username,
+        email: String(item.email ?? '').trim(),
+        role: item.role,
+        status: item.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+        mustChangePassword: Boolean(item.mustChangePassword),
+        teacherRecordId: item.teacherRecordId ?? null,
+        studentRecordId: item.studentRecordId ?? null,
+        assignedClass: String(item.assignedClass ?? '').trim(),
+        passwordSalt,
+        passwordHash,
+        createdAt: String(item.createdAt ?? '').trim() || new Date().toISOString(),
+        updatedAt: String(item.updatedAt ?? '').trim() || new Date().toISOString(),
+        deactivatedAt: item.deactivatedAt ?? null,
+      });
+    }
+    if (valid.length > 0) {
+      writeUsers(valid);
+    }
+    return valid.length;
+  }
+
   return {
     needsInitialOperatorSetup,
     hasAnyOperator,
     exportRawUsers,
     restoreRawUsers,
+    replaceFromBackupSnapshot,
     getUserById,
     setAssignedClass,
     updateOwnProfile,
@@ -2015,6 +2265,7 @@ export function createAuthStore(storageDir: string) {
     deleteStudentAccount,
     deleteAllStudentAccounts,
     syncStudentAccountIdentity,
+    applyDapodikUserSyncBatch,
     findActiveUserByEmail,
     issueResetTokenForUser,
     createPasswordResetForTeacher,

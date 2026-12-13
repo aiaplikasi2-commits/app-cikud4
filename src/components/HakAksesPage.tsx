@@ -249,9 +249,6 @@ export const HakAksesPage: React.FC<HakAksesPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               Hak Akses & Otorisasi Peran
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Atur akses menu dan kapabilitas untuk Operator, Admin Sistem, Kepala Sekolah, Tata Usaha, dan Guru
-            </p>
           </div>
         </div>
 

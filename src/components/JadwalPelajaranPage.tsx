@@ -260,9 +260,6 @@ export const JadwalPelajaranPage: React.FC<JadwalPelajaranPageProps> = ({
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               Jadwal Pelajaran Sekolah
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              Jadwal tatap muka Senin–Sabtu per rombel dan guru pengampu
-            </p>
           </div>
         </div>
 

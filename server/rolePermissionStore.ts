@@ -53,9 +53,10 @@ function sanitizeProfile(
       )
     : def.allowedMenus;
 
-  // Keep OPERATOR and ADMIN_SISTEM protected from locking themselves out of Settings & Hak Akses
+  // Keep OPERATOR and ADMIN_SISTEM protected from locking themselves out of Settings, Dapodik Sync & Hak Akses
   if (role === 'OPERATOR' || role === 'ADMIN_SISTEM') {
     if (!allowedMenus.includes('pengaturan')) allowedMenus.push('pengaturan');
+    if (!allowedMenus.includes('tarik-dapodik')) allowedMenus.push('tarik-dapodik');
     if (!allowedMenus.includes('hak-akses')) allowedMenus.push('hak-akses');
     if (!allowedMenus.includes('manajemen-akun-guru')) {
       allowedMenus.push('manajemen-akun-guru');
@@ -109,6 +110,36 @@ export function createRolePermissionStore(storageDir: string) {
       },
       updatedAt: '',
       updatedBy: '',
+      migratedFlags: ['TEACHER_MENUS_V1'],
+    };
+  }
+
+  function applyAdditiveTeacherMenuMigration(
+    roles: Record<StaffRole, RolePermissionProfile>,
+    flags: string[]
+  ): { changed: boolean; flags: string[] } {
+    if (flags.includes('TEACHER_MENUS_V1')) {
+      return { changed: false, flags };
+    }
+    const ensureMenus = (role: StaffRole, ids: AppMenuId[]) => {
+      for (const id of ids) {
+        if (!roles[role].allowedMenus.includes(id)) {
+          roles[role].allowedMenus.push(id);
+        }
+      }
+    };
+    const newTeacherMenus: AppMenuId[] = [
+      'jurnal-mengajar',
+      'penilaian-harian',
+      'portofolio-guru',
+    ];
+    ensureMenus('OPERATOR', newTeacherMenus);
+    ensureMenus('ADMIN_SISTEM', newTeacherMenus);
+    ensureMenus('KEPALA_SEKOLAH', newTeacherMenus);
+    ensureMenus('GURU', [...newTeacherMenus, 'sarpras']);
+    return {
+      changed: true,
+      flags: [...flags, 'TEACHER_MENUS_V1'],
     };
   }
 
@@ -124,11 +155,20 @@ export function createRolePermissionStore(storageDir: string) {
       for (const r of STAFF_ROLES) {
         roles[r] = sanitizeProfile(r, parsed.roles?.[r]);
       }
-      return {
+      const existingFlags = Array.isArray(parsed.migratedFlags)
+        ? parsed.migratedFlags.map((x) => String(x)).filter(Boolean)
+        : [];
+      const migrated = applyAdditiveTeacherMenuMigration(roles, existingFlags);
+      const matrix: RolePermissionMatrix = {
         roles,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
         updatedBy: typeof parsed.updatedBy === 'string' ? parsed.updatedBy : '',
+        migratedFlags: migrated.flags,
       };
+      if (migrated.changed) {
+        writeAtomic(matrix);
+      }
+      return matrix;
     } catch {
       return createDefaultMatrix();
     }
@@ -209,6 +249,11 @@ export function createRolePermissionStore(storageDir: string) {
     for (const r of STAFF_ROLES) {
       next.roles[r] = sanitizeProfile(r, incoming.roles[r]);
     }
+    const flags = Array.isArray(incoming.migratedFlags)
+      ? incoming.migratedFlags.map((x) => String(x)).filter(Boolean)
+      : [];
+    const migrated = applyAdditiveTeacherMenuMigration(next.roles, flags);
+    next.migratedFlags = migrated.flags;
     next.updatedAt =
       typeof incoming.updatedAt === 'string' && incoming.updatedAt
         ? incoming.updatedAt

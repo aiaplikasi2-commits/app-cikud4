@@ -14,7 +14,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  ShieldCheck,
   Trash2,
   UserCheck,
   UserPlus,
@@ -56,9 +55,6 @@ interface StudentListPageProps {
   onOpenProfil?: () => void;
   onBack: () => void;
   onCreateLetterForStudent?: (student: StudentRecord) => void;
-  onNavigateMutations?: () => void;
-  onNavigateNipdValidation?: () => void;
-  onNavigateNoNipd?: () => void;
 }
 
 function formatBirthDate(value: string): string {
@@ -111,9 +107,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   onOpenProfil,
   onBack,
   onCreateLetterForStudent,
-  onNavigateMutations,
-  onNavigateNipdValidation,
-  onNavigateNoNipd,
 }) => {
   const isGuru = userRole === 'GURU';
   const isSchoolWide = !isGuru;
@@ -609,75 +602,41 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-2">
+        <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
           <button
             type="button"
             disabled={students.length === 0}
             onClick={handleDownloadStudentsExcel}
-            className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-3.5 h-3.5 shrink-0" />
             Unduh Excel
           </button>
           <button
             type="button"
             onClick={handleShareStudentsWa}
-            className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 border border-white/25 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 border border-white/25 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <MessageCircle className="w-4 h-4" />
+            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
             Bagikan WA
           </button>
-          {onNavigateMutations && (
-            <button
-              type="button"
-              onClick={onNavigateMutations}
-              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <ArrowRightLeft className="w-4 h-4" />
-              Mutasi
-            </button>
-          )}
           {isOperator && (
             <>
-              {onNavigateNoNipd && (
-                <button
-                  type="button"
-                  onClick={onNavigateNoNipd}
-                  className={`h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
-                    missingNipdCount > 0
-                      ? 'bg-amber-500 hover:bg-amber-600 border-amber-200/60'
-                      : 'bg-white/15 hover:bg-white/25 border-white/30'
-                  }`}
-                >
-                  <AlertTriangle className="w-4 h-4" />
-                  Tanpa NIPD{missingNipdCount > 0 ? ` (${missingNipdCount})` : ''}
-                </button>
-              )}
-              {onNavigateNipdValidation && (
-                <button
-                  type="button"
-                  onClick={onNavigateNipdValidation}
-                  className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  Cek NIPD
-                </button>
-              )}
               <button
                 type="button"
                 onClick={handleOpenAccountsModal}
-                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
-                <KeyRound className="w-4 h-4" />
+                <KeyRound className="w-3.5 h-3.5 shrink-0" />
                 Akun Siswa
               </button>
               {rombels.length > 0 && (
                 <button
                   type="button"
                   onClick={handleOpenPromote}
-                  className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                  className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <ArrowRightLeft className="w-4 h-4" />
+                  <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
                   Naik Rombel
                 </button>
               )}
@@ -688,18 +647,18 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                     setDeleteAllConfirmText('');
                     setDeleteAllOpen(true);
                   }}
-                  className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 border border-white/25 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                  className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 border border-white/25 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
                   Hapus Semua
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 border border-white/25 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-4 h-4" />
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
                 Import Excel
               </button>
               <button
@@ -708,9 +667,9 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                   setEditingStudent(null);
                   setFormOpen(true);
                 }}
-                className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3 text-xs sm:text-sm font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="col-span-2 sm:col-span-1 h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3.5 text-xs font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5 shrink-0" />
                 Tambah
               </button>
             </>
@@ -784,7 +743,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
               </span>
             </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setOnlyMissingNipd((prev) => !prev)}
@@ -792,15 +751,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
             >
               {onlyMissingNipd ? 'Tampilkan Semua' : 'Filter Bermasalah'}
             </button>
-            {onNavigateNoNipd && (
-              <button
-                type="button"
-                onClick={onNavigateNoNipd}
-                className="h-9 rounded-xl bg-amber-600 hover:bg-amber-700 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-              >
-                Lengkapi di Menu Tanpa NIPD
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -816,15 +766,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
               <span>Peringatan Terdeteksi Data Ganda (NISN / NIPD)</span>
             </div>
-            {isOperator && onNavigateNipdValidation && (
-              <button
-                type="button"
-                onClick={onNavigateNipdValidation}
-                className="rounded-xl border border-amber-400 bg-white hover:bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-950 cursor-pointer whitespace-nowrap"
-              >
-                Buka Validasi NIPD
-              </button>
-            )}
           </div>
           {duplicateSummary.duplicateNisnCodes.length > 0 && (
             <p className="text-xs">
@@ -876,12 +817,12 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         </div>
 
         {isSchoolWide ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <select
               value={selectedRombel}
               onChange={(e) => setSelectedRombel(e.target.value)}
               aria-label="Filter Kelas atau Rombongan Belajar"
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+              className="w-full sm:w-auto rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
             >
               <option value="">Semua Kelas / Rombel</option>
               {rombels.map((rombel) => (
@@ -890,17 +831,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={() => setOnlyMissingNipd((prev) => !prev)}
-              className={`h-10 rounded-xl border px-3 text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                onlyMissingNipd
-                  ? 'border-amber-600 bg-amber-600 text-white'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              Tanpa NIPD ({missingNipdCount})
-            </button>
           </div>
         ) : (
           <div
@@ -920,7 +850,7 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           Memuat data siswa...
         </div>
       ) : visibleStudents.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center space-y-3">
           <p className="text-sm font-semibold text-slate-700">
             {isGuru && !cleanAssignedClass
               ? 'Pilih kelas yang Anda pegang di Profil untuk melihat siswa.'
@@ -930,6 +860,15 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
                   ? 'Tidak ada siswa bermasalah NIPD (kosong, non-TA, atau ganda) pada filter ini.'
                   : 'Tidak ada siswa yang sesuai.'}
           </p>
+          {onlyMissingNipd && (
+            <button
+              type="button"
+              onClick={() => setOnlyMissingNipd(false)}
+              className="h-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              Tampilkan Semua Siswa
+            </button>
+          )}
         </div>
       ) : (
         <>

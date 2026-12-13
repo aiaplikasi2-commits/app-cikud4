@@ -311,9 +311,6 @@ export const PerangkatPembelajaranPage: React.FC<
             <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
               Perangkat Pembelajaran
             </h1>
-            <p className="text-xs text-slate-500 truncate">
-              TP & ATP, Modul Ajar, Program Tahunan (Prota), dan Program Semester (Promes)
-            </p>
           </div>
         </div>
 

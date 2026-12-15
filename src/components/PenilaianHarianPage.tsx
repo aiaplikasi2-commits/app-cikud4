@@ -5,12 +5,10 @@ import {
   ArrowRightLeft,
   CheckCircle2,
   ClipboardCheck,
-  Download,
   Edit3,
   FileQuestion,
   Loader2,
   Plus,
-  Printer,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -37,8 +35,8 @@ import {
   type RombelStudentMinimal,
 } from '../lib/academicApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface PenilaianHarianPageProps {
   onBack: () => void;
@@ -202,6 +200,17 @@ export const PenilaianHarianPage: React.FC<PenilaianHarianPageProps> = ({
     loadGradebooksAndQuestions();
   }, [loadGradebooksAndQuestions]);
 
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!saving && !syncingRapor && !qModalOpen && !newColOpen) {
+          void loadGradebooksAndQuestions();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadGradebooksAndQuestions, saving, syncingRapor, qModalOpen, newColOpen]);
+
   const handleSelectGradebook = (id: string) => {
     setSelectedGradebookId(id);
     setNotice(null);
@@ -337,48 +346,6 @@ export const PenilaianHarianPage: React.FC<PenilaianHarianPageProps> = ({
     }
   };
 
-  const handleExportGradebookExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `nilai-${selectedRombel || 'rombel'}-${subjectName || 'mapel'}.xlsx`,
-      sheets: [
-        {
-          name: 'Daftar Nilai',
-          title: `DAFTAR NILAI HARIAN - ${schoolName || 'SEKOLAH'}`,
-          subtitle: `Kelas ${selectedRombel} · Mapel ${subjectName} · TA ${academicYear} (${semester})`,
-          headers: [
-            'No',
-            'Nama Siswa',
-            'NISN',
-            ...columns.map((c) => `${c.title} (${c.category === 'FORMATIF' ? 'F' : 'S'})`),
-            'Rata Formatif',
-            'Rata Sumatif',
-            'Nilai Akhir',
-            'Predikat',
-          ],
-          rows: students.map((st, idx) => {
-            const rScores = scores[st.id] || {};
-            const fAvg = avgCols(rScores, formatifCols);
-            const sAvg = avgCols(rScores, sumatifCols);
-            const fin =
-              fAvg !== null && sAvg !== null
-                ? Math.round(((fAvg + sAvg) / 2) * 10) / 10
-                : fAvg ?? sAvg;
-            return [
-              idx + 1,
-              st.nama,
-              st.nisn || '-',
-              ...columns.map((c) => rScores[c.id] ?? ''),
-              fAvg ?? '',
-              sAvg ?? '',
-              fin ?? '',
-              getPredicate(fin),
-            ];
-          }),
-        },
-      ],
-    });
-  };
-
   // --- Bank Soal ---
   const filteredQuestions = useMemo(() => {
     return questions.filter((q) => {
@@ -460,45 +427,8 @@ export const PenilaianHarianPage: React.FC<PenilaianHarianPageProps> = ({
     }
   };
 
-  const handleExportQuestionsExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `bank-soal-${academicYear.replace('/', '-')}.xlsx`,
-      sheets: [
-        {
-          name: 'Bank Soal',
-          title: `BANK SOAL & KISI-KISI - ${schoolName || 'SEKOLAH'}`,
-          subtitle: `TA ${academicYear} Semester ${semester}`,
-          headers: [
-            'No',
-            'Mata Pelajaran',
-            'Kelas/Fase',
-            'Topik / Materi',
-            'Jenis',
-            'Tingkat',
-            'Butir Soal',
-            'Opsi Jawaban',
-            'Kunci Jawaban',
-            'Rubrik Penilaian',
-          ],
-          rows: filteredQuestions.map((q, i) => [
-            i + 1,
-            q.subjectName,
-            q.gradeOrPhase || '-',
-            q.topic || '-',
-            q.questionType,
-            q.difficulty,
-            q.questionText,
-            q.options.join(' | ') || '-',
-            q.answerKey || '-',
-            q.scoringRubric || '-',
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       <div className="print:hidden relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[#FB7185] via-[#E11D48] to-[#9F1239] border-[#FECDD3]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(225,29,72,0.44)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -520,26 +450,6 @@ export const PenilaianHarianPage: React.FC<PenilaianHarianPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={
-              activeTab === 'NILAI'
-                ? handleExportGradebookExcel
-                : handleExportQuestionsExcel
-            }
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/92 hover:bg-white px-3 text-xs sm:text-sm font-bold text-[#17325C] cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-emerald-700" />
-            Excel
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/92 hover:bg-white px-3 text-xs sm:text-sm font-bold text-[#17325C] cursor-pointer"
-          >
-            <Printer className="w-4 h-4 text-[#1D63D8]" />
-            Cetak
-          </button>
           {activeTab === 'BANK_SOAL' && canEdit && (
             <button
               type="button"

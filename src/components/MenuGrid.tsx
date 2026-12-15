@@ -42,6 +42,8 @@ import {
   JurnalMengajarIcon,
   PenilaianHarianIcon,
   PortofolioGuruIcon,
+  InfoPendidikanIcon,
+  MenuUnduhIcon,
 } from './MenuIcons';
 
 export interface MenuItem {
@@ -72,36 +74,36 @@ export const MENU_CATEGORIES: MenuCategoryMeta[] = [
     label: '1. Kesiswaan',
     shortLabel: 'Kesiswaan',
     subtitle: 'Peserta didik, PPDB/SPMB, kehadiran, mutasi, NIPD, prestasi & alumni',
-    accentBg: 'bg-blue-50',
-    accentText: 'text-[#1D63D8]',
-    accentBorder: 'border-blue-200',
+    accentBg: 'bg-[#E6EFE9]',
+    accentText: 'text-[#1F6347]',
+    accentBorder: 'border-[#BDD3C4]',
   },
   {
     id: 'GURU_PEMBELAJARAN',
     label: '2. Guru & Pembelajaran',
     shortLabel: 'Guru & Pembelajaran',
     subtitle: 'PTK, tugas mengajar, perangkat ajar, jadwal, e-Rapor, ekskul & agenda',
-    accentBg: 'bg-emerald-50',
-    accentText: 'text-emerald-700',
-    accentBorder: 'border-emerald-200',
+    accentBg: 'bg-[#E9EFE4]',
+    accentText: 'text-[#3B6229]',
+    accentBorder: 'border-[#C6D5BC]',
   },
   {
     id: 'TATA_USAHA_PERSURATAN',
     label: '3. Tata Usaha & Persuratan',
     shortLabel: 'Tata Usaha & Surat',
     subtitle: 'Persuratan resmi, SPPD, proposal, notulen rapat, sarpras & arsip piket',
-    accentBg: 'bg-amber-50',
-    accentText: 'text-amber-800',
-    accentBorder: 'border-amber-200',
+    accentBg: 'bg-[#F5EFE1]',
+    accentText: 'text-[#875818]',
+    accentBorder: 'border-[#E2D3B1]',
   },
   {
     id: 'PENGATURAN_INFORMASI',
     label: '4. Pengaturan & Informasi Terpadu',
     shortLabel: 'Pengaturan & Info',
-    subtitle: 'Identitas sekolah, kalender pendidikan, pengumuman, akun, hak akses & laporan',
-    accentBg: 'bg-indigo-50',
-    accentText: 'text-indigo-700',
-    accentBorder: 'border-indigo-200',
+    subtitle: 'Identitas sekolah, kalender, unduhan terpusat, akun, hak akses & laporan',
+    accentBg: 'bg-[#E8EEEC]',
+    accentText: 'text-[#284E49]',
+    accentBorder: 'border-[#C1D0CD]',
   },
 ];
 
@@ -115,9 +117,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Data Induk Siswa',
     description: 'Database & Profil Siswa',
     cardClass:
-      'bg-gradient-to-br from-[#4BB4FF] via-[#1E7CEB] to-[#0F53BD] border-[#78C7FF]/75 shadow-[0_10px_24px_-6px_rgba(15,83,189,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(15,83,189,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.4)]',
-    descClass: 'text-blue-50 font-medium',
+      'bg-gradient-to-br from-[#3F8A6D] via-[#286B51] to-[#1A4B38] border-[#66AD90]/75 shadow-[0_10px_24px_-6px_rgba(26,75,56,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(26,75,56,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,35,25,0.4)]',
+    descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <SiswaIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -127,9 +129,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'PPDB / SPMB',
     description: 'Penerimaan Siswa Baru',
     cardClass:
-      'bg-gradient-to-br from-[#38BDF8] via-[#0284C7] to-[#1E40AF] border-[#7DD3FC]/80 shadow-[0_10px_24px_-6px_rgba(2,132,199,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(2,132,199,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.4)]',
-    descClass: 'text-sky-50 font-medium',
+      'bg-gradient-to-br from-[#4F928E] via-[#2B706C] to-[#1B4C49] border-[#79B8B4]/80 shadow-[0_10px_24px_-6px_rgba(27,76,73,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(27,76,73,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,35,34,0.4)]',
+    descClass: 'text-teal-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <PpdbIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -139,9 +141,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Absensi Siswa',
     description: 'Daftar Hadir Harian',
     cardClass:
-      'bg-gradient-to-br from-[#FF867E] via-[#EF4E47] to-[#CC2B25] border-[#FFB0AA]/75 shadow-[0_10px_24px_-6px_rgba(204,43,37,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(204,43,37,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(70,10,10,0.4)]',
-    descClass: 'text-rose-50 font-medium',
+      'bg-gradient-to-br from-[#C86D51] via-[#A94C33] to-[#7D3421] border-[#E0927A]/75 shadow-[0_10px_24px_-6px_rgba(125,52,33,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(125,52,33,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(58,19,10,0.4)]',
+    descClass: 'text-orange-50 font-medium',
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <AbsenSiswaIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -151,8 +153,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Rekap Absensi',
     description: 'Bulan, Semester & Tahun',
     cardClass:
-      'bg-gradient-to-br from-[#FB7185] via-[#E11D48] to-[#9F1239] border-[#FECDD3]/80 shadow-[0_10px_24px_-6px_rgba(225,29,72,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(225,29,72,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(65,10,25,0.42)]',
+      'bg-gradient-to-br from-[#B86363] via-[#944242] to-[#6B2B2B] border-[#D98F8F]/80 shadow-[0_10px_24px_-6px_rgba(107,43,43,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(107,43,43,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(52,18,18,0.42)]',
     descClass: 'text-rose-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <RekapAbsensiIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -163,8 +165,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Mutasi Siswa',
     description: 'Siswa Masuk & Keluar',
     cardClass:
-      'bg-gradient-to-br from-[#6EE7B7] via-[#10B981] to-[#047857] border-[#A7F3D0]/80 shadow-[0_10px_24px_-6px_rgba(4,120,87,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(4,120,87,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(3,42,26,0.42)]',
+      'bg-gradient-to-br from-[#649F6A] via-[#3E7B48] to-[#26542E] border-[#8EC094]/80 shadow-[0_10px_24px_-6px_rgba(38,84,46,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(38,84,46,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(14,38,18,0.42)]',
     descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <MutasiSiswaIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -175,9 +177,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'NIPD & Validasi',
     description: 'Generator & Cek Ganda',
     cardClass:
-      'bg-gradient-to-br from-[#60A5FA] via-[#2563EB] to-[#1E3A8A] border-[#93C5FD]/80 shadow-[0_10px_24px_-6px_rgba(30,58,138,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(30,58,138,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.45)]',
-    descClass: 'text-blue-50 font-medium',
+      'bg-gradient-to-br from-[#527C92] via-[#375C70] to-[#233E4D] border-[#7EA3B8]/80 shadow-[0_10px_24px_-6px_rgba(35,62,77,0.38)] hover:shadow-[0_16px_32px_-6px_rgba(35,62,77,0.5)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(14,28,36,0.45)]',
+    descClass: 'text-slate-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <NipdValidasiIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -187,8 +189,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Tanpa NIPD',
     description: 'Kosong, Invalid & Ganda',
     cardClass:
-      'bg-gradient-to-br from-[#FBBF24] via-[#EA580C] to-[#9A3412] border-[#FDE68A]/85 shadow-[0_10px_24px_-6px_rgba(154,52,18,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(154,52,18,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(67,20,7,0.45)]',
+      'bg-gradient-to-br from-[#CC8B45] via-[#A66724] to-[#754514] border-[#E4B179]/85 shadow-[0_10px_24px_-6px_rgba(117,69,20,0.38)] hover:shadow-[0_16px_32px_-6px_rgba(117,69,20,0.5)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(52,29,8,0.45)]',
     descClass: 'text-amber-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <TanpaNipdIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -199,9 +201,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Prestasi & Pembinaan',
     description: 'Lomba & Bimbingan Siswa',
     cardClass:
-      'bg-gradient-to-br from-[#FCD34D] via-[#F59E0B] to-[#B45309] border-[#FEF3C7]/85 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(180,83,9,0.58)]',
-    titleClass: 'text-[#2D1804]',
-    descClass: 'text-[#4F2D0A] font-semibold',
+      'bg-gradient-to-br from-[#E4BE6A] via-[#C89A3E] to-[#9A7120] border-[#F2D799]/85 shadow-[0_10px_24px_-6px_rgba(154,113,32,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(154,113,32,0.48)]',
+    titleClass: 'text-[#2B1B05]',
+    descClass: 'text-[#472E0A] font-semibold',
     accentColor: 'rgba(255,255,255,0.38)',
     icon: <PrestasiIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -211,9 +213,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Alumni & Kelulusan',
     description: 'Ijazah & Tracer Study',
     cardClass:
-      'bg-gradient-to-br from-[#60A5FA] via-[#3B82F6] to-[#1D4ED8] border-[#BFDBFE]/80 shadow-[0_10px_24px_-6px_rgba(29,78,216,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(29,78,216,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.4)]',
-    descClass: 'text-blue-50 font-medium',
+      'bg-gradient-to-br from-[#5A857C] via-[#3C655D] to-[#264640] border-[#82ACA3]/80 shadow-[0_10px_24px_-6px_rgba(38,70,64,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(38,70,64,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,30,27,0.4)]',
+    descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <AlumniIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -227,8 +229,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Data Guru',
     description: 'Guru & Riwayat KGB',
     cardClass:
-      'bg-gradient-to-br from-[#35D57C] via-[#11A353] to-[#087338] border-[#6DE7A3]/75 shadow-[0_10px_24px_-6px_rgba(8,115,56,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(8,115,56,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(3,42,20,0.4)]',
+      'bg-gradient-to-br from-[#4D9B62] via-[#2F7845] to-[#1D522D] border-[#77BD8A]/75 shadow-[0_10px_24px_-6px_rgba(29,82,45,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(29,82,45,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(10,36,18,0.4)]',
     descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <GuruIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -239,9 +241,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Tendik',
     description: 'Tenaga Kependidikan',
     cardClass:
-      'bg-gradient-to-br from-[#B188FC] via-[#7E46DC] to-[#5B27B5] border-[#CFAFFF]/75 shadow-[0_10px_24px_-6px_rgba(91,39,181,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(91,39,181,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(32,10,70,0.4)]',
-    descClass: 'text-purple-50 font-medium',
+      'bg-gradient-to-br from-[#758462] via-[#556344] to-[#3B462E] border-[#9AA888]/75 shadow-[0_10px_24px_-6px_rgba(59,70,46,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(59,70,46,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(22,28,16,0.4)]',
+    descClass: 'text-stone-100 font-medium',
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <TendikIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -251,8 +253,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Pembagian Tugas',
     description: 'Wali Kelas & Mapel',
     cardClass:
-      'bg-gradient-to-br from-[#34D399] via-[#059669] to-[#065F46] border-[#6EE7B7]/80 shadow-[0_10px_24px_-6px_rgba(5,150,105,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(5,150,105,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(2,44,34,0.4)]',
+      'bg-gradient-to-br from-[#4A9576] via-[#2D7356] to-[#1B4E39] border-[#73B99D]/80 shadow-[0_10px_24px_-6px_rgba(27,78,57,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(27,78,57,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(8,34,24,0.4)]',
     descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <PembagianTugasIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -263,9 +265,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Perangkat Ajar',
     description: 'TP/ATP, Modul, Prota',
     cardClass:
-      'bg-gradient-to-br from-[#C084FC] via-[#9333EA] to-[#6B21A8] border-[#E9D5FF]/80 shadow-[0_10px_24px_-6px_rgba(147,51,234,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(147,51,234,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(59,7,100,0.42)]',
-    descClass: 'text-purple-50 font-medium',
+      'bg-gradient-to-br from-[#8E7C5D] via-[#6B5A40] to-[#4A3D29] border-[#B2A184]/80 shadow-[0_10px_24px_-6px_rgba(74,61,41,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(74,61,41,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(32,24,14,0.42)]',
+    descClass: 'text-amber-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <PerangkatAjarIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -275,8 +277,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Jurnal Mengajar',
     description: 'Catatan KBM Harian',
     cardClass:
-      'bg-gradient-to-br from-[#2DD4BF] via-[#0D9488] to-[#115E59] border-[#99F6E4]/80 shadow-[0_10px_24px_-6px_rgba(13,148,136,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(13,148,136,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(4,47,46,0.42)]',
+      'bg-gradient-to-br from-[#4D998C] via-[#2E7569] to-[#1D5249] border-[#78BDB1]/80 shadow-[0_10px_24px_-6px_rgba(29,82,73,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(29,82,73,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(8,34,29,0.42)]',
     descClass: 'text-teal-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <JurnalMengajarIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -287,9 +289,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Jadwal Pelajaran',
     description: 'Jadwal Mingguan Rombel',
     cardClass:
-      'bg-gradient-to-br from-[#38BDF8] via-[#0284C7] to-[#0369A1] border-[#BAE6FD]/80 shadow-[0_10px_24px_-6px_rgba(3,105,161,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(3,105,161,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,74,110,0.42)]',
-    descClass: 'text-sky-50 font-medium',
+      'bg-gradient-to-br from-[#5A869B] via-[#3A6478] to-[#244454] border-[#83ABC0]/80 shadow-[0_10px_24px_-6px_rgba(36,68,84,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(36,68,84,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,28,36,0.42)]',
+    descClass: 'text-slate-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <JadwalPelajaranIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -299,9 +301,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Nilai & Bank Soal',
     description: 'Formatif, Sumatif & Soal',
     cardClass:
-      'bg-gradient-to-br from-[#FB7185] via-[#E11D48] to-[#9F1239] border-[#FECDD3]/80 shadow-[0_10px_24px_-6px_rgba(225,29,72,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(225,29,72,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(76,5,25,0.42)]',
-    descClass: 'text-rose-50 font-medium',
+      'bg-gradient-to-br from-[#B86A54] via-[#944A36] to-[#6B3121] border-[#D89380]/80 shadow-[0_10px_24px_-6px_rgba(107,49,33,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(107,49,33,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(46,18,10,0.42)]',
+    descClass: 'text-orange-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <PenilaianHarianIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -311,9 +313,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'e-Rapor & Nilai',
     description: 'Nilai & Rapor Siswa',
     cardClass:
-      'bg-gradient-to-br from-[#818CF8] via-[#4F46E5] to-[#3730A3] border-[#C7D2FE]/80 shadow-[0_10px_24px_-6px_rgba(79,70,229,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(79,70,229,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(30,27,75,0.45)]',
-    descClass: 'text-indigo-50 font-medium',
+      'bg-gradient-to-br from-[#627B6A] via-[#435B4B] to-[#2B3D31] border-[#89A191]/80 shadow-[0_10px_24px_-6px_rgba(43,61,49,0.38)] hover:shadow-[0_16px_32px_-6px_rgba(43,61,49,0.5)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,24,18,0.45)]',
+    descClass: 'text-stone-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <ERaporIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -323,8 +325,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Absensi Ekskul',
     description: 'Ekstrakurikuler Siswa',
     cardClass:
-      'bg-gradient-to-br from-[#FBBF24] via-[#D97706] to-[#92400E] border-[#FDE68A]/85 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(180,83,9,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(69,26,3,0.45)]',
+      'bg-gradient-to-br from-[#C89444] via-[#A37124] to-[#744D14] border-[#E0B673]/85 shadow-[0_10px_24px_-6px_rgba(116,77,20,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(116,77,20,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(48,30,6,0.45)]',
     descClass: 'text-amber-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <AbsensiEkskulIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -335,8 +337,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Agenda Harian',
     description: 'Jadwal & Kegiatan',
     cardClass:
-      'bg-gradient-to-br from-[#2EE6CE] via-[#0EA89B] to-[#087770] border-[#79F4E3]/80 shadow-[0_10px_24px_-6px_rgba(8,119,112,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(8,119,112,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(4,47,46,0.42)]',
+      'bg-gradient-to-br from-[#479484] via-[#2A7264] to-[#1A4F45] border-[#73B8AA]/80 shadow-[0_10px_24px_-6px_rgba(26,79,69,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(26,79,69,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(8,32,27,0.42)]',
     descClass: 'text-teal-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <AgendaHarianIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -347,8 +349,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Portofolio & PKG',
     description: 'Diklat, Supervisi & SKP',
     cardClass:
-      'bg-gradient-to-br from-[#F59E0B] via-[#D97706] to-[#78350F] border-[#FDE68A]/80 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(180,83,9,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(69,26,3,0.45)]',
+      'bg-gradient-to-br from-[#9D8047] via-[#7A5E2B] to-[#543F1A] border-[#BEA676]/80 shadow-[0_10px_24px_-6px_rgba(84,63,26,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(84,63,26,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(38,26,8,0.45)]',
     descClass: 'text-amber-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <PortofolioGuruIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -363,9 +365,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Surat',
     description: 'Persuratan & Arsip',
     cardClass:
-      'bg-gradient-to-br from-[#FFE3B3] via-[#F7BE72] to-[#E59337] border-[#FFD38C]/90 shadow-[0_10px_24px_-6px_rgba(229,147,55,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(229,147,55,0.58)]',
-    titleClass: 'text-[#2D1804]',
-    descClass: 'text-[#4F2D0A] font-semibold',
+      'bg-gradient-to-br from-[#EAD39C] via-[#D4B169] to-[#B48A3B] border-[#F2DFB4]/90 shadow-[0_10px_24px_-6px_rgba(180,138,59,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(180,138,59,0.48)]',
+    titleClass: 'text-[#2C1C05]',
+    descClass: 'text-[#4D320B] font-semibold',
     accentColor: 'rgba(255,255,255,0.42)',
     icon: <SuratIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -375,9 +377,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'SPPD',
     description: 'Perjalanan Dinas',
     cardClass:
-      'bg-gradient-to-br from-[#FDE68A] via-[#F59E0B] to-[#D97706] border-[#FEF3C7]/85 shadow-[0_10px_24px_-6px_rgba(217,119,6,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(217,119,6,0.58)]',
-    titleClass: 'text-[#2D1804]',
-    descClass: 'text-[#4F2D0A] font-semibold',
+      'bg-gradient-to-br from-[#DFC583] via-[#C39E4C] to-[#9B7527] border-[#ECDA9F]/85 shadow-[0_10px_24px_-6px_rgba(155,117,39,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(155,117,39,0.48)]',
+    titleClass: 'text-[#2B1B05]',
+    descClass: 'text-[#4A300B] font-semibold',
     accentColor: 'rgba(255,255,255,0.38)',
     icon: <SppdIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -387,8 +389,8 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Proposal',
     description: 'Proposal Kegiatan Sekolah',
     cardClass:
-      'bg-gradient-to-br from-[#34D399] via-[#059669] to-[#065F46] border-[#6EE7B7]/80 shadow-[0_10px_24px_-6px_rgba(5,150,105,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(5,150,105,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(2,44,34,0.45)]',
+      'bg-gradient-to-br from-[#529970] via-[#31744E] to-[#1E4F33] border-[#7ABCA0]/80 shadow-[0_10px_24px_-6px_rgba(30,79,51,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(30,79,51,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(10,32,19,0.45)]',
     descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <ProposalIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
@@ -399,9 +401,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Notulen Rapat',
     description: 'Catatan & Arsip Rapat',
     cardClass:
-      'bg-gradient-to-br from-[#67E8F9] via-[#0EA5E9] to-[#1D4ED8] border-[#BAE6FD]/85 shadow-[0_10px_24px_-6px_rgba(14,165,233,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(14,165,233,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.42)]',
-    descClass: 'text-sky-50 font-medium',
+      'bg-gradient-to-br from-[#5E8D9B] via-[#3E6B79] to-[#264854] border-[#86B0BD]/85 shadow-[0_10px_24px_-6px_rgba(38,72,84,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(38,72,84,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,28,34,0.42)]',
+    descClass: 'text-slate-100 font-medium',
     accentColor: 'rgba(255,255,255,0.25)',
     icon: <NotulenIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -411,9 +413,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Sarpras & Buku',
     description: 'Inventaris & Pustaka',
     cardClass:
-      'bg-gradient-to-br from-[#5BD1FF] via-[#0284C7] to-[#075985] border-[#7DD3FC]/80 shadow-[0_10px_24px_-6px_rgba(7,89,133,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(7,89,133,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.4)]',
-    descClass: 'text-sky-50 font-medium',
+      'bg-gradient-to-br from-[#5A8374] via-[#3A6254] to-[#244238] border-[#82A99B]/80 shadow-[0_10px_24px_-6px_rgba(36,66,56,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(36,66,56,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,28,22,0.4)]',
+    descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <SarprasIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -423,9 +425,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Piket & Arsip',
     description: 'Absen PTK, Tamu, UKS',
     cardClass:
-      'bg-gradient-to-br from-[#FF7EB3] via-[#E11D74] to-[#9D174D] border-[#FBCFE8]/75 shadow-[0_10px_24px_-6px_rgba(157,23,77,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(157,23,77,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(65,10,30,0.42)]',
-    descClass: 'text-pink-50 font-medium',
+      'bg-gradient-to-br from-[#B66E5E] via-[#924C3D] to-[#683227] border-[#D49789]/75 shadow-[0_10px_24px_-6px_rgba(104,50,39,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(104,50,39,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(45,18,12,0.42)]',
+    descClass: 'text-orange-50 font-medium',
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <PiketArsipIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -434,14 +436,26 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
   // 4. PENGATURAN & INFORMASI TERPADU
   // =========================================================================
   {
+    id: 'menu-unduh',
+    category: 'PENGATURAN_INFORMASI',
+    title: 'Menu Unduh',
+    description: 'Unduh, Cetak & Bagikan WA',
+    cardClass:
+      'bg-gradient-to-br from-[#4D9468] via-[#2B7048] to-[#1A4B2E] border-[#79BA91]/85 shadow-[0_10px_24px_-6px_rgba(26,75,46,0.38)] hover:shadow-[0_16px_32px_-6px_rgba(26,75,46,0.5)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(10,34,19,0.45)]',
+    descClass: 'text-emerald-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.25)',
+    icon: <MenuUnduhIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
     id: 'pengaturan',
     category: 'PENGATURAN_INFORMASI',
     title: 'Pengaturan',
     description: 'Identitas, Kop & Backup',
     cardClass:
-      'bg-gradient-to-br from-[#8CF4FC] via-[#41D8EA] to-[#1EBED4] border-[#5BE7F5]/90 shadow-[0_10px_24px_-6px_rgba(30,190,212,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(30,190,212,0.58)]',
-    titleClass: 'text-[#072636]',
-    descClass: 'text-[#0D3D54] font-semibold',
+      'bg-gradient-to-br from-[#A6CCC1] via-[#75A699] to-[#4F7E72] border-[#CBE3DC]/90 shadow-[0_10px_24px_-6px_rgba(79,126,114,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(79,126,114,0.48)]',
+    titleClass: 'text-[#122D27]',
+    descClass: 'text-[#1D443B] font-semibold',
     accentColor: 'rgba(255,255,255,0.42)',
     icon: <PengaturanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -451,9 +465,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Tarik Data Dapodik',
     description: 'Sinkron Web Service',
     cardClass:
-      'bg-gradient-to-br from-[#38BDF8] via-[#0284C7] to-[#1E3A8A] border-[#7DD3FC]/80 shadow-[0_10px_24px_-6px_rgba(2,132,199,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(2,132,199,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,45,72,0.45)]',
-    descClass: 'text-sky-50 font-medium',
+      'bg-gradient-to-br from-[#4E8496] via-[#2E6274] to-[#1B4250] border-[#78A9BA]/80 shadow-[0_10px_24px_-6px_rgba(27,66,80,0.38)] hover:shadow-[0_16px_32px_-6px_rgba(27,66,80,0.5)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(10,28,36,0.45)]',
+    descClass: 'text-slate-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <TarikDapodikIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -463,9 +477,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Kalender Pendidikan',
     description: 'Hari Efektif & Libur',
     cardClass:
-      'bg-gradient-to-br from-[#2DD4BF] via-[#0D9488] to-[#115E59] border-[#99F6E4]/80 shadow-[0_10px_24px_-6px_rgba(13,148,136,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(13,148,136,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(4,47,46,0.42)]',
-    descClass: 'text-teal-50 font-medium',
+      'bg-gradient-to-br from-[#529382] via-[#327060] to-[#1E4B3F] border-[#7BB6A6]/80 shadow-[0_10px_24px_-6px_rgba(30,75,63,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(30,75,63,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(8,32,25,0.42)]',
+    descClass: 'text-emerald-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <KalenderPendidikanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -475,9 +489,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Pengumuman',
     description: 'Papan Informasi',
     cardClass:
-      'bg-gradient-to-br from-[#FDA4AF] via-[#E11D48] to-[#9F1239] border-[#FECDD3]/80 shadow-[0_10px_24px_-6px_rgba(159,18,57,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(159,18,57,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(65,10,25,0.42)]',
-    descClass: 'text-rose-50 font-medium',
+      'bg-gradient-to-br from-[#BD6D58] via-[#994C38] to-[#6F3323] border-[#DA9786]/80 shadow-[0_10px_24px_-6px_rgba(111,51,35,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(111,51,35,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(48,18,11,0.42)]',
+    descClass: 'text-orange-50 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <PengumumanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -487,11 +501,23 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Link Terkait',
     description: 'Portal & Tautan Kerja',
     cardClass:
-      'bg-gradient-to-br from-[#818CF8] via-[#4F46E5] to-[#312E81] border-[#A5B4FC]/80 shadow-[0_10px_24px_-6px_rgba(79,70,229,0.45)] hover:shadow-[0_16px_32px_-6px_rgba(79,70,229,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.45)]',
-    descClass: 'text-indigo-50 font-medium',
+      'bg-gradient-to-br from-[#6A8373] via-[#486252] to-[#2E4236] border-[#90A899]/80 shadow-[0_10px_24px_-6px_rgba(46,66,54,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(46,66,54,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(14,26,18,0.45)]',
+    descClass: 'text-stone-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <LinkTerkaitIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
+  },
+  {
+    id: 'info-pendidikan-resmi',
+    category: 'PENGATURAN_INFORMASI',
+    title: 'Info Pendidikan Resmi',
+    description: 'PIP, BOS, Juknis & Edaran',
+    cardClass:
+      'bg-gradient-to-br from-[#478E75] via-[#296B54] to-[#184737] border-[#73B59E]/80 shadow-[0_10px_24px_-6px_rgba(24,71,55,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(24,71,55,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(8,32,24,0.45)]',
+    descClass: 'text-emerald-50 font-medium',
+    accentColor: 'rgba(255,255,255,0.24)',
+    icon: <InfoPendidikanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
   {
     id: 'manajemen-akun-guru',
@@ -499,9 +525,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Manajemen Akun',
     description: 'Akun Guru, TU & Staf',
     cardClass:
-      'bg-gradient-to-br from-[#A1B6FF] via-[#6882F5] to-[#445AD4] border-[#C4D1FF]/80 shadow-[0_10px_24px_-6px_rgba(68,90,212,0.44)] hover:shadow-[0_16px_32px_-6px_rgba(68,90,212,0.58)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(20,28,85,0.4)]',
-    descClass: 'text-indigo-50 font-medium',
+      'bg-gradient-to-br from-[#728A78] via-[#4F6855] to-[#344739] border-[#98AE9D]/80 shadow-[0_10px_24px_-6px_rgba(52,71,57,0.36)] hover:shadow-[0_16px_32px_-6px_rgba(52,71,57,0.48)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(15,25,18,0.4)]',
+    descClass: 'text-stone-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <ManajemenAkunIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -511,9 +537,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Hak Akses Peran',
     description: 'Kontrol Menu & Izin',
     cardClass:
-      'bg-gradient-to-br from-[#64748B] via-[#334155] to-[#0F172A] border-[#94A3B8]/75 shadow-[0_10px_24px_-6px_rgba(15,23,42,0.46)] hover:shadow-[0_16px_32px_-6px_rgba(15,23,42,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(2,6,23,0.45)]',
-    descClass: 'text-slate-200 font-medium',
+      'bg-gradient-to-br from-[#6D7872] via-[#4B5650] to-[#2F3733] border-[#95A09A]/75 shadow-[0_10px_24px_-6px_rgba(47,55,51,0.38)] hover:shadow-[0_16px_32px_-6px_rgba(47,55,51,0.5)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(12,18,15,0.45)]',
+    descClass: 'text-stone-200 font-medium',
     accentColor: 'rgba(255,255,255,0.22)',
     icon: <HakAksesIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -523,9 +549,9 @@ export const ALL_MENU_ITEMS: MenuItem[] = [
     title: 'Pusat Laporan',
     description: 'Deadline Dinas & Rekap',
     cardClass:
-      'bg-gradient-to-br from-[#3F588F] via-[#243B6E] to-[#132347] border-[#7C96D6]/75 shadow-[0_10px_24px_-6px_rgba(19,35,71,0.46)] hover:shadow-[0_16px_32px_-6px_rgba(19,35,71,0.6)]',
-    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(10,18,40,0.45)]',
-    descClass: 'text-sky-100 font-medium',
+      'bg-gradient-to-br from-[#4F6B5D] via-[#344E41] to-[#1F3329] border-[#789485]/75 shadow-[0_10px_24px_-6px_rgba(31,51,41,0.38)] hover:shadow-[0_16px_32px_-6px_rgba(31,51,41,0.5)]',
+    titleClass: 'text-white drop-shadow-[0_1px_2px_rgba(10,20,15,0.45)]',
+    descClass: 'text-emerald-100 font-medium',
     accentColor: 'rgba(255,255,255,0.24)',
     icon: <LaporanIcon className="w-16 h-16 sm:w-[74px] sm:h-[74px]" />,
   },
@@ -559,6 +585,8 @@ export const GURU_MENU_ITEMS: MenuItem[] = ALL_MENU_ITEMS.filter((item) =>
     'kalender-pendidikan',
     'pengumuman',
     'link-terkait',
+    'info-pendidikan-resmi',
+    'menu-unduh',
   ].includes(item.id)
 );
 
@@ -571,17 +599,20 @@ export function getMenusForAllowedIds(allowedIds?: AppMenuId[] | null): MenuItem
 interface SchoolSummaryStripProps {
   summary: SchoolDashboardSummary | null;
   allowedMenuIds?: Set<string>;
+  excludeMenuIds?: Set<string>;
   onNavigateMenu: (menuId: AppMenuId) => void;
 }
 
 export const SchoolSummaryStrip: React.FC<SchoolSummaryStripProps> = ({
   summary,
   allowedMenuIds,
+  excludeMenuIds,
   onNavigateMenu,
 }) => {
   if (!summary) return null;
 
-  const canOpen = (id: AppMenuId) => !allowedMenuIds || allowedMenuIds.has(id);
+  const canOpen = (id: AppMenuId) =>
+    (!allowedMenuIds || allowedMenuIds.has(id)) && !excludeMenuIds?.has(id);
 
   const cards: Array<{
     id: AppMenuId;
@@ -724,9 +755,9 @@ export const MenuGrid: React.FC<MenuGridProps> = ({
         type="button"
         onClick={() => onSelectMenu(item)}
         aria-pressed={isSelected}
-        className={`group relative overflow-hidden flex flex-col items-center justify-center text-center rounded-[20px] sm:rounded-[22px] border px-2.5 py-3 sm:px-4 sm:py-5 min-h-[108px] sm:min-h-[144px] ring-1 ring-inset ring-white/45 transition-all duration-200 ease-out hover:-translate-y-1 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 cursor-pointer ${
+        className={`group relative overflow-hidden flex flex-col items-center justify-center text-center rounded-[20px] sm:rounded-[22px] border px-2.5 py-3 sm:px-4 sm:py-5 min-h-[108px] sm:min-h-[144px] ring-1 ring-inset ring-white/40 transition-all duration-200 ease-out hover:-translate-y-1 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1F6347] focus-visible:ring-offset-2 cursor-pointer ${
           item.cardClass
-        } ${isSelected ? 'ring-2 ring-[#17325C]' : ''}`}
+        } ${isSelected ? 'ring-2 ring-[#1B3429]' : ''}`}
       >
         <div
           aria-hidden="true"
@@ -800,15 +831,15 @@ export const MenuGrid: React.FC<MenuGridProps> = ({
   return (
     <section aria-label="Menu Administrasi Sekolah Terpadu" className="w-full space-y-5">
       {/* Filter Kategori Navigasi (4 Pilar Administrasi) */}
-      <div className="rounded-2xl bg-white/95 border border-slate-200/90 p-2 shadow-xs overflow-x-auto">
+      <div className="rounded-2xl bg-[#FAFBF8]/95 border border-[#D4DCD0] p-2 shadow-xs overflow-x-auto">
         <div className="flex items-center gap-1.5 min-w-max">
           <button
             type="button"
             onClick={() => setSelectedCategory('ALL')}
             className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
               selectedCategory === 'ALL'
-                ? 'bg-[#17325C] text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
+                ? 'bg-[#1B3429] text-white shadow-xs'
+                : 'text-[#52635A] hover:bg-[#EAF0E7]'
             }`}
           >
             Semua Kategori ({items.length})
@@ -822,8 +853,8 @@ export const MenuGrid: React.FC<MenuGridProps> = ({
                 onClick={() => setSelectedCategory(meta.id)}
                 className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   active
-                    ? 'bg-[#1D63D8] text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
+                    ? 'bg-[#1F6347] text-white shadow-xs'
+                    : 'text-[#52635A] hover:bg-[#EAF0E7]'
                 }`}
               >
                 <CategoryIcon category={meta.id} className="w-3.5 h-3.5 shrink-0" />
@@ -846,7 +877,7 @@ export const MenuGrid: React.FC<MenuGridProps> = ({
                 >
                   <CategoryIcon category={meta.id} className="w-4 h-4" />
                 </span>
-                <h2 className="text-sm sm:text-base font-extrabold text-[#17325C] leading-tight">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#1B3429] leading-tight">
                   {meta.label}
                 </h2>
               </div>

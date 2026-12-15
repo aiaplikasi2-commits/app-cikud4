@@ -5,11 +5,8 @@ import {
   ArrowLeft,
   CheckCircle2,
   ClipboardList,
-  Download,
   FilePlus2,
   FileText,
-  MessageCircle,
-  Printer,
   RefreshCw,
   Save,
   Search,
@@ -39,7 +36,6 @@ import { previewNextNipd } from '../lib/mutationApi';
 import {
   applyStudentToLetterData,
   applyTeacherToSuratTugasData,
-  buildSuratTugasParagraph,
   createDefaultLetterData,
   DEFAULT_SURAT_TUGAS_CLOSING,
   formatIndonesianFullDate,
@@ -50,7 +46,6 @@ import {
   resolveSuratTugasSigner,
   syncStandardLetterNumberDate,
 } from '../lib/letterHelpers';
-import { downloadLetterPdf } from '../lib/letterPdf';
 import { SuratKeteranganDiterimaPreview } from './SuratKeteranganDiterimaPreview';
 import { SuratPindahSekolahPreview } from './SuratPindahSekolahPreview';
 import { SuratLainLainPreview } from './SuratLainLainPreview';
@@ -58,8 +53,6 @@ import { SuratTugasPreview } from './SuratTugasPreview';
 import { ModalShell } from './ModalShell';
 import { DinasReportModal } from './DinasReportModal';
 import { SuratIcon } from './MenuIcons';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import {
   canonicalNipdKeyClient,
@@ -160,17 +153,14 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const [formData, setFormData] = useState<StudentAcceptedLetterData>(() =>
     createDefaultLetterData(settings, 1)
   );
-  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [generatingNipd, setGeneratingNipd] = useState(false);
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LetterRecord | null>(null);
   const [dinasModalOpen, setDinasModalOpen] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const existingLetterNumbers = useMemo(
     () =>
@@ -389,7 +379,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   useEffect(() => {
     if (!initialStudent) return;
     setEditingId(null);
-    setLastSavedSnapshot(null);
     setSelectedType('SUKET_PINDAH_SEKOLAH');
     setActiveTab('editor');
     setErrorMsg(null);
@@ -401,7 +390,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   useEffect(() => {
     if (!initialTeacher) return;
     setEditingId(null);
-    setLastSavedSnapshot(null);
     setSelectedType('SURAT_TUGAS');
     setActiveTab('editor');
     setSelectedTeacherId(initialTeacher.id);
@@ -545,7 +533,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const handleResetNewLetter = (targetType?: LetterTypeId) => {
     const effectiveType = targetType ?? selectedType;
     setEditingId(null);
-    setLastSavedSnapshot(null);
     setSelectedTeacherId('');
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -606,7 +593,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     setSelectedType(record.type);
     setSelectedTeacherId(record.data.assigneeTeacherId || '');
     setFormData(hydrated);
-    setLastSavedSnapshot(JSON.stringify({ type: record.type, data: hydrated }));
     setActiveTab('editor');
     setErrorMsg(null);
     setSuccessMsg(`Arsip ${record.letterNumber} dibuka.`);
@@ -711,7 +697,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       };
       setEditingId(saved.id);
       setFormData(hydrated);
-      setLastSavedSnapshot(JSON.stringify({ type: saved.type, data: hydrated }));
 
       if (result.integration) {
         if (result.integration.action === 'STUDENT_EXITED') {
@@ -744,40 +729,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     }
   };
 
-  const ensureLetterArchived = async (): Promise<StudentAcceptedLetterData | null> => {
-    const currentSnapshot = JSON.stringify({ type: selectedType, data: formData });
-    if (editingId && lastSavedSnapshot === currentSnapshot) {
-      return formData;
-    }
-    const saved = await handleSave();
-    return saved ? saved.data : null;
-  };
-
-  const handleDownloadPdf = async () => {
-    setErrorMsg(null);
-    setDownloadingPdf(true);
-    try {
-      const archivedData = await ensureLetterArchived();
-      if (!archivedData) return;
-      await downloadLetterPdf(selectedType, archivedData, settings);
-      setSuccessMsg('Surat tersimpan otomatis ke Arsip & PDF berhasil diunduh.');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengunduh PDF surat.'
-      );
-    } finally {
-      setDownloadingPdf(false);
-    }
-  };
-
-  const handlePrintLetter = async () => {
-    const archivedData = await ensureLetterArchived();
-    if (!archivedData) return;
-    window.requestAnimationFrame(() => {
-      window.print();
-    });
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -787,7 +738,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       await deleteLetter(deleteTarget.id);
       if (editingId === deleteTarget.id) {
         setEditingId(null);
-        setLastSavedSnapshot(null);
         setFormData(createDefaultLetterData(settings, Math.max(1, nextSeq - 1)));
       }
       setSuccessMsg(`Arsip ${deleteTarget.letterNumber} dihapus.`);
@@ -818,145 +768,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   const resolvedCustomSigner = resolveCustomLetterSigner(formData, settings);
   const resolvedTugasSigner = resolveSuratTugasSigner(formData, settings);
 
-  const handleShareLetterDraft = (
-    type: LetterTypeId,
-    data: StudentAcceptedLetterData
-  ) => {
-    const typeLabel =
-      type === 'SUKET_PINDAH_SEKOLAH'
-        ? 'Surat Keterangan Pindah Sekolah'
-        : type === 'SURAT_TUGAS'
-          ? 'Surat Tugas'
-          : type === 'SURAT_LAIN_LAIN'
-            ? data.customTitle?.trim() || 'Surat Sekolah'
-            : 'Surat Keterangan Siswa Diterima';
-
-    const lines: string[] = [
-      `Jenis Surat: ${typeLabel}`,
-      `Nomor Surat: ${data.letterNumber || '-'}`,
-      `Tanggal Surat: ${formatIndonesianFullDate(data.letterDate) || data.letterDate || '-'}`,
-    ];
-
-    if (type === 'SURAT_TUGAS') {
-      lines.push(`Yang Ditugaskan: ${data.assigneeName || '-'}`);
-      lines.push(`NIP/NIK: ${data.assigneeNipNik || '-'}`);
-      lines.push(`Jabatan: ${data.assigneePosition || '-'}`);
-      lines.push('');
-      lines.push(buildSuratTugasParagraph(data));
-    } else if (type === 'SURAT_LAIN_LAIN') {
-      lines.push(`Perihal: ${data.customSubject || '-'}`);
-      lines.push(`Tujuan/Penerima: ${data.customRecipient || '-'}`);
-      if (data.customBody?.trim()) {
-        lines.push('');
-        lines.push(data.customBody.trim().slice(0, 700));
-      }
-    } else {
-      lines.push(`Nama Siswa: ${data.studentName || '-'}`);
-      if (data.nipdNisn || data.nisn || data.nipd) {
-        lines.push(
-          `NIPD / NISN: ${data.nipdNisn || [data.nipd, data.nisn].filter(Boolean).join(' / ') || '-'}`
-        );
-      }
-      lines.push(`Kelas / Rombel: ${data.targetClass || '-'}`);
-      if (type === 'SUKET_PINDAH_SEKOLAH') {
-        lines.push(`Sekolah Tujuan: ${data.destinationSchool || '-'}`);
-        lines.push(`Alasan Pindah: ${data.transferReason || '-'}`);
-      } else {
-        lines.push(`Asal Sekolah: ${data.originSchool || '-'}`);
-      }
-    }
-
-    setSharePayload({
-      title: typeLabel,
-      subtitle: data.letterNumber || 'Draft Surat',
-      downloadFilename: `surat-${(data.letterNumber || 'draft').replace(/[^a-zA-Z0-9_-]+/g, '-')}`,
-      message: formatWhatsAppReport({
-        title: typeLabel,
-        schoolName: settings.identity.schoolName,
-        lines,
-      }),
-    });
-  };
-
-  const handleDownloadArchiveXlsx = () => {
-    downloadWorkbookXlsx({
-      filename: 'arsip-surat-sekolah',
-      sheets: [
-        {
-          name: 'Arsip Surat',
-          title: 'ARSIP SURAT RESMI SEKOLAH',
-          subtitle: settings.identity.schoolName || 'Sekolah',
-          headers: [
-            'No',
-            'Jenis Surat',
-            'Nomor Surat',
-            'Tujuan / Nama',
-            'Kelas / Perihal / Tugas',
-            'Tanggal Surat',
-            'Sekolah Asal / Tujuan',
-          ],
-          rows: letters.map((l, idx) => [
-            idx + 1,
-            l.type === 'SUKET_PINDAH_SEKOLAH'
-              ? 'Pindah Sekolah'
-              : l.type === 'SURAT_TUGAS'
-                ? 'Surat Tugas'
-                : l.type === 'SURAT_LAIN_LAIN'
-                  ? l.data.customTitle?.trim() || l.title || 'Surat Lain-lain'
-                  : 'Ket. Diterima',
-            l.letterNumber,
-            l.recipientName,
-            l.type === 'SURAT_TUGAS'
-              ? l.data.taskDescription || l.data.assigneePosition || '-'
-              : l.type === 'SURAT_LAIN_LAIN'
-                ? l.data.customSubject || '-'
-                : l.data.targetClass || '-',
-            formatIndonesianFullDate(l.letterDate) || l.letterDate || '-',
-            l.type === 'SUKET_PINDAH_SEKOLAH'
-              ? l.data.destinationSchool || '-'
-              : l.type === 'SUKET_SISWA_DITERIMA'
-                ? l.data.originSchool || '-'
-                : '-',
-          ]),
-        },
-      ],
-    });
-    setSuccessMsg(`Rekap ${letters.length} arsip surat berhasil diunduh ke Excel.`);
-  };
-
-  const handleShareArchiveSummary = () => {
-    const sampleLines = letters.slice(0, 15).map((l, idx) => {
-      const label =
-        l.type === 'SUKET_PINDAH_SEKOLAH'
-          ? 'Pindah'
-          : l.type === 'SURAT_TUGAS'
-            ? 'Tugas'
-            : l.type === 'SURAT_LAIN_LAIN'
-              ? l.data.customTitle?.trim() || 'Surat'
-              : 'Diterima';
-      return `${idx + 1}. [${label}] ${l.letterNumber} — ${l.recipientName} (${formatIndonesianFullDate(l.letterDate) || l.letterDate})`;
-    });
-    if (letters.length > 15) {
-      sampleLines.push(`... dan ${letters.length - 15} surat lainnya.`);
-    }
-    setSharePayload({
-      title: 'Rekap Arsip Surat Sekolah',
-      subtitle: `${letters.length} surat ditampilkan`,
-      downloadFilename: 'rekap-arsip-surat',
-      message: formatWhatsAppReport({
-        title: 'REKAP ARSIP SURAT SEKOLAH',
-        schoolName: settings.identity.schoolName,
-        subtitle: `Total ditampilkan: ${letters.length} dari ${totalLetters} arsip`,
-        lines:
-          sampleLines.length > 0
-            ? sampleLines
-            : ['Belum ada arsip surat yang cocok dengan filter saat ini.'],
-      }),
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       {/* Header Halaman Surat */}
       <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFE3B3] via-[#F7BE72] to-[#E59337] border border-[#FFD38C]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(229,147,55,0.38)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative z-10 flex items-center gap-3 min-w-0">
@@ -2836,12 +2649,12 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               </label>
             </div>
 
-            {/* Tombol Aksi Singkat & Auto-Arsip */}
+            {/* Tombol Simpan Arsip */}
             <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
               <div className="text-xs text-slate-500">
                 {editingId
-                  ? 'Mode Edit Arsip · Perubahan tersimpan otomatis saat Cetak/PDF.'
-                  : 'Draft Baru · Setiap surat otomatis diarsipkan saat Simpan, Cetak, atau Unduh PDF.'}
+                  ? 'Mode Edit Arsip · Gunakan Menu Unduh untuk cetak, unduh PDF, atau bagikan WA.'
+                  : 'Draft Baru · Klik Simpan untuk mengarsipkan, lalu unduh/cetak melalui Menu Unduh.'}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -2855,78 +2668,16 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                   <Save className="w-4 h-4" />
                   {saving ? 'Menyimpan...' : 'Simpan'}
                 </button>
-                <button
-                  type="button"
-                  disabled={downloadingPdf || saving || Boolean(duplicateLetterRecord)}
-                  onClick={() => {
-                    void handleDownloadPdf();
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[126px] rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  {downloadingPdf ? 'Mengunduh...' : 'Download PDF'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleShareLetterDraft(selectedType, formData)}
-                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  Bagikan WA
-                </button>
-                <button
-                  type="button"
-                  disabled={saving || Boolean(duplicateLetterRecord)}
-                  onClick={() => {
-                    void handlePrintLetter();
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[116px] rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-60 px-3.5 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap cursor-pointer"
-                >
-                  <Printer className="w-4 h-4" />
-                  Cetak
-                </button>
               </div>
             </div>
           </section>
 
-          {/* Pratinjau Hasil Cetak */}
+          {/* Pratinjau Hasil */}
           <section className="space-y-2.5">
             <div className="print-hidden flex items-center justify-between px-1">
               <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
                 Pratinjau ({paperLabel})
               </h2>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  disabled={downloadingPdf || saving || Boolean(duplicateLetterRecord)}
-                  onClick={() => {
-                    void handleDownloadPdf();
-                  }}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1D63D8] hover:underline cursor-pointer disabled:opacity-50"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleShareLetterDraft(selectedType, formData)}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  Bagikan WA
-                </button>
-                <button
-                  type="button"
-                  disabled={saving || Boolean(duplicateLetterRecord)}
-                  onClick={() => {
-                    void handlePrintLetter();
-                  }}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:underline cursor-pointer disabled:opacity-50"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Cetak
-                </button>
-              </div>
             </div>
 
             <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
@@ -2974,23 +2725,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               <option value="SURAT_LAIN_LAIN">Surat Lain-lain</option>
             </select>
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleDownloadArchiveXlsx}
-                disabled={letters.length === 0}
-                className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 text-xs sm:text-sm font-bold text-slate-700 whitespace-nowrap cursor-pointer"
-              >
-                <Download className="w-4 h-4 text-blue-600" />
-                Unduh Rekap
-              </button>
-              <button
-                type="button"
-                onClick={handleShareArchiveSummary}
-                className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 whitespace-nowrap cursor-pointer"
-              >
-                <MessageCircle className="w-4 h-4" />
-                Bagikan WA
-              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -3073,19 +2807,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                                 onClick={() => handleOpenArchivedLetter(l)}
                                 className="inline-flex items-center justify-center gap-1 h-9 min-w-[74px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 text-xs font-semibold text-blue-700 whitespace-nowrap cursor-pointer"
                               >
-                                <Printer className="w-3.5 h-3.5" />
+                                <FileText className="w-3.5 h-3.5" />
                                 Buka
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleShareLetterDraft(l.type, l.data)
-                                }
-                                className="inline-flex items-center justify-center gap-1 h-9 w-9 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-700 cursor-pointer"
-                                aria-label={`Bagikan WA ${l.letterNumber}`}
-                                title="Bagikan info surat ke WhatsApp"
-                              >
-                                <MessageCircle className="w-3.5 h-3.5" />
                               </button>
                               <button
                                 type="button"
@@ -3164,17 +2887,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                         onClick={() => handleOpenArchivedLetter(l)}
                         className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 text-xs font-semibold text-blue-700 cursor-pointer"
                       >
-                        <Printer className="w-3.5 h-3.5" />
+                        <FileText className="w-3.5 h-3.5" />
                         Buka
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleShareLetterDraft(l.type, l.data)}
-                        className="h-9 min-w-[74px] inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs font-semibold text-emerald-700 cursor-pointer"
-                        aria-label={`Bagikan WA ${l.letterNumber}`}
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        WA
                       </button>
                       <button
                         type="button"
@@ -3239,12 +2953,6 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       <DinasReportModal
         isOpen={dinasModalOpen}
         onClose={() => setDinasModalOpen(false)}
-      />
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
       />
     </div>
   );

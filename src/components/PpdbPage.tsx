@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Download,
   Edit3,
   Loader2,
   Plus,
@@ -26,8 +25,8 @@ import {
   updatePpdbRegistration,
 } from '../lib/studentAffairsApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface PpdbPageProps {
   onBack: () => void;
@@ -141,6 +140,32 @@ export const PpdbPage: React.FC<PpdbPageProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (
+          !formOpen &&
+          !submitting &&
+          !enrollTarget &&
+          !enrolling &&
+          !deleteTarget &&
+          !deleting
+        ) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [
+    loadData,
+    formOpen,
+    submitting,
+    enrollTarget,
+    enrolling,
+    deleteTarget,
+    deleting,
+  ]);
 
   const counts = useMemo(() => {
     let pending = 0;
@@ -260,49 +285,6 @@ export const PpdbPage: React.FC<PpdbPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `ppdb-spmb-${defaultAcademicYear.replace(/\//g, '-')}.xlsx`,
-      sheets: [
-        {
-          name: 'PPDB SPMB',
-          title: 'REKAP PENDAFTARAN PESERTA DIDIK BARU (PPDB / SPMB)',
-          subtitle: `Tahun Pelajaran ${defaultAcademicYear}`,
-          headers: [
-            'No',
-            'No. Pendaftaran',
-            'Nama Lengkap',
-            'L/P',
-            'NIK',
-            'NISN',
-            'Tempat, Tgl Lahir',
-            'Jalur',
-            'Asal TK/Sekolah',
-            'Orang Tua',
-            'No. HP',
-            'Target Rombel',
-            'Status',
-          ],
-          rows: registrations.map((r, idx) => [
-            idx + 1,
-            r.registrationNumber,
-            r.fullName,
-            r.jk,
-            r.nik,
-            r.nisn,
-            `${r.birthPlace}${r.birthDate ? `, ${r.birthDate}` : ''}`,
-            PATH_LABELS[r.registrationPath],
-            r.originSchool,
-            r.parentName,
-            r.parentPhone,
-            r.targetRombel,
-            STATUS_META[r.status].label,
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5">
@@ -323,15 +305,6 @@ export const PpdbPage: React.FC<PpdbPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            disabled={registrations.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Excel</span>
-          </button>
           {canEdit && (
             <button
               type="button"

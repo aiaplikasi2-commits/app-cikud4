@@ -53,8 +53,8 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
     ],
     steps: [
       'Seluruh administrasi sekolah terorganisir dalam 4 kategori utama yang berbagi satu basis data terpadu.',
-      'Identitas pada Pengaturan (Nama Sekolah, Kota, Dinas, Tahun Pelajaran, Kepala Sekolah, Operator, Kop, TTD, Stempel) otomatis dipakai di Surat, SPPD, Proposal, Notulen, Absen, e-Rapor, Pusat Laporan, dan Dashboard TV.',
-      'Ringkasan Terpadu di Beranda serta Pusat Laporan menarik angka langsung dari Siswa, PTK, PPDB, NIPD, Perangkat Ajar, Agenda, dan Deadline Dinas.',
+      'Identitas pada Pengaturan (Nama Sekolah, Kota, Dinas, Tahun Pelajaran, Kepala Sekolah, Operator, Kop, TTD, Stempel) otomatis dipakai di Surat, SPPD, Proposal, Notulen, Absen, e-Rapor, Pusat Laporan, Menu Unduh, dan Dashboard TV.',
+      'Beranda menampilkan daftar menu navigasi yang bersih per kategori, sedangkan seluruh ekspor Excel, PDF, Word, cetak, dan kirim WhatsApp terpusat di Menu Unduh.',
     ],
   },
   {
@@ -98,7 +98,7 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
     steps: [
       'Format Daftar Hadir Siswa (H, S, I, A) mengikuti susunan tabel Dapodik dengan kode identitas sekolah, rombel, semester, dan wali kelas otomatis.',
       'Tersedia input harian satu per satu maupun massal serta Rekap Absensi Bulanan, Semester, dan Tahunan tanpa mengisi hadir otomatis pada tanggal kosong.',
-      'Ekspor Excel multi-sheet dan PDF Landscape (A4/F4) siap cetak, serta rekap ketidakhadiran kelas dan ekskul langsung terhubung ke e-Rapor & Nilai.',
+      'Ekspor Excel multi-sheet dan PDF Landscape (A4/F4) siap cetak tersedia terpusat melalui Menu Unduh, serta rekap ketidakhadiran kelas dan ekskul langsung terhubung ke e-Rapor & Nilai.',
     ],
   },
   {
@@ -130,7 +130,7 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
     steps: [
       'Penomoran surat di Surat, SPPD, Proposal, Notulen, Mutasi, dan Brankas memakai format baku 421.2/NO URUT/SDN.CU04/BULAN/TAHUN dengan pencegahan nomor ganda.',
       'SPPD menggunakan Kode Rekening default 5.1.2.88.88.8888.760 dengan sinkronisasi otomatis isian Halaman Depan ke Halaman Belakang Bagian I & VI.',
-      'Proposal dan Notulen Rapat memakai Kop/TTD/Stempel dari Pengaturan serta mendukung unduh Word (.docx) dan PDF.',
+      'Proposal dan Notulen Rapat memakai Kop/TTD/Stempel dari Pengaturan dan hasil ekspor Word (.docx), PDF, cetak, maupun bagikan WhatsApp dapat diambil dari Menu Unduh.',
     ],
   },
   {
@@ -147,11 +147,12 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
   {
     id: 'pengaturan-laporan-tv',
     group: 'LAPORAN_TV',
-    title: '9. Pengaturan Backup, Pusat Laporan & Dashboard TV',
-    connectedTo: ['Pengaturan', 'Pusat Laporan', 'Pengumuman & TV', 'Notifikasi Admin'],
+    title: '9. Pengaturan Backup, Menu Unduh, Pusat Laporan & Dashboard TV',
+    connectedTo: ['Pengaturan', 'Menu Unduh', 'Pusat Laporan', 'Pengumuman & TV', 'Notifikasi Admin'],
     steps: [
       'Pengaturan menyediakan Cadangan JSON lengkap seluruh modul serta Sinkronisasi Cloud ke Firestore.',
-      'Pusat Laporan menggabungkan Monitor Deadline Dinas (beserta pengingat suara tiap 30 menit) dan Rekap Terpadu lintas kategori siap ekspor Excel.',
+      'Menu Unduh memusatkan seluruh tombol Unduh Excel (.xlsx), PDF, Word (.docx), Cetak, dan Bagikan ke WhatsApp agar tiap halaman kerja tetap fokus dan ringkas.',
+      'Pusat Laporan menggabungkan Monitor Deadline Dinas (beserta pengingat suara tiap 30 menit) dan Rekap Terpadu lintas kategori.',
       'Laporan dinas yang sudah berstatus Selesai atau Sudah Dikirim tetap tercatat di Pusat Laporan namun otomatis dihilangkan dari Dashboard Informasi TV agar layar hanya menampilkan tugas aktif.',
     ],
   },
@@ -165,6 +166,18 @@ const GUIDE_SECTIONS: GuideSectionItem[] = [
       'Jika server aplikasi berjalan di PC/VPS yang ikut login Radmin VPN, klik Simpan Koneksi lalu Tes Koneksi langsung. Jika mengakses dari aplikasi Cloud, centang opsi Teruskan lewat agen PC Radmin VPN, unduh dapodik-bridge.mjs, lalu jalankan "node dapodik-bridge.mjs" (Node.js v18+) di salah satu PC yang login Radmin VPN.',
       'Untuk komputer Dapodik lokal tanpa Radmin VPN (127.0.0.1 / LAN), gunakan mode Local Bridge dengan skrip dapodik-bridge.mjs yang sama.',
       'Penarikan 5 endpoint resmi (Sekolah, Rombel, GTK, Peserta Didik, Pengguna) masuk ke Pratinjau terlebih dahulu. Klik Simpan ke Database untuk sinkronisasi aman tanpa menghapus data manual maupun dokumen KK/Akta; snapshot backup otomatis dibuat dan dapat dipulihkan dari tab Riwayat & Backup.',
+    ],
+  },
+  {
+    id: 'pusat-informasi-resmi',
+    group: 'LAPORAN_TV',
+    title: '11. Pusat Informasi Pendidikan Resmi (PIP, BOS/BOSP, JDIH & Cek Otomatis)',
+    connectedTo: ['Info Pendidikan Resmi', 'Tarik Data Dapodik', 'Agenda Harian', 'Menu Unduh'],
+    steps: [
+      'Gunakan tombol REFRESH INFORMASI TERBARU untuk menghubungi 16 portal resmi pemerintah (.go.id dan BAN-PDM) secara langsung tanpa mengambil sumber dari blog atau media sosial.',
+      'Tab Khusus PIP memisahkan ketentuan jadwal nasional dari pengumuman tahapan/daerah dan cek rekening individu di SIPINTAR; tab Khusus BOS/BOSP & ARKAS menampilkan Juknis terbaru, perbandingan perubahan aturan, komponen dana, dan batas pelaporan.',
+      'Fitur Tanya Sumber Resmi menjawab pertanyaan berbahasa sehari-hari dengan kutipan dokumen resmi terpisah dari ringkasan AI, sekaligus menandai status aturan (Informasi Baru, Pembaruan Informasi, Masih Berlaku, Sudah Diganti, Dicabut, atau Belum Dapat Dipastikan Statusnya).',
+      'Operator/KS/TU dapat mengatur jadwal pemeriksaan otomatis server (6 jam, 12 jam, atau harian) serta menyalakan notifikasi info baru yang muncul di Beranda.',
     ],
   },
 ];
@@ -332,9 +345,9 @@ export const AppGuideContent: React.FC<{ compact?: boolean }> = ({
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 flex items-start gap-2">
           <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
           <div>
-            <p className="font-bold text-[#17325C]">Ekspor &amp; Cetak Siap Pakai</p>
+            <p className="font-bold text-[#17325C]">Menu Unduh Terpadu</p>
             <p className="text-[11px] text-slate-600">
-              Format Excel (.xlsx), PDF, Word (.docx), dan kirim ringkasan ke WhatsApp.
+              Ekspor Excel (.xlsx), PDF, Word (.docx), cetak, dan kirim ringkasan WhatsApp dipusatkan di Menu Unduh.
             </p>
           </div>
         </div>

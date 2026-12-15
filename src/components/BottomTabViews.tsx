@@ -6,13 +6,11 @@ import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
-  Download,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   LogOut,
-  MessageCircle,
   PencilLine,
   Save,
   User,
@@ -30,13 +28,9 @@ import {
   updateMyAssignedClass,
   updateMyProfile,
 } from '../lib/authApi';
-import {
-  buildTeacherCareerShareText,
-  getTeacherCareerSummary,
-} from '../lib/teacherCareer';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
+import { getTeacherCareerSummary } from '../lib/teacherCareer';
 import { AppGuideModal } from './AppGuidePanel';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 export type BottomTabId = 'profil';
 export type AppNavigationTarget = AppMenuId | 'profil';
@@ -174,75 +168,12 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   const [pwSubmitting, setPwSubmitting] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
-  const [waSharePayload, setWaSharePayload] = useState<WhatsAppSharePayload | null>(null);
   const [guideOpen, setGuideOpen] = useState(false);
 
   const careerSummary = useMemo(
     () => (linkedTeacher ? getTeacherCareerSummary(linkedTeacher) : null),
     [linkedTeacher]
   );
-
-  const handleDownloadOwnProfile = () => {
-    const rows: Array<[string, string]> = [
-      ['Nama Lengkap', fullName || user.fullName],
-      ['Username', user.username],
-      ['Peran', roleLabel],
-      ['NIP', nip || user.nip || '-'],
-      ['Email', email || user.email || '-'],
-      ['Sekolah', school.schoolName || '-'],
-    ];
-    if (linkedTeacher && careerSummary) {
-      rows.push(
-        ['Jabatan / PTK', linkedTeacher.jabatan || linkedTeacher.jenisPtk || '-'],
-        ['Status Kepegawaian', linkedTeacher.statusKepegawaian || '-'],
-        ['SK Awal Pertama', careerSummary.skAwal ? careerSummary.skAwal.periodLabel : '-'],
-        ['Masa Kerja Otomatis', careerSummary.masaKerja ? careerSummary.masaKerja.longLabel : '-'],
-        ['Batas Usia Pensiun', careerSummary.pensiun ? `${careerSummary.pensiun.bup} Tahun` : '-'],
-        ['Bulan & Tahun Pensiun', careerSummary.pensiun ? `${careerSummary.pensiun.pensiunLabel} (${careerSummary.pensiun.sisaLabel})` : '-']
-      );
-    }
-    downloadWorkbookXlsx({
-      filename: `profil-${(user.username || 'akun').toLowerCase()}.xlsx`,
-      sheets: [
-        {
-          name: 'Profil Saya',
-          title: `PROFIL AKUN & KEPEGAWAIAN - ${user.fullName}`,
-          subtitle: school.schoolName || 'Sekolah',
-          headers: ['Keterangan', 'Data'],
-          rows,
-        },
-      ],
-    });
-  };
-
-  const handleShareOwnProfileWa = () => {
-    if (linkedTeacher) {
-      setWaSharePayload({
-        title: `Profil & Masa Kerja ${linkedTeacher.nama}`,
-        subtitle: school.schoolName,
-        defaultPhone: linkedTeacher.hp || '',
-        downloadFilename: `profil-${linkedTeacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-        message: buildTeacherCareerShareText(linkedTeacher, school.schoolName),
-      });
-      return;
-    }
-    setWaSharePayload({
-      title: `Info Akun ${user.fullName}`,
-      subtitle: school.schoolName,
-      downloadFilename: `profil-${user.username}`,
-      message: formatWhatsAppReport({
-        title: 'INFO PROFIL AKUN SEKOLAH',
-        schoolName: school.schoolName,
-        lines: [
-          `Nama: ${fullName || user.fullName}`,
-          `Username: ${user.username}`,
-          `Peran: ${roleLabel}`,
-          `NIP: ${nip || user.nip || '-'}`,
-          `Email: ${email || user.email || '-'}`,
-        ],
-      }),
-    });
-  };
 
   useEffect(() => {
     setSelectedAssignedClass(user.assignedClass || '');
@@ -286,6 +217,28 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
       loadClassOptions();
     }
   }, [isGuru, loadDetailedProfile, loadClassOptions]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!showBiodataFields && !profileSubmitting && !classSubmitting && !pwSubmitting) {
+          void loadDetailedProfile();
+          if (isGuru) {
+            void loadClassOptions();
+          }
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [
+    isGuru,
+    loadDetailedProfile,
+    loadClassOptions,
+    showBiodataFields,
+    profileSubmitting,
+    classSubmitting,
+    pwSubmitting,
+  ]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -423,7 +376,7 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
   };
 
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4BAFFF] via-[#1E7CEB] to-[#0F53BD] border border-[#78C7FF]/75 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(15,83,189,0.4)] flex items-center justify-between gap-3">
         <div className="relative z-10 flex items-center gap-3 min-w-0">
           <button
@@ -466,22 +419,6 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
             </div>
           </div>
           <div className="w-full sm:w-auto grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0 sm:ml-auto">
-            <button
-              type="button"
-              onClick={handleDownloadOwnProfile}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 text-[#1D63D8] shrink-0" />
-              <span>Unduh</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleShareOwnProfileWa}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap"
-            >
-              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>Kirim WA</span>
-            </button>
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
@@ -1269,12 +1206,6 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
           </div>
         </form>
       </section>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(waSharePayload)}
-        onClose={() => setWaSharePayload(null)}
-        payload={waSharePayload}
-      />
 
       <AppGuideModal
         isOpen={guideOpen}

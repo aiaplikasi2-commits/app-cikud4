@@ -6,15 +6,11 @@ import {
   BookOpen,
   BookPlus,
   CheckCircle2,
-  Download,
-  FileSpreadsheet,
   FileWarning,
   Loader2,
-  MessageCircle,
   Package,
   Pencil,
   Plus,
-  Printer,
   RotateCcw,
   Save,
   Search,
@@ -32,8 +28,6 @@ import type {
   LibraryBookWithAvailability,
   LibraryLoanRecord,
 } from '../types/sarpras';
-import type { SchoolSettings } from '../types/settings';
-import { EMPTY_SCHOOL_SETTINGS } from '../types/settings';
 import type { StudentListItem } from '../types/student';
 import type { TeacherListItem } from '../types/teacher';
 import {
@@ -43,7 +37,6 @@ import {
   deleteInventoryItem,
   deleteLibraryBook,
   deleteLibraryLoan,
-  downloadInventoryExcel,
   listInventory,
   listLibraryBooks,
   listLibraryLoans,
@@ -54,17 +47,8 @@ import {
 import { listStudents } from '../lib/studentApi';
 import { listTeachers } from '../lib/teacherApi';
 import { createDinasReport } from '../lib/dashboardInfoApi';
-import { loadSchoolSettings } from '../lib/settingsStorage';
-import { resolveAssetUrl } from '../lib/authApi';
-import {
-  downloadWorkbookXlsx,
-  formatWhatsAppReport,
-} from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
-import {
-  WhatsAppShareModal,
-  type WhatsAppSharePayload,
-} from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface SarprasPageProps {
   onBack: () => void;
@@ -138,46 +122,6 @@ function formatRupiah(val: number): string {
   }).format(Number.isFinite(val) ? val : 0);
 }
 
-function escapeHtml(text: string): string {
-  return String(text ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function printHtmlViaIframe(html: string): void {
-  const iframe = document.createElement('iframe');
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  iframe.setAttribute('aria-hidden', 'true');
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc || !iframe.contentWindow) {
-    iframe.remove();
-    return;
-  }
-  doc.open();
-  doc.write(html);
-  doc.close();
-  iframe.onload = () => {
-    window.setTimeout(() => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } finally {
-        window.setTimeout(() => iframe.remove(), 800);
-      }
-    }, 250);
-  };
-}
-
 export const SarprasPage: React.FC<SarprasPageProps> = ({
   onBack,
   userRole,
@@ -186,7 +130,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
   const todayIso = getTodayJakartaIso();
 
   const [activeTab, setActiveTab] = useState<SarprasTab>('INVENTARIS');
-  const [settings, setSettings] = useState<SchoolSettings>(EMPTY_SCHOOL_SETTINGS);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -200,7 +143,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
   const [invRoom, setInvRoom] = useState('');
   const [invCategory, setInvCategory] = useState('');
   const [invCondition, setInvCondition] = useState('');
-  const [exportingInv, setExportingInv] = useState(false);
 
   const [isInvModalOpen, setIsInvModalOpen] = useState(false);
   const [editingInv, setEditingInv] = useState<InventoryItemRecord | null>(null);
@@ -263,8 +205,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
     notes: '',
   });
   const [savingLoan, setSavingLoan] = useState(false);
-  const [sharePayload, setSharePayload] =
-    useState<WhatsAppSharePayload | null>(null);
 
   const loadInventoryData = useCallback(async () => {
     setLoadingInv(true);
@@ -317,9 +257,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
   }, [activeTab, loadLibraryData]);
 
   useEffect(() => {
-    void loadSchoolSettings()
-      .then((s) => setSettings(s))
-      .catch(() => undefined);
     void listStudents()
       .then((r) => setStudents(r.students))
       .catch(() => undefined);
@@ -327,6 +264,47 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
       .then((r) => setTeachers(r.teachers))
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (
+          !isInvModalOpen &&
+          !savingInv &&
+          !deleteInvTarget &&
+          !isBookModalOpen &&
+          !savingBook &&
+          !deleteBookTarget &&
+          !isLoanModalOpen &&
+          !savingLoan
+        ) {
+          void loadInventoryData();
+          if (activeTab === 'PERPUSTAKAAN') {
+            void loadLibraryData();
+          }
+          void listStudents()
+            .then((r) => setStudents(r.students))
+            .catch(() => undefined);
+          void listTeachers()
+            .then((r) => setTeachers(r.teachers))
+            .catch(() => undefined);
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [
+    activeTab,
+    loadInventoryData,
+    loadLibraryData,
+    isInvModalOpen,
+    savingInv,
+    deleteInvTarget,
+    isBookModalOpen,
+    savingBook,
+    deleteBookTarget,
+    isLoanModalOpen,
+    savingLoan,
+  ]);
 
   const invStats = useMemo(() => {
     return {
@@ -458,84 +436,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
     } finally {
       setReportingBrokenId(null);
     }
-  };
-
-  const handleExportInvExcel = async () => {
-    setExportingInv(true);
-    setErrorMsg(null);
-    try {
-      await downloadInventoryExcel({
-        condition: invCondition,
-        category: invCategory,
-        room: invRoom,
-      });
-      setSuccessMsg('Excel Daftar Inventaris Sarpras berhasil diunduh.');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengekspor Excel sarpras.'
-      );
-    } finally {
-      setExportingInv(false);
-    }
-  };
-
-  const handlePrintDir = () => {
-    const schoolName = settings.identity.schoolName || 'SEKOLAH';
-    const kopUrl = resolveAssetUrl(settings.files.kop?.url);
-    const ttdUrl = resolveAssetUrl(settings.files.ttd?.url);
-    const rowsHtml = inventoryItems
-      .map(
-        (item, idx) => `
-      <tr>
-        <td style="text-align:center;">${idx + 1}</td>
-        <td>${escapeHtml(item.itemCode || '-')}</td>
-        <td><strong>${escapeHtml(item.name)}</strong></td>
-        <td>${escapeHtml(item.roomLocation)}</td>
-        <td style="text-align:center;">${item.quantity} ${escapeHtml(item.unit)}</td>
-        <td>${escapeHtml(
-          ASSET_CONDITIONS.find((c) => c.value === item.condition)?.label ||
-            item.condition
-        )}</td>
-        <td>${escapeHtml(item.acquisitionYear || '-')} / ${escapeHtml(
-          item.fundSource
-        )}</td>
-      </tr>
-    `
-      )
-      .join('');
-
-    const html = `<!DOCTYPE html>
-<html lang="id"><head><meta charset="utf-8" /><title>Daftar Inventaris Ruangan - ${escapeHtml(schoolName)}</title>
-<style>
-  @page { size: A4 portrait; margin: 14mm; }
-  body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; margin: 0; }
-  .kop { text-align:center; border-bottom: 2px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
-  .kop img { max-width: 100%; max-height: 92px; object-fit: contain; }
-  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-  th, td { border: 1px solid #94a3b8; padding: 6px; vertical-align: top; }
-  th { background: #f1f5f9; text-align: left; }
-</style></head>
-<body>
-  <div class="kop">${
-    kopUrl
-      ? `<img src="${escapeHtml(kopUrl)}" alt="Kop" />`
-      : `<strong style="font-size:15px;">${escapeHtml(schoolName.toUpperCase())}</strong>`
-  }</div>
-  <h2 style="text-align:center;margin:8px 0 4px;font-size:14px;">DAFTAR INVENTARIS SARANA &amp; PRASARANA (DIR)</h2>
-  <p style="text-align:center;margin:0 0 10px;color:#475569;">Ruangan: ${escapeHtml(
-    invRoom || 'Semua Ruangan'
-  )}</p>
-  <table>
-    <thead><tr><th>No</th><th>Kode</th><th>Nama Barang</th><th>Ruang</th><th>Jumlah</th><th>Kondisi</th><th>Tahun / Sumber</th></tr></thead>
-    <tbody>${rowsHtml || '<tr><td colspan="7" style="text-align:center;">Belum ada data inventaris.</td></tr>'}</tbody>
-  </table>
-  <div style="margin-top:24px;width:42%;margin-left:auto;text-align:center;">
-    <div>Mengetahui, ${escapeHtml(settings.principal.position || 'Kepala Sekolah')}</div>
-    ${ttdUrl ? `<img src="${escapeHtml(ttdUrl)}" style="height:50px;display:block;margin:4px auto;" />` : '<div style="height:52px;"></div>'}
-    <div style="font-weight:700;text-decoration:underline;">${escapeHtml(settings.principal.name || '........................')}</div>
-  </div>
-</body></html>`;
-    printHtmlViaIframe(html);
   };
 
   // Library handlers
@@ -697,7 +597,7 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
   };
 
   return (
-    <div className="py-5 sm:py-7 space-y-5">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
@@ -716,7 +616,7 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
           </div>
         </div>
 
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-xs shrink-0 gap-1">
+        <div className="flex flex-wrap sm:inline-flex max-w-full rounded-xl border border-slate-200 bg-white p-1 shadow-xs shrink-0 gap-1">
           <button
             type="button"
             onClick={() => setActiveTab('INVENTARIS')}
@@ -865,129 +765,18 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                 </select>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handlePrintDir}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-[#17325C] cursor-pointer whitespace-nowrap"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>Cetak DIR</span>
-                </button>
-                {!isOperator && (
+              {isOperator && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => {
-                      downloadWorkbookXlsx({
-                        filename: `inventaris-sarpras-${todayIso}.xlsx`,
-                        sheets: [
-                          {
-                            name: 'Inventaris Sarpras',
-                            title: 'LAPORAN INVENTARIS SARPRAS SEKOLAH',
-                            headers: [
-                              'No',
-                              'Kode Barang',
-                              'Nama Barang',
-                              'Kategori',
-                              'Lokasi',
-                              'Jumlah',
-                              'Satuan',
-                              'Kondisi',
-                              'Tahun Perolehan',
-                              'Sumber Dana',
-                              'Nilai Satuan',
-                              'Catatan',
-                            ],
-                            rows: inventoryItems.map((item, idx) => [
-                              idx + 1,
-                              item.itemCode,
-                              item.name,
-                              item.category,
-                              item.roomLocation || '-',
-                              item.quantity,
-                              item.unit,
-                              item.condition,
-                              item.acquisitionYear,
-                              item.fundSource,
-                              item.unitValue,
-                              item.notes || '-',
-                            ]),
-                          },
-                        ],
-                      });
-                      setSuccessMsg('Daftar inventaris (.xlsx) berhasil diunduh.');
-                    }}
-                    disabled={inventoryItems.length === 0}
-                    className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
+                    onClick={openCreateInvModal}
+                    className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
                   >
-                    <Download className="w-4 h-4" />
-                    <span>Unduh Excel</span>
+                    <Plus className="w-4 h-4" />
+                    <span>Tambah Barang</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    const totalQty = inventoryItems.reduce(
-                      (acc, i) => acc + (Number(i.quantity) || 0),
-                      0
-                    );
-                    const rusak = inventoryItems.filter(
-                      (i) => i.condition !== 'BAIK'
-                    );
-                    const lines: string[] = [
-                      `Total Jenis Barang: ${inventoryItems.length} (${totalQty} unit)`,
-                      `Kondisi Baik: ${inventoryItems.length - rusak.length} jenis | Perlu Perbaikan/Rusak: ${rusak.length} jenis`,
-                      '',
-                      '*Daftar Barang (Filter Aktif):*',
-                    ];
-                    inventoryItems.slice(0, 15).forEach((item, idx) => {
-                      lines.push(
-                        `${idx + 1}. ${item.name} (${item.quantity} ${item.unit}) — ${item.condition} · ${item.roomLocation || 'Umum'}`
-                      );
-                    });
-                    if (inventoryItems.length > 15) {
-                      lines.push(
-                        `...dan ${inventoryItems.length - 15} barang lainnya.`
-                      );
-                    }
-                    setSharePayload({
-                      title: 'Bagikan Inventaris Sarpras',
-                      subtitle: `${inventoryItems.length} barang tercatat`,
-                      message: formatWhatsAppReport({
-                        schoolName: settings.identity.schoolName || 'Sekolah',
-                        title: 'LAPORAN INVENTARIS SARPRAS SEKOLAH',
-                        lines,
-                      }),
-                    });
-                  }}
-                  disabled={inventoryItems.length === 0}
-                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Bagikan WA</span>
-                </button>
-                {isOperator && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => void handleExportInvExcel()}
-                      disabled={exportingInv}
-                      className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
-                    >
-                      <FileSpreadsheet className="w-4 h-4" />
-                      <span>Export Excel</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openCreateInvModal}
-                      className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Tambah Barang</span>
-                    </button>
-                  </>
-                )}
-              </div>
+                </div>
+              )}
             </div>
 
             {loadingInv ? (
@@ -1118,113 +907,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
                     className="min-h-[40px] rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-sm"
                   />
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadWorkbookXlsx({
-                      filename: `perpustakaan-sekolah-${todayIso}.xlsx`,
-                      sheets: [
-                        {
-                          name: 'Katalog Buku',
-                          title: 'KATALOG BUKU PERPUSTAKAAN',
-                          headers: [
-                            'No',
-                            'Kode Buku',
-                            'Judul',
-                            'Pengarang',
-                            'Penerbit',
-                            'Kategori',
-                            'Total Stok',
-                            'Dipinjam',
-                            'Tersedia',
-                            'Lokasi Rak',
-                          ],
-                          rows: books.map((b, idx) => [
-                            idx + 1,
-                            b.bookCode,
-                            b.title,
-                            b.author || '-',
-                            b.publisher || '-',
-                            b.category,
-                            b.totalStock,
-                            b.borrowedCount,
-                            b.availableStock,
-                            b.shelfLocation || '-',
-                          ]),
-                        },
-                        {
-                          name: 'Sirkulasi Peminjaman',
-                          title: 'SIRKULASI PEMINJAMAN BUKU',
-                          headers: [
-                            'No',
-                            'Peminjam',
-                            'Tipe',
-                            'Kelas/Jabatan',
-                            'Judul Buku',
-                            'Jumlah',
-                            'Tgl Pinjam',
-                            'Jatuh Tempo',
-                            'Status',
-                            'Catatan',
-                          ],
-                          rows: loans.map((l, idx) => [
-                            idx + 1,
-                            l.borrowerName,
-                            l.borrowerType,
-                            l.borrowerClassOrRole || '-',
-                            l.bookTitle,
-                            l.quantity,
-                            l.loanDate,
-                            l.dueDate || '-',
-                            l.status,
-                            l.notes || '-',
-                          ]),
-                        },
-                      ],
-                    });
-                    setSuccessMsg('Data katalog & peminjaman perpustakaan (.xlsx) berhasil diunduh.');
-                  }}
-                  disabled={books.length === 0 && loans.length === 0}
-                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Unduh Excel</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const activeLoans = loans.filter((l) => l.status === 'DIPINJAM');
-                    const lines: string[] = [
-                      `Total Judul Buku: ${books.length}`,
-                      `Peminjaman Aktif (Filter): ${activeLoans.length}`,
-                      '',
-                      '*Peminjaman Aktif:*',
-                    ];
-                    if (activeLoans.length === 0) {
-                      lines.push('Tidak ada buku yang sedang dipinjam pada filter ini.');
-                    } else {
-                      activeLoans.slice(0, 15).forEach((l, idx) => {
-                        lines.push(
-                          `${idx + 1}. ${l.borrowerName} (${l.borrowerClassOrRole || l.borrowerType}) — *${l.bookTitle}* (${l.quantity} eks, Tempo: ${l.dueDate || '-'})`
-                        );
-                      });
-                    }
-                    setSharePayload({
-                      title: 'Bagikan Data Perpustakaan',
-                      subtitle: `${books.length} judul · ${loans.length} transaksi`,
-                      message: formatWhatsAppReport({
-                        schoolName: settings.identity.schoolName || 'Sekolah',
-                        title: 'LAPORAN KATALOG & SIRKULASI PERPUSTAKAAN',
-                        lines,
-                      }),
-                    });
-                  }}
-                  disabled={books.length === 0 && loans.length === 0}
-                  className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Bagikan WA</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => openLoanModal()}
@@ -2050,12 +1732,6 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
           ?
         </p>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        payload={sharePayload}
-        onClose={() => setSharePayload(null)}
-      />
     </div>
   );
 };

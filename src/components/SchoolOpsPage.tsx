@@ -6,11 +6,9 @@ import {
   ClipboardCheck,
   Download,
   FileArchive,
-  FileSpreadsheet,
   FileWarning,
   HeartPulse,
   Loader2,
-  MessageCircle,
   Plus,
   Save,
   Search,
@@ -36,7 +34,6 @@ import {
   deleteIncidentLog,
   deleteSchoolDocument,
   downloadOrViewSchoolDocument,
-  downloadStaffAttendanceExcel,
   getStaffAttendanceSheet,
   listGuestLogs,
   listIncidentLogs,
@@ -46,18 +43,11 @@ import {
 } from '../lib/schoolOpsApi';
 import { listStudents } from '../lib/studentApi';
 import {
-  downloadWorkbookXlsx,
-  formatWhatsAppReport,
-} from '../lib/exportAndShare';
-import {
   generateDefaultLetterNumber,
   syncStandardLetterNumberDate,
 } from '../lib/letterHelpers';
 import { ModalShell } from './ModalShell';
-import {
-  WhatsAppShareModal,
-  type WhatsAppSharePayload,
-} from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface SchoolOpsPageProps {
   onBack: () => void;
@@ -172,7 +162,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
   >([]);
   const [loadingStaff, setLoadingStaff] = useState(true);
   const [savingStaff, setSavingStaff] = useState(false);
-  const [exportingStaff, setExportingStaff] = useState(false);
+  const [staffDirty, setStaffDirty] = useState(false);
 
   // Tab 2: Guestbook & Incidents
   const [guests, setGuests] = useState<GuestLogRecord[]>([]);
@@ -231,8 +221,6 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [deleteDocTarget, setDeleteDocTarget] =
     useState<SchoolDocumentRecord | null>(null);
-  const [sharePayload, setSharePayload] =
-    useState<WhatsAppSharePayload | null>(null);
 
   const loadStaffSheet = useCallback(async () => {
     setLoadingStaff(true);
@@ -255,6 +243,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
         };
       });
       setStaffRows(merged);
+      setStaffDirty(false);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -323,6 +312,51 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
       .catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (
+          isGuestModalOpen ||
+          savingGuest ||
+          isIncidentModalOpen ||
+          savingIncident ||
+          isDocModalOpen ||
+          uploadingDoc ||
+          deleteDocTarget
+        ) {
+          return;
+        }
+        if (activeTab === 'PIKET_PTK') {
+          if (!staffDirty && !savingStaff) {
+            void loadStaffSheet();
+          }
+        } else if (activeTab === 'TAMU_UKS') {
+          void loadTamuUks();
+        } else if (activeTab === 'BRANKAS_ARSIP') {
+          void loadDocuments();
+        }
+        void listStudents()
+          .then((res) => setStudents(res.students))
+          .catch(() => undefined);
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [
+    activeTab,
+    staffDirty,
+    savingStaff,
+    isGuestModalOpen,
+    savingGuest,
+    isIncidentModalOpen,
+    savingIncident,
+    isDocModalOpen,
+    uploadingDoc,
+    deleteDocTarget,
+    loadStaffSheet,
+    loadTamuUks,
+    loadDocuments,
+  ]);
+
   const staffStats = useMemo(() => {
     return {
       total: staffRows.length,
@@ -347,6 +381,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
         checkInTime: row.checkInTime || nowTime,
       }))
     );
+    setStaffDirty(true);
   };
 
   const handleSaveStaffSheet = async () => {
@@ -359,6 +394,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
         dutyNotes: dutyNotes.trim(),
         entries: staffRows,
       });
+      setStaffDirty(false);
       setSuccessMsg(
         `Presensi PTK & Guru Piket tanggal ${selectedDate} tersimpan dan tersinkron ke Dashboard TV.`
       );
@@ -368,21 +404,6 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
       );
     } finally {
       setSavingStaff(false);
-    }
-  };
-
-  const handleExportStaffExcel = async () => {
-    setExportingStaff(true);
-    setErrorMsg(null);
-    try {
-      await downloadStaffAttendanceExcel(selectedDate.slice(0, 7));
-      setSuccessMsg('Rekap Excel presensi PTK bulanan berhasil diunduh.');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengekspor Excel PTK.'
-      );
-    } finally {
-      setExportingStaff(false);
     }
   };
 
@@ -540,7 +561,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
   };
 
   return (
-    <div className="py-5 sm:py-7 space-y-5">
+    <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
@@ -692,108 +713,6 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    downloadWorkbookXlsx({
-                      filename: `piket-ptk-${selectedDate}.xlsx`,
-                      sheets: [
-                        {
-                          name: 'Presensi PTK',
-                          title: `PRESENSI PIKET PTK (${selectedDate})`,
-                          headers: [
-                            'No',
-                            'Tanggal',
-                            'Nama PTK',
-                            'NIP',
-                            'Jabatan',
-                            'Status',
-                            'Jam Datang',
-                            'Petugas Piket',
-                            'Catatan',
-                          ],
-                          rows: staffRows.map((r, idx) => [
-                            idx + 1,
-                            selectedDate,
-                            r.teacherName,
-                            r.teacherNip || '-',
-                            r.roleLabel || '-',
-                            r.status || 'Belum Diisi',
-                            r.checkInTime || '-',
-                            r.isDutyOfficer ? 'Ya' : 'Tidak',
-                            r.note || '-',
-                          ]),
-                        },
-                      ],
-                    });
-                    setSuccessMsg('Presensi Piket PTK harian (.xlsx) berhasil diunduh.');
-                  }}
-                  disabled={staffRows.length === 0}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-2 text-xs font-bold text-emerald-900 cursor-pointer"
-                >
-                  <Download className="w-4 h-4" />
-                  <span>Unduh Harian (.xlsx)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const officers = staffRows
-                      .filter((r) => r.isDutyOfficer)
-                      .map((r) => r.teacherName);
-                    const countBy = (code: StaffAttendanceStatus) =>
-                      staffRows.filter((r) => r.status === code).length;
-                    const unfilledCount = staffRows.filter((r) => !r.status).length;
-                    const absent = staffRows.filter(
-                      (r) => r.status && r.status !== 'HADIR'
-                    );
-                    const lines: string[] = [
-                      `Tanggal: ${selectedDate}`,
-                      `Petugas Piket: ${officers.length > 0 ? officers.join(', ') : '-'}`,
-                      '',
-                      `*Rekap Kehadiran PTK (${staffRows.length} Orang):*`,
-                      `• Hadir: ${countBy('HADIR')}`,
-                      `• Dinas Luar: ${countBy('DINAS_LUAR')}`,
-                      `• Izin: ${countBy('IZIN')}`,
-                      `• Sakit: ${countBy('SAKIT')}`,
-                      `• Cuti: ${countBy('CUTI')}`,
-                      `• Belum Diisi: ${unfilledCount}`,
-                      ...(dutyNotes ? ['', `Catatan Piket: ${dutyNotes}`] : []),
-                    ];
-                    if (absent.length > 0) {
-                      lines.push('', '*PTK Tidak Hadir / Dinas Luar:*');
-                      absent.slice(0, 15).forEach((r, idx) => {
-                        lines.push(
-                          `${idx + 1}. ${r.teacherName} — ${r.status}${r.note ? ` (${r.note})` : ''}`
-                        );
-                      });
-                    }
-                    setSharePayload({
-                      title: 'Bagikan Laporan Piket & PTK',
-                      subtitle: `Tanggal ${selectedDate}`,
-                      message: formatWhatsAppReport({
-                        schoolName: schoolName || 'Sekolah',
-                        title: 'LAPORAN PIKET HARIAN & PRESENSI PTK',
-                        lines,
-                      }),
-                    });
-                  }}
-                  disabled={staffRows.length === 0}
-                  className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>Bagikan WA</span>
-                </button>
-                {isOperator && (
-                  <button
-                    type="button"
-                    onClick={() => void handleExportStaffExcel()}
-                    disabled={exportingStaff}
-                    className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                    <span>Rekap Excel</span>
-                  </button>
-                )}
-                <button
-                  type="button"
                   onClick={() => void handleSaveStaffSheet()}
                   disabled={savingStaff}
                   className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] disabled:opacity-50 px-3.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
@@ -815,7 +734,10 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
               <input
                 type="text"
                 value={dutyNotes}
-                onChange={(e) => setDutyNotes(e.target.value)}
+                onChange={(e) => {
+                  setDutyNotes(e.target.value);
+                  setStaffDirty(true);
+                }}
                 placeholder="Contoh: Upacara berjalan tertib, kelas 4B didampingi guru pengganti..."
                 className="w-full min-h-[40px] rounded-xl border border-slate-200 px-3 text-sm"
               />
@@ -860,6 +782,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                             checked={row.isDutyOfficer}
                             onChange={(e) => {
                               const checked = e.target.checked;
+                              setStaffDirty(true);
                               setStaffRows((prev) =>
                                 prev.map((r, i) =>
                                   i === idx ? { ...r, isDutyOfficer: checked } : r
@@ -876,6 +799,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                               const val = e.target.value as
                                 | StaffAttendanceStatus
                                 | '';
+                              setStaffDirty(true);
                               setStaffRows((prev) =>
                                 prev.map((r, i) =>
                                   i === idx
@@ -906,6 +830,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                             value={row.checkInTime}
                             onChange={(e) => {
                               const val = e.target.value;
+                              setStaffDirty(true);
                               setStaffRows((prev) =>
                                 prev.map((r, i) =>
                                   i === idx ? { ...r, checkInTime: val } : r
@@ -921,6 +846,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                             value={row.note}
                             onChange={(e) => {
                               const val = e.target.value;
+                              setStaffDirty(true);
                               setStaffRows((prev) =>
                                 prev.map((r, i) =>
                                   i === idx ? { ...r, note: val } : r
@@ -954,77 +880,6 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                 </h2>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadWorkbookXlsx({
-                      filename: `buku-tamu-${todayIso}.xlsx`,
-                      sheets: [
-                        {
-                          name: 'Buku Tamu',
-                          title: 'BUKU TAMU DIGITAL SEKOLAH',
-                          headers: [
-                            'No',
-                            'Tanggal',
-                            'Jam',
-                            'Nama Tamu',
-                            'Instansi',
-                            'Kategori',
-                            'Keperluan',
-                            'Bertemu',
-                            'Catatan',
-                          ],
-                          rows: guests.map((g, idx) => [
-                            idx + 1,
-                            g.visitDate,
-                            g.visitTime,
-                            g.guestName,
-                            g.institution || 'Pribadi',
-                            g.visitorType,
-                            g.purpose,
-                            g.metWith || '-',
-                            g.notes || '-',
-                          ]),
-                        },
-                      ],
-                    });
-                    setSuccessMsg('Buku Tamu (.xlsx) berhasil diunduh.');
-                  }}
-                  disabled={guests.length === 0}
-                  className="h-9 min-w-[96px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Unduh</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const lines: string[] = [
-                      `Total Kunjungan Tercatat: ${guests.length}`,
-                      '',
-                    ];
-                    guests.slice(0, 12).forEach((g, idx) => {
-                      lines.push(
-                        `${idx + 1}. *${g.guestName}* (${g.institution || 'Pribadi'})`,
-                        `   ${g.visitDate} ${g.visitTime} · Bertemu: ${g.metWith || '-'} · ${g.purpose}`
-                      );
-                    });
-                    setSharePayload({
-                      title: 'Bagikan Rekap Buku Tamu',
-                      subtitle: `${guests.length} kunjungan`,
-                      message: formatWhatsAppReport({
-                        schoolName: schoolName || 'Sekolah',
-                        title: 'REKAP BUKU TAMU DIGITAL SEKOLAH',
-                        lines,
-                      }),
-                    });
-                  }}
-                  disabled={guests.length === 0}
-                  className="h-9 min-w-[96px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>Bagikan WA</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setIsGuestModalOpen(true)}
@@ -1105,75 +960,6 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
                 </h2>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    downloadWorkbookXlsx({
-                      filename: `catatan-uks-kejadian-${todayIso}.xlsx`,
-                      sheets: [
-                        {
-                          name: 'Catatan UKS & Kejadian',
-                          title: 'CATATAN UKS & KEJADIAN SISWA',
-                          headers: [
-                            'No',
-                            'Tanggal',
-                            'Siswa',
-                            'Kelas',
-                            'Kategori',
-                            'Judul',
-                            'Keterangan',
-                            'Penanganan',
-                          ],
-                          rows: incidents.map((i, idx) => [
-                            idx + 1,
-                            i.incidentDate,
-                            i.studentName,
-                            i.className || '-',
-                            i.category,
-                            i.title,
-                            i.description,
-                            i.handling || '-',
-                          ]),
-                        },
-                      ],
-                    });
-                    setSuccessMsg('Catatan UKS & Kejadian (.xlsx) berhasil diunduh.');
-                  }}
-                  disabled={incidents.length === 0}
-                  className="h-9 min-w-[96px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Unduh</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const lines: string[] = [
-                      `Total Catatan: ${incidents.length}`,
-                      '',
-                    ];
-                    incidents.slice(0, 12).forEach((i, idx) => {
-                      lines.push(
-                        `${idx + 1}. *${i.studentName}* (${i.className || '-'}) — ${i.title}`,
-                        `   ${i.incidentDate} · ${i.category}${i.handling ? ` | Penanganan: ${i.handling}` : ''}`
-                      );
-                    });
-                    setSharePayload({
-                      title: 'Bagikan Catatan UKS & Kejadian',
-                      subtitle: `${incidents.length} catatan`,
-                      message: formatWhatsAppReport({
-                        schoolName: schoolName || 'Sekolah',
-                        title: 'LAPORAN CATATAN UKS & KEJADIAN SISWA',
-                        lines,
-                      }),
-                    });
-                  }}
-                  disabled={incidents.length === 0}
-                  className="h-9 min-w-[96px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>Bagikan WA</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setIsIncidentModalOpen(true)}
@@ -1285,76 +1071,6 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  downloadWorkbookXlsx({
-                    filename: `katalog-brankas-arsip-${todayIso}.xlsx`,
-                    sheets: [
-                      {
-                        name: 'Brankas Arsip',
-                        title: 'KATALOG BRANKAS ARSIP SEKOLAH',
-                        headers: [
-                          'No',
-                          'Judul',
-                          'Kategori',
-                          'Nomor Dokumen',
-                          'Tanggal',
-                          'Tahun Ajaran',
-                          'Nama File',
-                          'Ukuran',
-                          'Catatan',
-                        ],
-                        rows: documents.map((d, idx) => [
-                          idx + 1,
-                          d.title,
-                          d.category,
-                          d.documentNumber || '-',
-                          d.documentDate || '-',
-                          d.academicYear || '-',
-                          d.fileName,
-                          formatBytes(d.fileSize),
-                          d.notes || '-',
-                        ]),
-                      },
-                    ],
-                  });
-                  setSuccessMsg('Daftar arsip brankas (.xlsx) berhasil diunduh.');
-                }}
-                disabled={documents.length === 0}
-                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 text-xs font-bold text-emerald-900 cursor-pointer whitespace-nowrap"
-              >
-                <Download className="w-4 h-4" />
-                <span>Unduh Excel</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const lines: string[] = [
-                    `Total Dokumen di Brankas: ${documents.length}`,
-                    '',
-                  ];
-                  documents.slice(0, 15).forEach((d, idx) => {
-                    lines.push(
-                      `${idx + 1}. *${d.title}* (${d.category}) — No: ${d.documentNumber || '-'} (${d.academicYear || d.documentDate || '-'})`
-                    );
-                  });
-                  setSharePayload({
-                    title: 'Bagikan Daftar Brankas Arsip',
-                    subtitle: `${documents.length} dokumen`,
-                    message: formatWhatsAppReport({
-                      schoolName: schoolName || 'Sekolah',
-                      title: 'KATALOG BRANKAS ARSIP DOKUMEN SEKOLAH',
-                      lines,
-                    }),
-                  });
-                }}
-                disabled={documents.length === 0}
-                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 px-3 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>Bagikan WA</span>
-              </button>
               {isOperator && (
                 <button
                   type="button"
@@ -1964,12 +1680,6 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
           Hapus dokumen <strong>{deleteDocTarget?.title}</strong> dari brankas?
         </p>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        payload={sharePayload}
-        onClose={() => setSharePayload(null)}
-      />
     </div>
   );
 };

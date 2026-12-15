@@ -5,7 +5,6 @@ import {
   getMenusForAllowedIds,
   MenuGrid,
   MenuItem,
-  SchoolSummaryStrip,
 } from './components/MenuGrid';
 import { BottomNav, NavTabId } from './components/BottomNav';
 import { SettingsPage } from './components/SettingsPage';
@@ -18,7 +17,6 @@ import { StudentListPage } from './components/StudentListPage';
 import { LettersPage } from './components/LettersPage';
 import { AttendancePage } from './components/AttendancePage';
 import { AgendaHarianPage } from './components/AgendaHarianPage';
-import { AgendaReminderBanner } from './components/AgendaReminderBanner';
 import { ReportsPage } from './components/ReportsPage';
 import { AdminNotificationsPage } from './components/AdminNotificationsPage';
 import { InformationDashboard } from './components/InformationDashboard';
@@ -46,6 +44,8 @@ import { DapodikSyncPage } from './components/DapodikSyncPage';
 import { JurnalMengajarPage } from './components/JurnalMengajarPage';
 import { PenilaianHarianPage } from './components/PenilaianHarianPage';
 import { PortofolioGuruPage } from './components/PortofolioGuruPage';
+import { PusatInfoPendidikanPage } from './components/PusatInfoPendidikanPage';
+import { MenuUnduhPage } from './components/MenuUnduhPage';
 import {
   AppNavigationTarget,
   BottomTabId,
@@ -58,7 +58,6 @@ import type {
   PublicSchoolInfo,
   StaffRole,
 } from './types/auth';
-import type { SchoolDashboardSummary } from './types/dashboardInfo';
 import {
   ALL_MENU_IDS,
   DEFAULT_ROLE_PERMISSION_PROFILES,
@@ -68,7 +67,6 @@ import {
 import type { StudentRecord } from './types/student';
 import type { TeacherRecord } from './types/teacher';
 import { fetchAuthStatus, logoutUser } from './lib/authApi';
-import { fetchSchoolDashboardSummary } from './lib/dashboardInfoApi';
 import { subscribeAppDataUpdated } from './lib/liveSync';
 import { fetchAdminUnreadCount } from './lib/notificationApi';
 import { loadSchoolSettings } from './lib/settingsStorage';
@@ -118,8 +116,6 @@ export default function App() {
     useState<RolePermissionProfile | null>(null);
   const [publicSchool, setPublicSchool] =
     useState<PublicSchoolInfo>(EMPTY_PUBLIC_SCHOOL);
-  const [schoolSummary, setSchoolSummary] =
-    useState<SchoolDashboardSummary | null>(null);
 
   const [staffView, setStaffView] = useState<StaffView>(() =>
     parseStaffViewFromPath(window.location.pathname)
@@ -155,7 +151,6 @@ export default function App() {
   const [cloudSync, setCloudSync] = useState<CloudSyncStatus | undefined>(
     undefined
   );
-  const [homeRefreshSignal, setHomeRefreshSignal] = useState(0);
 
   const effectiveProfile = useMemo<RolePermissionProfile | null>(() => {
     if (!currentUser || !isStaffRole(currentUser.role)) return null;
@@ -229,15 +224,6 @@ export default function App() {
       setUnreadNotifCount(count);
     } catch {
       // Ignore transient error when fetching unread badge count
-    }
-  }, []);
-
-  const refreshSummary = useCallback(async () => {
-    try {
-      const data = await fetchSchoolDashboardSummary();
-      setSchoolSummary(data);
-    } catch {
-      // Summary strip hides gracefully if unavailable
     }
   }, []);
 
@@ -322,7 +308,6 @@ export default function App() {
   useEffect(() => {
     if (!currentUser || !isStaffRole(currentUser.role)) {
       setSettings(EMPTY_SCHOOL_SETTINGS);
-      setSchoolSummary(null);
       setUnreadNotifCount(0);
       return;
     }
@@ -346,8 +331,6 @@ export default function App() {
         // Keep existing public school info if restricted
       });
 
-    void refreshSummary();
-
     if (
       allowedMenuSet.has('notifikasi-admin') ||
       effectiveProfile?.canApproveDocuments
@@ -364,18 +347,16 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, [currentUser, allowedMenuSet, effectiveProfile, refreshSummary]);
+  }, [currentUser, allowedMenuSet, effectiveProfile]);
 
-  // Auto-refresh staff dashboard summary, auth status, and notifications on live sync
+  // Auto-refresh auth status and notifications on live sync
   useEffect(() => {
     if (!currentUser || !isStaffRole(currentUser.role)) {
       return;
     }
 
     const syncHomeData = () => {
-      setHomeRefreshSignal((prev) => prev + 1);
       void refreshAuth(true);
-      void refreshSummary();
       loadSchoolSettings()
         .then((loaded) => {
           if (loaded.identity.schoolName) {
@@ -407,7 +388,6 @@ export default function App() {
     allowedMenuSet,
     effectiveProfile,
     refreshAuth,
-    refreshSummary,
     refreshUnreadNotifications,
   ]);
 
@@ -449,7 +429,6 @@ export default function App() {
     } finally {
       setCurrentUser(null);
       setRolePermissions(null);
-      setSchoolSummary(null);
       setSettings(EMPTY_SCHOOL_SETTINGS);
       setUnreadNotifCount(0);
       setStaffView('beranda');
@@ -503,10 +482,6 @@ export default function App() {
       setStaffView('beranda');
       navigateUrl('/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (tab === 'beranda') {
-        setHomeRefreshSignal((prev) => prev + 1);
-        void refreshSummary();
-      }
       if (
         (tab === 'beranda' || tab === 'profil') &&
         (allowedMenuSet.has('notifikasi-admin') ||
@@ -519,7 +494,6 @@ export default function App() {
       allowedMenuSet,
       effectiveProfile,
       navigateUrl,
-      refreshSummary,
       refreshUnreadNotifications,
     ]
   );
@@ -540,9 +514,9 @@ export default function App() {
     return (
       <>
         <PWAPromptBanner />
-        <div className="min-h-dvh bg-[#F4F7FC] flex items-center justify-center p-6">
-          <div className="rounded-2xl bg-white border border-slate-200 px-6 py-5 shadow-xs text-center">
-            <p className="text-sm font-semibold text-slate-700">
+        <div className="min-h-dvh app-ambient-bg flex items-center justify-center p-6">
+          <div className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-6 py-5 shadow-xs text-center">
+            <p className="text-sm font-semibold text-[#1B3429]">
               Memuat Sistem Administrasi Sekolah...
             </p>
           </div>
@@ -1038,9 +1012,28 @@ export default function App() {
                   }
                 })
                 .catch(() => {});
-              void refreshSummary();
               void refreshAuth(true);
             }}
+          />
+        );
+
+      case 'info-pendidikan-resmi':
+        return (
+          <PusatInfoPendidikanPage
+            canConfigureScheduler={
+              canManageSettings || canEditOffice || canApproveDocuments
+            }
+            onBack={returnToBeranda}
+          />
+        );
+
+      case 'menu-unduh':
+        return (
+          <MenuUnduhPage
+            currentUser={currentUser}
+            settings={settings}
+            allowedMenuIds={allowedMenuSet}
+            onBack={returnToBeranda}
           />
         );
 
@@ -1050,8 +1043,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh app-ambient-bg text-slate-900 flex flex-col print:bg-white relative overflow-x-hidden">
-      <main className="print-container-reset relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-24 sm:pb-28">
+    <div className="min-h-dvh app-ambient-bg text-[#18271F] flex flex-col print:bg-white relative overflow-x-hidden">
+      <main className="print-container-reset relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 sm:pb-28">
         {!isOnline && (
           <div
             role="alert"
@@ -1109,13 +1102,8 @@ export default function App() {
                   user={currentUser}
                   school={publicSchool}
                   selectedMenuId={selectedMenuId}
-                  refreshSignal={homeRefreshSignal}
                   menuItems={visibleMenuItems}
-                  summary={schoolSummary}
-                  allowedMenuIds={allowedMenuSet}
-                  onNavigateMenu={openStaffMenuById}
                   onSelectMenu={handleSelectStaffMenu}
-                  onOpenProfil={() => handleSelectTab('profil')}
                   onLogout={handleLogout}
                   loggingOut={loggingOut}
                 />
@@ -1125,19 +1113,6 @@ export default function App() {
                     identity={effectiveHeaderIdentity}
                     logoUrl={effectiveLogoUrl}
                     logoPemdaUrl={effectiveLogoPemdaUrl}
-                  />
-
-                  {allowedMenuSet.has('agenda-harian') && (
-                    <AgendaReminderBanner
-                      refreshSignal={homeRefreshSignal}
-                      onOpenAgenda={() => openStaffMenuById('agenda-harian')}
-                    />
-                  )}
-
-                  <SchoolSummaryStrip
-                    summary={schoolSummary}
-                    allowedMenuIds={allowedMenuSet}
-                    onNavigateMenu={openStaffMenuById}
                   />
 
                   <MenuGrid

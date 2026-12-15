@@ -7,13 +7,10 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  Download,
   FileWarning,
   Loader2,
-  MessageCircle,
   Pencil,
   Plus,
-  Printer,
   Save,
   Search,
   Trash2,
@@ -41,10 +38,8 @@ import {
   stopDinasVoiceReminder,
   unlockAudioOutput,
 } from '../lib/dinasVoiceReminder';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface ReportsPageProps {
   onBack: () => void;
@@ -269,7 +264,6 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
   const [deleting, setDeleting] = useState(false);
 
   const [isTestingVoice, setIsTestingVoice] = useState(false);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const loadCenterReport = useCallback(async (category: ReportCenterCategoryId) => {
     setCenterLoading(true);
@@ -575,103 +569,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
     }
   };
 
-  const handleDownloadExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `laporan-dinas-${todayIso}.xlsx`,
-      sheets: [
-        {
-          name: 'Laporan Dinas',
-          title: 'DAFTAR LAPORAN & DEADLINE DINAS',
-          subtitle: `Total: ${summaryCounts.all} | Terlambat: ${summaryCounts.overdue} | Mendekati: ${summaryCounts.approaching} | Selesai/Dikirim: ${summaryCounts.completed}`,
-          headers: [
-            'No',
-            'Nama Laporan / Dokumen',
-            'Tujuan Pengiriman',
-            'Tanggal Dibuat',
-            'Tanggal Deadline',
-            'Tanggal Pengiriman',
-            'Status',
-            'Keterangan Deadline',
-            'Catatan',
-          ],
-          rows: filteredReports.map((meta, idx) => {
-            const r = meta.record;
-            const statusLabel =
-              STATUS_OPTIONS.find((opt) => opt.value === r.status)?.label || r.status;
-            return [
-              idx + 1,
-              r.documentName,
-              r.recipient || '-',
-              r.reportDate || '-',
-              r.deadlineDate || '-',
-              r.sentDate || '-',
-              statusLabel,
-              meta.warningText,
-              r.notes || '-',
-            ];
-          }),
-        },
-      ],
-    });
-    setSuccessMsg('Daftar laporan dinas berhasil diunduh (.xlsx).');
-  };
-
-  const handleShareWhatsApp = () => {
-    const itemLines = filteredReports.slice(0, 12).map((meta, idx) => {
-      const r = meta.record;
-      const statusLabel =
-        STATUS_OPTIONS.find((opt) => opt.value === r.status)?.label || r.status;
-      const dl = r.deadlineDate ? formatDateId(r.deadlineDate) : 'Tanpa deadline';
-      return `${idx + 1}. *${r.documentName}* (${statusLabel})\n   Tujuan: ${r.recipient || '-'} · Deadline: ${dl}\n   Info: ${meta.warningText}`;
-    });
-
-    const message = formatWhatsAppReport({
-      title: 'LAPORAN & DEADLINE PENGIRIMAN DINAS',
-      subtitle: `Total: ${summaryCounts.all} | Terlambat: ${summaryCounts.overdue} | Mendekati: ${summaryCounts.approaching} | Belum Selesai: ${summaryCounts.incomplete}`,
-      lines: [
-        ...(itemLines.length > 0
-          ? itemLines
-          : ['Belum ada data laporan pada filter saat ini.']),
-        filteredReports.length > 12
-          ? `... dan ${filteredReports.length - 12} laporan lainnya.`
-          : '',
-      ],
-      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
-    });
-
-    setSharePayload({
-      title: 'Bagikan Daftar Laporan Dinas ke WhatsApp',
-      subtitle: `${filteredReports.length} laporan terfilter`,
-      message,
-      downloadFilename: `laporan-dinas-${todayIso}`,
-    });
-  };
-
-  const handleDownloadCenterExcel = () => {
-    if (!centerData) return;
-    downloadWorkbookXlsx({
-      filename: `pusat-laporan-${centerData.category}-${todayIso}.xlsx`,
-      sheets: [
-        {
-          name: centerData.category.toUpperCase().slice(0, 31),
-          title: centerData.title.toUpperCase(),
-          subtitle: `${centerData.schoolName || 'Sekolah'} · Tahun Pelajaran ${centerData.academicYear || '-'}`,
-          headers: centerData.columns,
-          rows: centerData.rows.map((row) => {
-            const vals = Object.values(row);
-            return centerData.columns.map((col, cIdx) => {
-              const val = row[col] !== undefined ? row[col] : vals[cIdx];
-              return val === undefined || val === null || val === '' ? '-' : val;
-            });
-          }),
-        },
-      ],
-    });
-    setSuccessMsg(`Laporan "${centerData.title}" berhasil diunduh (.xlsx).`);
-  };
-
   return (
-    <div className="py-5 sm:py-7 space-y-5">
+    <div className="space-y-5">
       {/* Header */}
       <div className="print-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-3">
@@ -688,26 +587,8 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
           </h1>
         </div>
 
-        {topTab === 'DINAS' ? (
+        {topTab === 'DINAS' && (
           <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadExcel}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 text-[#17325C] shrink-0" />
-              <span>Unduh</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleShareWhatsApp}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 text-xs font-bold text-emerald-800 shadow-xs transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <MessageCircle className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-              <span>Kirim WA</span>
-            </button>
-
             <button
               type="button"
               onClick={() => void handleTestVoiceReminder()}
@@ -729,32 +610,11 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
               </button>
             )}
           </div>
-        ) : (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={!centerData || centerLoading}
-              onClick={handleDownloadCenterExcel}
-              className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 text-xs font-bold text-[#17325C] shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>Unduh Excel</span>
-            </button>
-            <button
-              type="button"
-              disabled={!centerData || centerLoading}
-              onClick={() => window.print()}
-              className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] disabled:opacity-50 px-3.5 text-xs font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="w-3.5 h-3.5 shrink-0" />
-              <span>Cetak / PDF</span>
-            </button>
-          </div>
         )}
       </div>
 
       {/* Tab Utama Laporan */}
-      <div className="print-hidden inline-flex rounded-2xl bg-white border border-slate-200 p-1.5 shadow-xs gap-1">
+      <div className="print-hidden flex flex-wrap sm:inline-flex max-w-full rounded-2xl bg-white border border-slate-200 p-1.5 shadow-xs gap-1">
         <button
           type="button"
           onClick={() => setTopTab('DINAS')}
@@ -1439,12 +1299,6 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
           ?
         </p>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

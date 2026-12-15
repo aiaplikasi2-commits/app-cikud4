@@ -177,6 +177,14 @@ import {
   createDapodikSyncStore,
   DapodikSyncError,
 } from './server/dapodikSyncStore.ts';
+import {
+  createOfficialEduInfoStore,
+  OfficialEduInfoStoreError,
+} from './server/officialEduInfoStore.ts';
+import {
+  createOfficialEduInfoService,
+  OfficialEduInfoServiceError,
+} from './server/officialEduInfoService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -487,6 +495,7 @@ async function startServer() {
     attendanceStore,
     authStore,
   });
+  const officialEduInfoStore = createOfficialEduInfoStore(STORAGE_DIR);
   const classAssignment = createClassAssignmentService({
     authStore,
     teacherStore,
@@ -560,6 +569,7 @@ async function startServer() {
       studentAffairs: studentAffairsStore.getSnapshot(),
       eduCalendar: calendarStore.getSnapshot(),
       rolePermissions: rolePermissionStore.getMatrix(),
+      officialEduInfo: officialEduInfoStore.getSnapshot(),
     };
   }
 
@@ -621,6 +631,7 @@ async function startServer() {
       studentAffairs?: Record<string, any>;
       eduCalendar?: Record<string, any>;
       rolePermissions?: Record<string, any>;
+      officialEduInfo?: Record<string, any>;
     };
 
     const restoredFiles: Partial<Record<SchoolFileSlot, StoredFileMeta>> = {};
@@ -861,6 +872,10 @@ async function startServer() {
       body.rolePermissions && typeof body.rolePermissions === 'object'
         ? rolePermissionStore.restoreFromCloud(body.rolePermissions as any)
         : 0;
+    const officialEduInfoUpdated =
+      body.officialEduInfo && typeof body.officialEduInfo === 'object'
+        ? officialEduInfoStore.restoreFromCloud(body.officialEduInfo as any)
+        : 0;
 
     const totalRestoredCount =
       (settingsUpdated ? 1 : 0) +
@@ -911,7 +926,8 @@ async function startServer() {
       (studentAffairsRes.updated || 0) +
       (eduCalendarRes.restored || 0) +
       (eduCalendarRes.updated || 0) +
-      rolePermissionsUpdated;
+      rolePermissionsUpdated +
+      officialEduInfoUpdated;
 
     return {
       settingsUpdated,
@@ -939,6 +955,7 @@ async function startServer() {
       studentAffairs: studentAffairsRes,
       eduCalendar: eduCalendarRes,
       rolePermissions: rolePermissionsUpdated,
+      officialEduInfo: officialEduInfoUpdated,
       totalRestoredCount,
     };
   }
@@ -947,6 +964,13 @@ async function startServer() {
     getSnapshot: buildBridgeSnapshot,
     applyIncomingRestore: (incoming) =>
       applyBridgeRestore(incoming).totalRestoredCount,
+  });
+
+  const officialEduInfoService = createOfficialEduInfoService({
+    store: officialEduInfoStore,
+    onItemsUpdated: () => {
+      firestoreBridge.schedulePush();
+    },
   });
 
   const FIREBASE_ADMIN_EMAILS = new Set([
@@ -6792,6 +6816,7 @@ async function startServer() {
         studentAffairs: restored.studentAffairs,
         eduCalendar: restored.eduCalendar,
         rolePermissions: restored.rolePermissions,
+        officialEduInfo: restored.officialEduInfo,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -11562,10 +11587,18 @@ async function startServer() {
         const connectionMode =
           rawMode === 'RADMIN_VPN'
             ? 'RADMIN_VPN'
-            : rawMode === 'DIRECT'
-              ? 'DIRECT'
-              : 'LOCAL_BRIDGE';
+            : rawMode === 'LOCAL_BRIDGE'
+              ? 'LOCAL_BRIDGE'
+              : 'DIRECT';
         const connection = dapodikSyncStore.saveConnectionConfig({
+          connectionName:
+            typeof req.body?.connectionName === 'string'
+              ? req.body.connectionName
+              : undefined,
+          appServerIp:
+            typeof req.body?.appServerIp === 'string'
+              ? req.body.appServerIp
+              : undefined,
           connectionMode,
           useBridgeRelay: Boolean(req.body?.useBridgeRelay),
           host: req.body?.host,
@@ -11786,6 +11819,212 @@ async function startServer() {
     }
   );
 
+  // =========================================================================
+  // PUSAT INFORMASI PENDIDIKAN RESMI (.GO.ID) ROUTES
+  // =========================================================================
+
+  app.get(
+    '/api/official-edu-info',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    (_req, res) => {
+      try {
+        const items = officialEduInfoStore.listItems();
+        res.json({
+          items,
+          refreshRuns: officialEduInfoStore.listRefreshRuns(),
+          schedulerConfig: officialEduInfoStore.getSchedulerConfig(),
+          unreadNewCount: officialEduInfoStore.getUnreadNewCount(items),
+          progress: officialEduInfoService.getProgressState(),
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat data Pusat Informasi Pendidikan Resmi.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/official-edu-info/summary',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    (_req, res) => {
+      try {
+        res.json(officialEduInfoStore.getHomeSummary());
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat ringkasan informasi resmi.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/official-edu-info/refresh/status',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    (_req, res) => {
+      res.json({ progress: officialEduInfoService.getProgressState() });
+    }
+  );
+
+  app.post(
+    '/api/official-edu-info/refresh',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    express.json({ limit: '256kb' }),
+    async (req: AuthedRequest, res) => {
+      const triggeredBy =
+        req.authUser?.fullName || req.authUser?.username || 'Pengguna';
+      const background = Boolean(req.body?.background);
+
+      if (background) {
+        const currentProgress = officialEduInfoService.getProgressState();
+        if (!currentProgress.running) {
+          void officialEduInfoService
+            .runRefresh({ trigger: 'MANUAL', triggeredBy })
+            .catch(() => {
+              // Error details are captured in officialEduInfoService progress & run log
+            });
+        }
+        res.status(202).json({
+          ok: true,
+          started: true,
+          progress: officialEduInfoService.getProgressState(),
+        });
+        return;
+      }
+
+      try {
+        const run = await officialEduInfoService.runRefresh({
+          trigger: 'MANUAL',
+          triggeredBy,
+        });
+        const items = officialEduInfoStore.listItems();
+        res.json({
+          ok: true,
+          run,
+          state: {
+            items,
+            refreshRuns: officialEduInfoStore.listRefreshRuns(),
+            schedulerConfig: officialEduInfoStore.getSchedulerConfig(),
+            unreadNewCount: officialEduInfoStore.getUnreadNewCount(items),
+            progress: officialEduInfoService.getProgressState(),
+          },
+        });
+      } catch (err) {
+        if (err instanceof OfficialEduInfoServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Gagal menyegarkan informasi pendidikan resmi.',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/official-edu-info/ask',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    express.json({ limit: '256kb' }),
+    async (req, res) => {
+      try {
+        const question = String(req.body?.question ?? '').trim();
+        const answer = await officialEduInfoService.askOfficialQuestion(question);
+        res.json({ ok: true, answer });
+      } catch (err) {
+        if (err instanceof OfficialEduInfoServiceError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(502).json({
+          error: 'Gagal mencari jawaban dari sumber informasi resmi pemerintah.',
+        });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/official-edu-info/items/:id',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    express.json({ limit: '128kb' }),
+    (req, res) => {
+      try {
+        const item = officialEduInfoStore.updateItemFlags(req.params.id, {
+          isRead: typeof req.body?.isRead === 'boolean' ? req.body.isRead : undefined,
+          isFavorite:
+            typeof req.body?.isFavorite === 'boolean' ? req.body.isFavorite : undefined,
+        });
+        firestoreBridge.schedulePush();
+        res.json({ ok: true, item, unreadNewCount: officialEduInfoStore.getUnreadNewCount() });
+      } catch (err) {
+        if (err instanceof OfficialEduInfoStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal memperbarui status baca/favorit.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/official-edu-info/mark-all-read',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    (_req, res) => {
+      try {
+        const updatedCount = officialEduInfoStore.markAllRead();
+        if (updatedCount > 0) firestoreBridge.schedulePush();
+        res.json({ ok: true, updatedCount, unreadNewCount: 0 });
+      } catch {
+        res.status(500).json({ error: 'Gagal menandai seluruh informasi telah dibaca.' });
+      }
+    }
+  );
+
+  app.patch(
+    '/api/official-edu-info/scheduler',
+    requireAuth,
+    requireStaffPermission('info-pendidikan-resmi'),
+    express.json({ limit: '128kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const user = req.authUser!;
+        const hasIntervalChange = typeof req.body?.interval === 'string';
+        if (hasIntervalChange) {
+          const canManageInterval =
+            isAdminRole(user.role) ||
+            hasStaffCapability(user.role, 'canManageSettings') ||
+            hasStaffCapability(user.role, 'canEditOffice') ||
+            hasStaffCapability(user.role, 'canApproveDocuments');
+          if (!canManageInterval) {
+            res.status(403).json({
+              error: 'Pengaturan jadwal otomatis server hanya dapat diubah oleh Operator/Admin/Kepala Sekolah/TU.',
+            });
+            return;
+          }
+        }
+        const schedulerConfig = officialEduInfoStore.updateSchedulerConfig(
+          {
+            interval: hasIntervalChange ? req.body.interval : undefined,
+            browserNotifyEnabled:
+              typeof req.body?.browserNotifyEnabled === 'boolean'
+                ? req.body.browserNotifyEnabled
+                : undefined,
+          },
+          user.fullName || user.username
+        );
+        firestoreBridge.schedulePush();
+        res.json({ ok: true, schedulerConfig });
+      } catch {
+        res.status(500).json({ error: 'Gagal menyimpan pengaturan jadwal pemeriksaan otomatis.' });
+      }
+    }
+  );
+
   // Ensure unknown /api routes always return JSON instead of falling through to SPA HTML
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
@@ -11890,12 +12129,15 @@ export function createHotContext() {
     });
   });
 
+  officialEduInfoService.startScheduler();
+
   // Sync Firestore in background after HTTP port is open so Railway/Cloud Run healthchecks never time out
   void firestoreBridge.syncOnStartup().catch((err) => {
     console.warn('Sinkronisasi awal Firestore dilewati:', err instanceof Error ? err.message : err);
   });
 
   const gracefulShutdown = () => {
+    officialEduInfoService.stopScheduler();
     httpServer.close(() => {
       process.exit(0);
     });

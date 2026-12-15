@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Briefcase,
   CheckCircle2,
-  Download,
   Edit3,
   Loader2,
   Plus,
@@ -26,8 +25,8 @@ import {
 import { listTeachers } from '../lib/teacherApi';
 import { listStudents } from '../lib/studentApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface PembagianTugasPageProps {
   onBack: () => void;
@@ -70,7 +69,6 @@ export const PembagianTugasPage: React.FC<PembagianTugasPageProps> = ({
   const [semester, setSemester] = useState<SchoolSemester>('Ganjil');
   const [rombelFilter, setRombelFilter] = useState('');
   const [teacherFilter, setTeacherFilter] = useState('');
-  const [schoolName, setSchoolName] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,9 +89,6 @@ export const PembagianTugasPage: React.FC<PembagianTugasPageProps> = ({
           setAcademicYear(s.identity.academicYear.trim());
         }
         if (s.identity.semester) setSemester(s.identity.semester);
-        if (s.identity.schoolName?.trim()) {
-          setSchoolName(s.identity.schoolName.trim());
-        }
       })
       .catch(() => {});
   }, []);
@@ -129,6 +124,17 @@ export const PembagianTugasPage: React.FC<PembagianTugasPageProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!formOpen && !saving && !deleteTarget && !deleting) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, formOpen, saving, deleteTarget, deleting]);
 
   const workloadByTeacher = useMemo(() => {
     const map = new Map<string, { name: string; totalJp: number; count: number }>();
@@ -218,41 +224,6 @@ export const PembagianTugasPage: React.FC<PembagianTugasPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `pembagian-tugas-${academicYear.replace(/\//g, '-')}-${semester}.xlsx`,
-      sheets: [
-        {
-          name: 'Pembagian Tugas',
-          title: 'PEMBAGIAN TUGAS MENGAJAR & TUGAS TAMBAHAN',
-          subtitle: `${schoolName ? `${schoolName} · ` : ''}TA ${academicYear} · Semester ${semester}`,
-          headers: [
-            'No',
-            'Nama Guru',
-            'NIP',
-            'Jenis Tugas',
-            'Mata Pelajaran / Bidang',
-            'Rombel',
-            'Jam/Minggu',
-            'No. SK',
-            'Keterangan',
-          ],
-          rows: assignments.map((a, idx) => [
-            idx + 1,
-            a.teacherNameSnapshot,
-            a.teacherNipSnapshot || '-',
-            ROLE_TYPE_LABELS[a.roleType],
-            a.subjectName,
-            a.rombel || '-',
-            a.weeklyHours,
-            a.skNumber,
-            a.notes,
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5">
@@ -273,15 +244,6 @@ export const PembagianTugasPage: React.FC<PembagianTugasPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={assignments.length === 0}
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Excel</span>
-          </button>
           {canManage && (
             <button
               type="button"

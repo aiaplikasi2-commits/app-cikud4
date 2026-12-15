@@ -1,14 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
-  FileSpreadsheet,
-  FileText,
   Loader2,
-  MessageCircle,
   Search,
 } from 'lucide-react';
 import type {
-  AttendancePaperSize,
   AttendanceSemester,
   AttendanceTargetType,
   ExtracurricularActivity,
@@ -17,20 +13,11 @@ import type {
   PeriodAttendanceRecapResponse,
 } from '../../types/attendance';
 import {
-  downloadExtracurricularMonthlyExcel,
-  downloadMonthlyAttendanceExcel,
-  downloadPeriodAttendanceRecapExcel,
   getExtracurricularMonthlyAttendance,
   getExtracurricularOverview,
   getMonthlyAttendance,
   getPeriodAttendanceRecap,
 } from '../../lib/attendanceApi';
-import {
-  generateMonthlyAttendancePdf,
-  generatePeriodRecapPdf,
-} from '../../lib/attendancePdf';
-import { formatWhatsAppReport } from '../../lib/exportAndShare';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from '../WhatsAppShareModal';
 
 function formatNisnNis(nisn: string, nipd: string): string {
   const a = (nisn || '').trim();
@@ -47,7 +34,6 @@ interface PeriodRecapTabProps {
   onSchoolDaysModeChange: (nextMode: MonthlySchoolDaysMode) => void;
   defaultAcademicYear?: string;
   defaultSemester?: AttendanceSemester;
-  paperSize?: AttendancePaperSize;
   assignedClass?: string;
   userRole: 'OPERATOR' | 'GURU';
 }
@@ -60,7 +46,6 @@ export const PeriodRecapTab: React.FC<PeriodRecapTabProps> = ({
   onSchoolDaysModeChange,
   defaultAcademicYear = '2026/2027',
   defaultSemester = 'Ganjil',
-  paperSize,
   assignedClass = '',
   userRole,
 }) => {
@@ -80,8 +65,6 @@ export const PeriodRecapTab: React.FC<PeriodRecapTabProps> = ({
     useState<PeriodAttendanceRecapResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [exportingExcel, setExportingExcel] = useState(false);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   useEffect(() => {
     if (defaultAcademicYear) setAcademicYear(defaultAcademicYear);
@@ -208,103 +191,6 @@ export const PeriodRecapTab: React.FC<PeriodRecapTabProps> = ({
   const activeSummary =
     mode === 'BULANAN_REKAP' ? monthlyData?.summary : periodData?.summary;
 
-  const handleDownloadExcel = async () => {
-    setExportingExcel(true);
-    setErrorMsg(null);
-    try {
-      if (mode === 'BULANAN_REKAP' && monthlyData) {
-        if (targetType === 'EXTRACURRICULAR' && monthlyData.ekskul?.id) {
-          await downloadExtracurricularMonthlyExcel({
-            ekskulId: monthlyData.ekskul.id,
-            ekskulName: monthlyData.ekskul.name,
-            month,
-            schoolDays: schoolDaysMode,
-            includeRecap: true,
-          });
-        } else {
-          await downloadMonthlyAttendanceExcel({
-            rombel: monthlyData.selectedRombel,
-            month,
-            schoolDays: schoolDaysMode,
-            includeRecap: true,
-            paperSize,
-          });
-        }
-      } else if (periodData) {
-        await downloadPeriodAttendanceRecapExcel({
-          periodKind: mode === 'TAHUNAN' ? 'ANNUAL' : 'SEMESTER',
-          targetType,
-          targetId: periodData.selectedTargetId,
-          academicYear,
-          semester,
-        });
-      }
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengunduh file Excel rekap.'
-      );
-    } finally {
-      setExportingExcel(false);
-    }
-  };
-
-  const handleDownloadPdf = () => {
-    if (mode === 'BULANAN_REKAP' && monthlyData) {
-      generateMonthlyAttendancePdf(monthlyData, {
-        includeRecapCols: true,
-        paperSize: paperSize || monthlyData.context.paperSize,
-      });
-    } else if (periodData) {
-      generatePeriodRecapPdf(periodData, {
-        paperSize: paperSize || periodData.context.paperSize,
-      });
-    }
-  };
-
-  const handleShareWa = () => {
-    if (mode === 'BULANAN_REKAP' && monthlyData) {
-      const msg = formatWhatsAppReport({
-        title: `REKAP ABSENSI BULANAN (${monthlyData.selectedRombel})`,
-        schoolName: monthlyData.context.schoolName,
-        subtitle: `Bulan ${monthlyData.month} · TA ${monthlyData.context.academicYear}`,
-        lines: [
-          `Peserta: ${monthlyData.summary.totalStudents} (L: ${monthlyData.summary.male}, P: ${monthlyData.summary.female})`,
-          `Hadir: ${monthlyData.summary.totalHadir} | Sakit: ${monthlyData.summary.totalSakit} | Izin: ${monthlyData.summary.totalIzin} | Alpa: ${monthlyData.summary.totalAlpa}`,
-          `Belum Diisi: ${monthlyData.summary.totalBelum} | Tingkat Kehadiran: ${monthlyData.summary.attendanceRate}%`,
-        ],
-        footer: 'Rekap Kehadiran Dapodik',
-      });
-      setSharePayload({
-        title: 'Kirim Rekap Bulanan ke WhatsApp',
-        subtitle: `${monthlyData.selectedRombel} · ${monthlyData.month}`,
-        message: msg,
-        downloadFilename: `rekap-bulanan-${monthlyData.selectedRombel}-${monthlyData.month}`,
-      });
-    } else if (periodData) {
-      const periodTitle =
-        mode === 'TAHUNAN'
-          ? `REKAP ABSENSI TAHUNAN TA ${periodData.academicYear}`
-          : `REKAP ABSENSI SEMESTER ${periodData.semester.toUpperCase()} TA ${periodData.academicYear}`;
-      const msg = formatWhatsAppReport({
-        title: periodTitle,
-        schoolName: periodData.context.schoolName,
-        subtitle: `${periodData.targetType === 'EXTRACURRICULAR' ? 'Ekskul' : 'Kelas'}: ${periodData.selectedTargetLabel}`,
-        lines: [
-          `Peserta: ${periodData.summary.totalStudents} (L: ${periodData.summary.male}, P: ${periodData.summary.female})`,
-          `Hadir: ${periodData.summary.totalHadir} | Sakit: ${periodData.summary.totalSakit} | Izin: ${periodData.summary.totalIzin} | Alpa: ${periodData.summary.totalAlpa}`,
-          `Belum Diisi: ${periodData.summary.totalBelum} | Persentase Kehadiran: ${periodData.summary.attendanceRate}%`,
-        ],
-        footer: 'Rekap Kehadiran Dapodik',
-      });
-      setSharePayload({
-        title: 'Kirim Rekap Periode ke WhatsApp',
-        subtitle: periodData.selectedTargetLabel,
-        message: msg,
-        downloadFilename: `rekap-${mode.toLowerCase()}-${periodData.selectedTargetLabel}`,
-      });
-    }
-  };
-
   return (
     <div className="space-y-4">
       {/* Filter Toolbar */}
@@ -428,38 +314,6 @@ export const PeriodRecapTab: React.FC<PeriodRecapTabProps> = ({
               />
             </div>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
-          <button
-            type="button"
-            disabled={loading || exportingExcel || (!monthlyData && !periodData)}
-            onClick={() => void handleDownloadExcel()}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3.5 py-1.5 text-xs font-bold text-emerald-800 cursor-pointer"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            {exportingExcel ? 'Mengunduh...' : 'Download Excel (.xlsx)'}
-          </button>
-
-          <button
-            type="button"
-            disabled={loading || (!monthlyData && !periodData)}
-            onClick={handleDownloadPdf}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3.5 py-1.5 text-xs font-bold text-[#17325C] cursor-pointer"
-          >
-            <FileText className="w-3.5 h-3.5 text-rose-600" />
-            Download PDF
-          </button>
-
-          <button
-            type="button"
-            disabled={loading || (!monthlyData && !periodData)}
-            onClick={handleShareWa}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            Kirim WA
-          </button>
         </div>
       </div>
 
@@ -764,12 +618,6 @@ export const PeriodRecapTab: React.FC<PeriodRecapTabProps> = ({
           Belum ada data untuk filter yang dipilih.
         </div>
       )}
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

@@ -110,7 +110,7 @@ export function createRolePermissionStore(storageDir: string) {
       },
       updatedAt: '',
       updatedBy: '',
-      migratedFlags: ['TEACHER_MENUS_V1'],
+      migratedFlags: ['TEACHER_MENUS_V1', 'OFFICIAL_EDU_INFO_V1', 'MENU_UNDUH_V1'],
     };
   }
 
@@ -118,9 +118,8 @@ export function createRolePermissionStore(storageDir: string) {
     roles: Record<StaffRole, RolePermissionProfile>,
     flags: string[]
   ): { changed: boolean; flags: string[] } {
-    if (flags.includes('TEACHER_MENUS_V1')) {
-      return { changed: false, flags };
-    }
+    let changed = false;
+    const nextFlags = [...flags];
     const ensureMenus = (role: StaffRole, ids: AppMenuId[]) => {
       for (const id of ids) {
         if (!roles[role].allowedMenus.includes(id)) {
@@ -128,18 +127,46 @@ export function createRolePermissionStore(storageDir: string) {
         }
       }
     };
-    const newTeacherMenus: AppMenuId[] = [
-      'jurnal-mengajar',
-      'penilaian-harian',
-      'portofolio-guru',
-    ];
-    ensureMenus('OPERATOR', newTeacherMenus);
-    ensureMenus('ADMIN_SISTEM', newTeacherMenus);
-    ensureMenus('KEPALA_SEKOLAH', newTeacherMenus);
-    ensureMenus('GURU', [...newTeacherMenus, 'sarpras']);
+
+    if (!nextFlags.includes('TEACHER_MENUS_V1')) {
+      const newTeacherMenus: AppMenuId[] = [
+        'jurnal-mengajar',
+        'penilaian-harian',
+        'portofolio-guru',
+      ];
+      ensureMenus('OPERATOR', newTeacherMenus);
+      ensureMenus('ADMIN_SISTEM', newTeacherMenus);
+      ensureMenus('KEPALA_SEKOLAH', newTeacherMenus);
+      ensureMenus('GURU', [...newTeacherMenus, 'sarpras']);
+      nextFlags.push('TEACHER_MENUS_V1');
+      changed = true;
+    }
+
+    if (!nextFlags.includes('OFFICIAL_EDU_INFO_V1')) {
+      const eduInfoMenu: AppMenuId[] = ['info-pendidikan-resmi'];
+      ensureMenus('OPERATOR', eduInfoMenu);
+      ensureMenus('ADMIN_SISTEM', eduInfoMenu);
+      ensureMenus('KEPALA_SEKOLAH', eduInfoMenu);
+      ensureMenus('TATA_USAHA', eduInfoMenu);
+      ensureMenus('GURU', eduInfoMenu);
+      nextFlags.push('OFFICIAL_EDU_INFO_V1');
+      changed = true;
+    }
+
+    if (!nextFlags.includes('MENU_UNDUH_V1')) {
+      const unduhMenu: AppMenuId[] = ['menu-unduh'];
+      ensureMenus('OPERATOR', unduhMenu);
+      ensureMenus('ADMIN_SISTEM', unduhMenu);
+      ensureMenus('KEPALA_SEKOLAH', unduhMenu);
+      ensureMenus('TATA_USAHA', unduhMenu);
+      ensureMenus('GURU', unduhMenu);
+      nextFlags.push('MENU_UNDUH_V1');
+      changed = true;
+    }
+
     return {
-      changed: true,
-      flags: [...flags, 'TEACHER_MENUS_V1'],
+      changed,
+      flags: nextFlags,
     };
   }
 

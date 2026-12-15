@@ -4,12 +4,10 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
-  Download,
   Eye,
   FileText,
   Image as ImageIcon,
   Megaphone,
-  MessageCircle,
   Paperclip,
   Pencil,
   Plus,
@@ -36,9 +34,8 @@ import {
   updateAnnouncement,
 } from '../lib/announcementApi';
 import { formatIndonesianFullDate, getTodayIsoDate } from '../lib/letterHelpers';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface AnnouncementsPageProps {
   userRole: UserRole;
@@ -169,7 +166,6 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   // Create / Edit modal
   const [formOpen, setFormOpen] = useState(false);
@@ -213,6 +209,17 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!formOpen && !saving && !deleteTarget && !previewItem) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, formOpen, saving, deleteTarget, previewItem]);
 
   // Cleanup preview blob URL on close or unmount
   const revokePreviewBlob = useCallback(() => {
@@ -412,90 +419,8 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
     return count;
   }, [statusFilter, categoryFilter, searchQuery]);
 
-  const handleDownloadExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `pengumuman-sekolah-${getTodayIsoDate()}.xlsx`,
-      sheets: [
-        {
-          name: 'Pengumuman Sekolah',
-          title: 'DAFTAR PENGUMUMAN RESMI SEKOLAH',
-          subtitle: `Total tampil: ${items.length} (Aktif: ${counts.active}, Terjadwal: ${counts.scheduled}, Kadaluarsa: ${counts.expired})`,
-          headers: [
-            'No',
-            'Judul Pengumuman',
-            'Kategori',
-            'Prioritas',
-            'Status',
-            'Mulai Tampil',
-            'Selesai Tampil',
-            'Pembuat',
-            'Isi Pengumuman',
-            'Lampiran',
-          ],
-          rows: items.map((item, idx) => [
-            idx + 1,
-            item.title,
-            formatCategoryLabel(item.category),
-            item.priority,
-            getStatusLabel(item.status),
-            item.startDate,
-            item.endDate,
-            item.createdByName || 'Operator',
-            item.content,
-            item.attachment ? item.attachment.originalName : '-',
-          ]),
-        },
-      ],
-    });
-    setSuccessMsg('Daftar pengumuman sekolah berhasil diunduh (.xlsx).');
-  };
-
-  const handleShareAllWa = () => {
-    const previewLines = items.slice(0, 8).map((item, idx) => {
-      const badge = item.priority === 'PENTING' ? '[PENTING] ' : '';
-      return `${idx + 1}. ${badge}*${item.title}* (${getStatusLabel(item.status)} · ${formatCategoryLabel(item.category)})\n   Tampil: ${formatIndonesianFullDate(item.startDate)} s.d. ${formatIndonesianFullDate(item.endDate)}\n   ${item.content.replace(/\s+/g, ' ').slice(0, 140)}${item.content.length > 140 ? '...' : ''}`;
-    });
-    const message = formatWhatsAppReport({
-      title: 'PENGUMUMAN RESMI SEKOLAH',
-      subtitle: `Aktif: ${counts.active} · Terjadwal: ${counts.scheduled} · Total Terfilter: ${items.length}`,
-      lines: [
-        ...(previewLines.length > 0
-          ? previewLines
-          : ['Belum ada pengumuman pada filter saat ini.']),
-        items.length > 8 ? `... dan ${items.length - 8} pengumuman lainnya.` : '',
-      ],
-      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
-    });
-    setSharePayload({
-      title: 'Bagikan Pengumuman Sekolah ke WhatsApp',
-      subtitle: `${items.length} pengumuman pada daftar`,
-      message,
-      downloadFilename: `pengumuman-sekolah-${getTodayIsoDate()}`,
-    });
-  };
-
-  const handleShareSingleWa = (item: AnnouncementRecord) => {
-    const message = formatWhatsAppReport({
-      title: item.priority === 'PENTING' ? `PENGUMUMAN PENTING: ${item.title}` : item.title,
-      subtitle: `${formatCategoryLabel(item.category)} · ${getStatusLabel(item.status)}`,
-      lines: [
-        `Masa Berlaku: ${formatIndonesianFullDate(item.startDate)} s.d. ${formatIndonesianFullDate(item.endDate)}`,
-        '',
-        item.content,
-        item.attachment ? `\nLampiran: ${item.attachment.originalName}` : '',
-      ],
-      footer: 'Informasi Resmi Sekolah',
-    });
-    setSharePayload({
-      title: 'Bagikan Pengumuman via WhatsApp',
-      subtitle: item.title,
-      message,
-      downloadFilename: `pengumuman-${item.id}`,
-    });
-  };
-
   return (
-    <div className="py-4 sm:py-6 space-y-4">
+    <div className="space-y-4">
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
@@ -515,24 +440,6 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleDownloadExcel}
-            className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[118px] rounded-xl border border-slate-200 bg-white px-3.5 text-xs sm:text-sm font-bold text-[#17325C] hover:bg-slate-50 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Unduh Excel</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleShareAllWa}
-            className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[118px] rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 text-xs sm:text-sm font-bold text-emerald-800 hover:bg-emerald-100 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Bagikan WA</span>
-          </button>
-
           {onOpenTvBoard && (
             <button
               type="button"
@@ -812,38 +719,27 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                     )}
                   </div>
 
-                  {/* Card Controls (WA Share for all roles; Edit/Delete for Operator) */}
-                  <div className="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
-                    <button
-                      type="button"
-                      onClick={() => handleShareSingleWa(item)}
-                      aria-label={`Bagikan pengumuman ${item.title} ke WhatsApp`}
-                      className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 text-xs font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                    >
-                      <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                      <span>Bagikan WA</span>
-                    </button>
-                    {isOperator && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(item)}
-                          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" aria-hidden="true" />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(item)}
-                          aria-label={`Hapus pengumuman ${item.title}`}
-                          className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-xl border border-rose-200 bg-rose-50/70 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  {/* Card Controls (Edit/Delete for Operator) */}
+                  {isOperator && (
+                    <div className="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(item)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" aria-hidden="true" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(item)}
+                        aria-label={`Hapus pengumuman ${item.title}`}
+                        className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-xl border border-rose-200 bg-rose-50/70 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </article>
             );
@@ -1200,12 +1096,6 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
           ?
         </p>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

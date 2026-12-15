@@ -7,13 +7,10 @@ import {
   CheckCircle2,
   Clock,
   Eye,
-  FileDown,
   FileText,
   MapPin,
-  MessageCircle,
   Pencil,
   Plus,
-  Printer,
   RefreshCw,
   Save,
   Search,
@@ -48,13 +45,9 @@ import {
   isNotulenNumberDuplicate,
 } from '../lib/notulenHelpers';
 import { syncStandardLetterNumberDate } from '../lib/letterHelpers';
-import { downloadNotulenDocx } from '../lib/notulenDocx';
-import { downloadNotulenPdf } from '../lib/notulenPdf';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
-import { formatWhatsAppReport } from '../lib/exportAndShare';
 import { NotulenPreview } from './NotulenPreview';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 import { NotulenIcon } from './MenuIcons';
 
 interface NotulenPageProps {
@@ -128,13 +121,10 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
   const [manualParticipantNip, setManualParticipantNip] = useState('');
 
   const [saving, setSaving] = useState(false);
-  const [exportingId, setExportingId] = useState<string | null>(null);
-  const [exportingKind, setExportingKind] = useState<'docx' | 'pdf' | null>(null);
 
   const [deleteTarget, setDeleteTarget] = useState<NotulenRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const [waPayload, setWaPayload] = useState<WhatsAppSharePayload | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -313,7 +303,7 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
     }
   };
 
-  const handleOpenDetail = async (record: NotulenRecord, triggerPrint = false) => {
+  const handleOpenDetail = async (record: NotulenRecord) => {
     setErrorMsg(null);
     setSelectedRecord(record);
     setViewMode('detail');
@@ -326,11 +316,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
       // Keep existing record
     } finally {
       setDetailLoading(false);
-      if (triggerPrint) {
-        setTimeout(() => {
-          window.print();
-        }, 220);
-      }
     }
   };
 
@@ -601,72 +586,8 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
     }
   };
 
-  const handleExportDocx = async (record: NotulenRecord) => {
-    setErrorMsg(null);
-    setExportingId(record.id);
-    setExportingKind('docx');
-    try {
-      await downloadNotulenDocx(record, settings);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengunduh file Word (.docx).'
-      );
-    } finally {
-      setExportingId(null);
-      setExportingKind(null);
-    }
-  };
-
-  const handleExportPdf = async (record: NotulenRecord) => {
-    setErrorMsg(null);
-    setExportingId(record.id);
-    setExportingKind('pdf');
-    try {
-      await downloadNotulenPdf(record, settings);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengunduh file PDF (.pdf).'
-      );
-    } finally {
-      setExportingId(null);
-      setExportingKind(null);
-    }
-  };
-
-  const handleShareWhatsApp = (record: NotulenRecord) => {
-    const participantCount = record.participants?.length || 0;
-    const message = formatWhatsAppReport({
-      title: `NOTULEN RAPAT: ${record.title}`,
-      schoolName: settings.identity.schoolName || '',
-      lines: [
-        `Nomor: ${record.notulenNumber}`,
-        `Hari/Tgl: ${formatNotulenDayAndDate(record.meetingDay, record.meetingDate)}`,
-        `Waktu: ${record.meetingTime}`,
-        `Tempat: ${record.location}`,
-        `Pimpinan Rapat: ${record.leaderName}`,
-        `Notulis: ${record.notulisName}`,
-        `Peserta: ${participantCount} orang`,
-        '',
-        `*Hasil Keputusan:*`,
-        record.decisions,
-        '',
-        `*Tindak Lanjut / Kesimpulan:*`,
-        record.followUp,
-      ],
-    });
-    setWaPayload({
-      title: `Notulen: ${record.title}`,
-      subtitle: `${record.notulenNumber} · ${formatNotulenDayAndDate(
-        record.meetingDay,
-        record.meetingDate
-      )}`,
-      downloadFilename: `notulen-${record.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-      message,
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       {/* Header Utama */}
       <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#67E8F9] via-[#0EA5E9] to-[#1D4ED8] border border-sky-300/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(14,165,233,0.4)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="relative z-10 flex items-center gap-3 min-w-0">
@@ -877,10 +798,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
 
                         <div className="divide-y divide-slate-100">
                           {monthGroup.items.map((item) => {
-                            const isWordBusy =
-                              exportingId === item.id && exportingKind === 'docx';
-                            const isPdfBusy =
-                              exportingId === item.id && exportingKind === 'pdf';
                             return (
                               <article
                                 key={item.id}
@@ -942,7 +859,7 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
                                   </div>
 
                                   {/* Tombol Aksi Seragam */}
-                                  <div className="grid grid-cols-3 sm:grid-cols-6 lg:grid-cols-3 xl:grid-cols-6 gap-1.5 shrink-0">
+                                  <div className="grid grid-cols-3 gap-1.5 shrink-0">
                                     <button
                                       type="button"
                                       onClick={() => void handleOpenDetail(item)}
@@ -958,32 +875,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
                                     >
                                       <Pencil className="w-3.5 h-3.5 shrink-0" />
                                       <span>Edit</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleOpenDetail(item, true)}
-                                      className="h-9 min-w-[82px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
-                                    >
-                                      <Printer className="w-3.5 h-3.5 shrink-0" />
-                                      <span>Cetak</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={Boolean(exportingId)}
-                                      onClick={() => void handleExportDocx(item)}
-                                      className="h-9 min-w-[82px] inline-flex items-center justify-center gap-1 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 px-2.5 text-xs font-bold text-indigo-700 cursor-pointer whitespace-nowrap"
-                                    >
-                                      <FileDown className="w-3.5 h-3.5 shrink-0" />
-                                      <span>{isWordBusy ? '...' : 'Word'}</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={Boolean(exportingId)}
-                                      onClick={() => void handleExportPdf(item)}
-                                      className="h-9 min-w-[82px] inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-2.5 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap"
-                                    >
-                                      <FileDown className="w-3.5 h-3.5 shrink-0" />
-                                      <span>{isPdfBusy ? '...' : 'PDF'}</span>
                                     </button>
                                     <button
                                       type="button"
@@ -1660,7 +1551,7 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
               </h2>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:flex-wrap items-center gap-2 shrink-0">
+            <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('archive')}
@@ -1676,48 +1567,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
               >
                 <Pencil className="w-3.5 h-3.5 shrink-0" />
                 <span>Edit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="h-10 min-w-[92px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 text-xs font-bold text-slate-800 cursor-pointer whitespace-nowrap"
-              >
-                <Printer className="w-3.5 h-3.5 shrink-0" />
-                <span>Cetak</span>
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(exportingId)}
-                onClick={() => void handleExportDocx(selectedRecord)}
-                className="h-10 min-w-[92px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 px-3 text-xs font-bold text-indigo-700 cursor-pointer whitespace-nowrap"
-              >
-                <FileDown className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {exportingId === selectedRecord.id && exportingKind === 'docx'
-                    ? 'Proses...'
-                    : 'Word'}
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={Boolean(exportingId)}
-                onClick={() => void handleExportPdf(selectedRecord)}
-                className="h-10 min-w-[92px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap"
-              >
-                <FileDown className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {exportingId === selectedRecord.id && exportingKind === 'pdf'
-                    ? 'Proses...'
-                    : 'PDF'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleShareWhatsApp(selectedRecord)}
-                className="h-10 min-w-[92px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap"
-              >
-                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>Kirim WA</span>
               </button>
               <button
                 type="button"
@@ -1750,13 +1599,6 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
         onCancel={() => {
           if (!deleting) setDeleteTarget(null);
         }}
-      />
-
-      {/* Modal Bagikan WA */}
-      <WhatsAppShareModal
-        isOpen={Boolean(waPayload)}
-        payload={waPayload}
-        onClose={() => setWaPayload(null)}
       />
     </div>
   );

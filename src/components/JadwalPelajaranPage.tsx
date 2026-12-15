@@ -4,11 +4,9 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
-  Download,
   Edit3,
   Loader2,
   Plus,
-  Printer,
   Trash2,
 } from 'lucide-react';
 import type { LessonScheduleInput, LessonScheduleRecord } from '../types/academic';
@@ -23,8 +21,8 @@ import {
 import { listTeachers } from '../lib/teacherApi';
 import { listStudents } from '../lib/studentApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface JadwalPelajaranPageProps {
   onBack: () => void;
@@ -71,7 +69,6 @@ export const JadwalPelajaranPage: React.FC<JadwalPelajaranPageProps> = ({
   const [semester, setSemester] = useState<SchoolSemester>('Ganjil');
   const [selectedRombel, setSelectedRombel] = useState('');
   const [selectedTeacher, setSelectedTeacher] = useState('');
-  const [schoolName, setSchoolName] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -92,9 +89,6 @@ export const JadwalPelajaranPage: React.FC<JadwalPelajaranPageProps> = ({
           setAcademicYear(s.identity.academicYear.trim());
         }
         if (s.identity.semester) setSemester(s.identity.semester);
-        if (s.identity.schoolName?.trim()) {
-          setSchoolName(s.identity.schoolName.trim());
-        }
       })
       .catch(() => {});
   }, []);
@@ -128,6 +122,17 @@ export const JadwalPelajaranPage: React.FC<JadwalPelajaranPageProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!formOpen && !saving && !deleteTarget && !deleting) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, formOpen, saving, deleteTarget, deleting]);
 
   const byDay = useMemo(() => {
     return DAYS.map((d) => ({
@@ -213,37 +218,6 @@ export const JadwalPelajaranPage: React.FC<JadwalPelajaranPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `jadwal-pelajaran-${selectedRombel || 'semua'}-${semester}.xlsx`,
-      sheets: [
-        {
-          name: 'Jadwal Pelajaran',
-          title: 'JADWAL PELAJARAN MINGGUAN',
-          subtitle: `${schoolName ? `${schoolName} · ` : ''}TA ${academicYear} · Semester ${semester}`,
-          headers: [
-            'Hari',
-            'Jam Ke',
-            'Waktu',
-            'Rombel',
-            'Mata Pelajaran',
-            'Guru Pengampu',
-            'Ruangan',
-          ],
-          rows: schedules.map((s) => [
-            DAYS.find((d) => d.value === s.dayOfWeek)?.label || String(s.dayOfWeek),
-            s.periodOrder,
-            `${s.startTime} - ${s.endTime}`,
-            s.rombel,
-            s.subjectName,
-            s.teacherNameSnapshot || '-',
-            s.roomName || '-',
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5 print:hidden">
@@ -264,23 +238,6 @@ export const JadwalPelajaranPage: React.FC<JadwalPelajaranPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak</span>
-          </button>
-          <button
-            type="button"
-            disabled={schedules.length === 0}
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Excel</span>
-          </button>
           {canManage && (
             <button
               type="button"

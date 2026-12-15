@@ -4,11 +4,9 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
-  Download,
   Edit3,
   Loader2,
   Plus,
-  Printer,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -27,8 +25,8 @@ import {
 } from '../lib/academicApi';
 import { listTeachers } from '../lib/teacherApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface PerangkatPembelajaranPageProps {
   onBack: () => void;
@@ -86,7 +84,6 @@ export const PerangkatPembelajaranPage: React.FC<
   const [statusFilter, setStatusFilter] = useState<'ALL' | LearningMaterialStatus>('ALL');
   const [academicYear, setAcademicYear] = useState('2026/2027');
   const [semester, setSemester] = useState<SchoolSemester>('Ganjil');
-  const [schoolName, setSchoolName] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -113,9 +110,6 @@ export const PerangkatPembelajaranPage: React.FC<
           setAcademicYear(s.identity.academicYear.trim());
         }
         if (s.identity.semester) setSemester(s.identity.semester);
-        if (s.identity.schoolName?.trim()) {
-          setSchoolName(s.identity.schoolName.trim());
-        }
       })
       .catch(() => {});
   }, []);
@@ -147,6 +141,32 @@ export const PerangkatPembelajaranPage: React.FC<
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (
+          !formOpen &&
+          !saving &&
+          !reviewTarget &&
+          !reviewing &&
+          !deleteTarget &&
+          !deleting
+        ) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [
+    loadData,
+    formOpen,
+    saving,
+    reviewTarget,
+    reviewing,
+    deleteTarget,
+    deleting,
+  ]);
 
   const filteredMaterials = useMemo(() => {
     if (statusFilter === 'ALL') return materials;
@@ -258,43 +278,6 @@ export const PerangkatPembelajaranPage: React.FC<
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `perangkat-pembelajaran-${academicYear.replace(/\//g, '-')}.xlsx`,
-      sheets: [
-        {
-          name: 'Perangkat Ajar',
-          title: 'DAFTAR PERANGKAT PEMBELAJARAN (TP/ATP, MODUL AJAR, PROTA, PROMES)',
-          subtitle: `${schoolName ? `${schoolName} · ` : ''}TA ${academicYear}`,
-          headers: [
-            'No',
-            'Jenis',
-            'Judul',
-            'Guru Penyusun',
-            'Mata Pelajaran',
-            'Fase / Kelas',
-            'Semester',
-            'Alokasi (JP)',
-            'Status Persetujuan',
-            'Catatan Kepala Sekolah',
-          ],
-          rows: filteredMaterials.map((m, idx) => [
-            idx + 1,
-            TYPE_LABELS[m.type],
-            m.title,
-            m.teacherNameSnapshot,
-            m.subjectName,
-            m.phaseOrClass,
-            m.semester,
-            m.allocationHours,
-            STATUS_META[m.approvalStatus].label,
-            m.approvalNote,
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5 print:hidden">
@@ -315,23 +298,6 @@ export const PerangkatPembelajaranPage: React.FC<
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            <span>Cetak</span>
-          </button>
-          <button
-            type="button"
-            disabled={filteredMaterials.length === 0}
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Excel</span>
-          </button>
           {canEdit && (
             <button
               type="button"

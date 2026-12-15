@@ -1156,5 +1156,58 @@ export const PortofolioGuruIcon: React.FC<IconProps> = ({ className = 'w-16 h-16
   );
 };
 
+export const InfoPendidikanIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-doc`} x1="15" y1="14" x2="58" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#ECFDF5" />
+        </linearGradient>
+        <linearGradient id={`${uid}-globe`} x1="42" y1="34" x2="67" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#34D399" />
+          <stop offset="1" stopColor="#047857" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#064E3B" fillOpacity="0.24" />
+      <rect x="15" y="13" width="44" height="50" rx="7" fill={`url(#${uid}-doc)`} stroke="#065F46" strokeWidth="1.5" />
+      <rect x="21" y="20" width="28" height="7" rx="2.5" fill="#0D9488" />
+      <line x1="21" y1="34" x2="49" y2="34" stroke="#0F766E" strokeWidth="2.4" strokeLinecap="round" />
+      <line x1="21" y1="42" x2="44" y2="42" stroke="#64748B" strokeWidth="2.2" strokeLinecap="round" />
+      <line x1="21" y1="50" x2="38" y2="50" stroke="#94A3B8" strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="55" cy="49" r="13" fill={`url(#${uid}-globe)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M55 37V61M43 49H67" stroke="#A7F3D0" strokeWidth="1.5" strokeLinecap="round" />
+      <ellipse cx="55" cy="49" rx="6.5" ry="12" stroke="#FFFFFF" strokeWidth="1.6" />
+    </svg>
+  );
+};
 
-
+export const MenuUnduhIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-tray`} x1="16" y1="36" x2="64" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#ECFDF5" />
+        </linearGradient>
+        <linearGradient id={`${uid}-arrow`} x1="28" y1="14" x2="52" y2="48" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FDE68A" />
+          <stop offset="1" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="68" rx="25" ry="4.5" fill="#143326" fillOpacity="0.22" />
+      <rect x="16" y="42" width="48" height="19" rx="6" fill={`url(#${uid}-tray)`} stroke="#14532D" strokeWidth="1.6" />
+      <rect x="24" y="50" width="16" height="3.5" rx="1.75" fill="#34D399" />
+      <circle cx="53" cy="51.5" r="2.5" fill="#059669" />
+      <path
+        d="M34 15H46V31H54L40 46L26 31H34V15Z"
+        fill={`url(#${uid}-arrow)`}
+        stroke="#FFFFFF"
+        strokeWidth="2.2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+};

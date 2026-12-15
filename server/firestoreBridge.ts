@@ -152,6 +152,12 @@ import {
   type RolePermissionMatrix,
   type RolePermissionProfile,
 } from '../src/types/rolePermissions.ts';
+import type {
+  OfficialEduInfoItem,
+  OfficialEduInfoStoreSnapshot,
+  OfficialRefreshRunRecord,
+  OfficialSchedulerConfig,
+} from '../src/types/officialEduInfo.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -214,6 +220,7 @@ export interface BridgeSnapshotPayload {
   studentAffairs?: StudentAffairsStoreSnapshot;
   eduCalendar?: EduCalendarStoreSnapshot;
   rolePermissions?: RolePermissionMatrix;
+  officialEduInfo?: OfficialEduInfoStoreSnapshot;
 }
 
 export interface BridgeRestoreIncoming {
@@ -246,6 +253,7 @@ export interface BridgeRestoreIncoming {
   studentAffairs?: StudentAffairsStoreSnapshot;
   eduCalendar?: EduCalendarStoreSnapshot;
   rolePermissions?: RolePermissionMatrix;
+  officialEduInfo?: OfficialEduInfoStoreSnapshot;
 }
 
 export interface BridgeSyncResult {
@@ -3588,6 +3596,29 @@ function fromCloudRolePermissionDoc(
   };
 }
 
+function buildOfficialEduInfoDocPayload(
+  kind: 'INFO_ITEM' | 'REFRESH_RUN' | 'SCHEDULER_CONFIG',
+  docId: string,
+  meta: { category: string; status: string; title: string; createdAt?: string; updatedAt?: string },
+  payload: unknown,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(docId, 128),
+    kind,
+    category: cut(meta.category, 40),
+    status: cut(meta.status, 40),
+    title: cut(meta.title, 280) || 'Informasi Pendidikan Resmi',
+    payloadJson: JSON.stringify(payload).slice(0, 89_000),
+    clientCreatedAt: cut(meta.createdAt, 64),
+    clientUpdatedAt: cut(meta.updatedAt, 64),
+    createdAt: existingCreatedAt || FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+}
+
 export function createFirestoreBridge(deps: {
   getSnapshot: () => BridgeSnapshotPayload;
   applyIncomingRestore: (incoming: BridgeRestoreIncoming) => number;
@@ -3683,6 +3714,7 @@ export function createFirestoreBridge(deps: {
         studentAffairsMap,
         eduCalendarMap,
         rolePermissionsMap,
+        officialEduInfoMap,
       ] = await Promise.all([
         fetchCollectionMap(db, 'assets'),
         fetchCollectionMap(db, 'accounts'),
@@ -3714,6 +3746,7 @@ export function createFirestoreBridge(deps: {
         fetchCollectionMap(db, 'studentAffairs'),
         fetchCollectionMap(db, 'eduCalendar'),
         fetchCollectionMap(db, 'rolePermissions'),
+        fetchCollectionMap(db, 'officialEduInfo'),
       ]);
 
       let restoredCount = 0;
@@ -4071,6 +4104,43 @@ export function createFirestoreBridge(deps: {
           };
         }
 
+        const cloudOfficialItems: OfficialEduInfoItem[] = [];
+        const cloudOfficialRuns: OfficialRefreshRunRecord[] = [];
+        let cloudOfficialScheduler: OfficialSchedulerConfig | undefined = undefined;
+        let latestOfficialUpdatedAt = '';
+        officialEduInfoMap.forEach((val) => {
+          const kind = String(val.kind ?? '');
+          const updatedAtVal = String(val.clientUpdatedAt ?? '');
+          if (updatedAtVal > latestOfficialUpdatedAt) latestOfficialUpdatedAt = updatedAtVal;
+          if (kind === 'INFO_ITEM') {
+            const parsed = parseJsonRecord<OfficialEduInfoItem>(val.payloadJson);
+            if (parsed?.id && parsed?.officialUrl) cloudOfficialItems.push(parsed);
+          } else if (kind === 'REFRESH_RUN') {
+            const parsed = parseJsonRecord<OfficialRefreshRunRecord>(val.payloadJson);
+            if (parsed?.id && parsed?.startedAt) cloudOfficialRuns.push(parsed);
+          } else if (kind === 'SCHEDULER_CONFIG') {
+            const parsed = parseJsonRecord<OfficialSchedulerConfig>(val.payloadJson);
+            if (parsed && typeof parsed.interval === 'string') cloudOfficialScheduler = parsed;
+          }
+        });
+        const cloudOfficialEduInfo: OfficialEduInfoStoreSnapshot | undefined =
+          officialEduInfoMap.size > 0
+            ? {
+                items: cloudOfficialItems,
+                refreshRuns: cloudOfficialRuns,
+                schedulerConfig: cloudOfficialScheduler || {
+                  interval: 'MANUAL',
+                  enabled: false,
+                  browserNotifyEnabled: false,
+                  lastRunAt: null,
+                  nextRunAt: null,
+                  updatedAt: '',
+                  updatedBy: '',
+                },
+                updatedAt: latestOfficialUpdatedAt,
+              }
+            : undefined;
+
         const incomingSettings: SchoolSettings = {
           identity: {
             schoolName: String(sd.schoolName ?? ''),
@@ -4165,6 +4235,7 @@ export function createFirestoreBridge(deps: {
           },
           eduCalendar: { events: eduCalendarEvents },
           rolePermissions: cloudRolePermissions,
+          officialEduInfo: cloudOfficialEduInfo,
         });
       }
 
@@ -4214,7 +4285,9 @@ export function createFirestoreBridge(deps: {
         (snapshot.studentAffairs?.studentAchievements || []).length > 0 ||
         (snapshot.studentAffairs?.alumniRecords || []).length > 0 ||
         (snapshot.eduCalendar?.events || []).length > 0 ||
-        Boolean(snapshot.rolePermissions?.updatedAt);
+        Boolean(snapshot.rolePermissions?.updatedAt) ||
+        (snapshot.officialEduInfo?.items || []).length > 0 ||
+        Boolean(snapshot.officialEduInfo?.schedulerConfig?.updatedAt);
 
       let pushedCount = 0;
       const existingSchoolData = schoolSnap.exists ? schoolSnap.data() : null;
@@ -5085,6 +5158,76 @@ export function createFirestoreBridge(deps: {
                   updatedAt: snapshot.rolePermissions.updatedAt,
                   updatedBy: snapshot.rolePermissions.updatedBy,
                 },
+                String(prev?.ownerUid || ownerUid),
+                prev?.createdAt
+              ),
+            });
+          }
+        }
+
+        for (const infoItem of (snapshot.officialEduInfo?.items || []).slice(0, 300)) {
+          if (!infoItem?.id || !infoItem?.officialUrl) continue;
+          const prev = officialEduInfoMap.get(infoItem.id);
+          if (prev && prev.clientUpdatedAt === infoItem.updatedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('officialEduInfo').doc(infoItem.id),
+            data: buildOfficialEduInfoDocPayload(
+              'INFO_ITEM',
+              infoItem.id,
+              {
+                category: infoItem.category,
+                status: infoItem.status,
+                title: infoItem.title,
+                createdAt: infoItem.createdAt,
+                updatedAt: infoItem.updatedAt,
+              },
+              infoItem,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        for (const run of (snapshot.officialEduInfo?.refreshRuns || []).slice(0, 30)) {
+          if (!run?.id) continue;
+          const prev = officialEduInfoMap.get(run.id);
+          if (prev && prev.clientUpdatedAt === run.finishedAt) continue;
+          ops.push({
+            ref: schoolRef.collection('officialEduInfo').doc(run.id),
+            data: buildOfficialEduInfoDocPayload(
+              'REFRESH_RUN',
+              run.id,
+              {
+                category: run.trigger,
+                status: run.status,
+                title: `Refresh ${run.startedAt.slice(0, 16)} (${run.newCount} baru, ${run.updatedCount} diperbarui)`,
+                createdAt: run.startedAt,
+                updatedAt: run.finishedAt,
+              },
+              run,
+              String(prev?.ownerUid || ownerUid),
+              prev?.createdAt
+            ),
+          });
+        }
+
+        if (snapshot.officialEduInfo?.schedulerConfig?.updatedAt) {
+          const cfg = snapshot.officialEduInfo.schedulerConfig;
+          const prev = officialEduInfoMap.get('official_scheduler_config');
+          if (!prev || prev.clientUpdatedAt !== cfg.updatedAt) {
+            ops.push({
+              ref: schoolRef.collection('officialEduInfo').doc('official_scheduler_config'),
+              data: buildOfficialEduInfoDocPayload(
+                'SCHEDULER_CONFIG',
+                'official_scheduler_config',
+                {
+                  category: cfg.interval,
+                  status: cfg.enabled ? 'ACTIVE' : 'MANUAL',
+                  title: `Penjadwalan Informasi Resmi (${cfg.interval})`,
+                  createdAt: cfg.updatedAt,
+                  updatedAt: cfg.updatedAt,
+                },
+                cfg,
                 String(prev?.ownerUid || ownerUid),
                 prev?.createdAt
               ),

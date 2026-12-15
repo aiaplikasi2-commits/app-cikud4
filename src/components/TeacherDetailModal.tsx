@@ -1,25 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import {
   CalendarClock,
-  Download,
   FileClock,
   FileText,
   Link2,
   MapPin,
-  MessageCircle,
   Pencil,
   ShieldCheck,
   User,
 } from 'lucide-react';
 import type { UserRole } from '../types/auth';
 import type { TeacherRecord } from '../types/teacher';
-import {
-  buildTeacherCareerShareText,
-  getTeacherCareerSummary,
-} from '../lib/teacherCareer';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
+import { getTeacherCareerSummary } from '../lib/teacherCareer';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal } from './WhatsAppShareModal';
 
 interface TeacherDetailModalProps {
   teacher: TeacherRecord;
@@ -123,43 +116,8 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
   onCreateSppd,
 }) => {
   const [activeTab, setActiveTab] = useState<TeacherTabId>('ringkasan');
-  const [waOpen, setWaOpen] = useState(false);
   const isOperator = userRole === 'OPERATOR';
   const career = useMemo(() => getTeacherCareerSummary(teacher), [teacher]);
-
-  const handleDownloadDetailXlsx = () => {
-    const safeName = teacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'ptk';
-    downloadWorkbookXlsx({
-      filename: `biodata-${safeName}.xlsx`,
-      sheets: [
-        {
-          name: 'Biodata & Masa Kerja',
-          title: `BIODATA KEPEGAWAIAN - ${teacher.nama}`,
-          subtitle: `Kategori: ${career.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'}`,
-          headers: ['Kolom', 'Nilai'],
-          rows: [
-            ['Nama Lengkap', teacher.nama],
-            ['NIP', teacher.nip || '-'],
-            ['NUPTK', teacher.nuptk || '-'],
-            ['Jenis Kelamin', genderLabel(teacher.jk)],
-            ['Tempat, Tanggal Lahir', birthInfo || '-'],
-            ['Jabatan / PTK', teacher.jabatan || teacher.jenisPtk || '-'],
-            ['Status Kepegawaian', teacher.statusKepegawaian || '-'],
-            ['Pangkat / Golongan', teacher.pangkatGolongan || '-'],
-            ['Unit Kerja', teacher.unitKerja || '-'],
-            ['SK Awal Pertama', career.skAwal ? `${career.skAwal.periodLabel} (${career.skAwal.sourceLabel})` : '-'],
-            ['Masa Kerja Otomatis', career.masaKerja ? career.masaKerja.longLabel : '-'],
-            ['Batas Usia Pensiun (BUP)', career.pensiun ? `${career.pensiun.bup} Tahun` : '-'],
-            ['Bulan & Tahun Pensiun', career.pensiun ? `${career.pensiun.pensiunLabel} (${career.pensiun.sisaLabel})` : '-'],
-            ['Pendidikan Terakhir', teacher.pendidikanTerakhir || '-'],
-            ['No. HP / Telepon', teacher.hp || teacher.telepon || '-'],
-            ['Email', teacher.email || '-'],
-            ['Alamat Lengkap', fullAddress || '-'],
-          ],
-        },
-      ],
-    });
-  };
 
   const birthInfo = [
     teacher.tempatLahir,
@@ -248,22 +206,6 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
-        <button
-          type="button"
-          onClick={handleDownloadDetailXlsx}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap min-h-[40px]"
-        >
-          <Download className="w-3.5 h-3.5 text-[#1D63D8]" />
-          Download (.xlsx)
-        </button>
-        <button
-          type="button"
-          onClick={() => setWaOpen(true)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap min-h-[40px]"
-        >
-          <MessageCircle className="w-3.5 h-3.5" />
-          Bagikan WA
-        </button>
         {isOperator && onEdit && (
           <button
             type="button"
@@ -516,17 +458,6 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
           </DetailGroup>
         </>
       )}
-      <WhatsAppShareModal
-        isOpen={waOpen}
-        onClose={() => setWaOpen(false)}
-        payload={{
-          title: `Data Kepegawaian ${teacher.nama}`,
-          subtitle: `${career.roleCategory === 'TENDIK' ? 'Tendik' : 'Guru'} · ${teacher.jabatan || teacher.jenisPtk || ''}`,
-          defaultPhone: teacher.hp || teacher.telepon || '',
-          message: buildTeacherCareerShareText(teacher, teacher.unitKerja),
-          downloadFilename: `info-kepegawaian-${teacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-        }}
-      />
     </ModalShell>
   );
 };

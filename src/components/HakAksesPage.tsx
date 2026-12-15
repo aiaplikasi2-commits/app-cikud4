@@ -22,6 +22,7 @@ import {
   resetRolePermissionProfile,
   updateRolePermissionProfile,
 } from '../lib/rolePermissionApi';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface HakAksesPageProps {
   onBack: () => void;
@@ -119,9 +120,40 @@ export const HakAksesPage: React.FC<HakAksesPageProps> = ({
     }
   }, [selectedRole]);
 
+  const isDirty = useMemo(() => {
+    if (!matrix || !draft) return false;
+    const saved =
+      matrix.roles[selectedRole] || DEFAULT_ROLE_PERMISSION_PROFILES[selectedRole];
+    if (
+      saved.canManageSettings !== draft.canManageSettings ||
+      saved.canManageAccounts !== draft.canManageAccounts ||
+      saved.canManagePermissions !== draft.canManagePermissions ||
+      saved.canEditAcademic !== draft.canEditAcademic ||
+      saved.canEditStudents !== draft.canEditStudents ||
+      saved.canEditOffice !== draft.canEditOffice ||
+      saved.canApproveDocuments !== draft.canApproveDocuments
+    ) {
+      return true;
+    }
+    if (saved.allowedMenus.length !== draft.allowedMenus.length) return true;
+    const savedSet = new Set(saved.allowedMenus);
+    return draft.allowedMenus.some((id) => !savedSet.has(id));
+  }, [matrix, draft, selectedRole]);
+
   useEffect(() => {
     loadMatrix();
   }, [loadMatrix]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!saving && !resetting && !isDirty) {
+          void loadMatrix();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadMatrix, saving, resetting, isDirty]);
 
   const handleSelectRole = (role: StaffRole) => {
     setSelectedRole(role);

@@ -1135,7 +1135,7 @@ service cloud.firestore {
         && data.role in ['OPERATOR', 'ADMIN_SISTEM', 'KEPALA_SEKOLAH', 'TATA_USAHA', 'GURU']
         && isValidStr(data.label, 80)
         && isValidStr(data.description, 240)
-        && data.allowedMenus is list && data.allowedMenus.size() <= 40
+        && data.allowedMenus is list && data.allowedMenus.size() <= 60
         && (data.allowedMenus.size() == 0 || data.allowedMenus[0] is string)
         && data.canManageSettings is bool
         && data.canManageAccounts is bool
@@ -1145,6 +1145,28 @@ service cloud.firestore {
         && data.canEditOffice is bool
         && data.canApproveDocuments is bool
         && isValidStr(data.updatedBy, 120)
+        && isValidStr(data.clientUpdatedAt, 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOfficialEduInfoDoc(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'id', 'kind', 'category', 'status', 'title',
+          'payloadJson', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'id', 'kind', 'category', 'status', 'title',
+          'payloadJson', 'clientCreatedAt', 'clientUpdatedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerUid)
+        && isValidId(data.id)
+        && data.kind in ['INFO_ITEM', 'REFRESH_RUN', 'SCHEDULER_CONFIG']
+        && isValidStr(data.category, 40)
+        && isValidStr(data.status, 40)
+        && isValidStr(data.title, 280) && data.title.size() >= 1
+        && isValidStr(data.payloadJson, 90000)
+        && isValidStr(data.clientCreatedAt, 64)
         && isValidStr(data.clientUpdatedAt, 64)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -1931,6 +1953,31 @@ service cloud.firestore {
             ]))
           );
         allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(roleId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+      }
+
+      match /officialEduInfo/{entryId} {
+        allow get: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
+        allow create: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidOfficialEduInfoDoc(incoming())
+          && schoolExists(schoolId) && isSchoolOwner(schoolId)
+          && incoming().ownerUid == request.auth.uid
+          && incoming().id == entryId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && isValidOfficialEduInfoDoc(incoming())
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().id == existing().id
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly([
+              'category', 'status', 'title', 'payloadJson',
+              'clientUpdatedAt', 'updatedAt'
+            ]))
+          );
+        allow delete: if isSignedIn() && isValidId(schoolId) && isValidId(entryId) && (isAdmin() || existing().ownerUid == request.auth.uid);
       }
     }
   }

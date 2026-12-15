@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   Eye,
   FilePlus2,
-  FileText,
   Pencil,
   Plus,
   RefreshCw,
@@ -62,6 +61,7 @@ import {
 import { ProposalPreview } from './ProposalPreview';
 import { ModalShell } from './ModalShell';
 import { ProposalIcon } from './MenuIcons';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface ProposalPageProps {
   settings: SchoolSettings;
@@ -95,7 +95,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
 
   const [generatingAi, setGeneratingAi] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [exportingKind, setExportingKind] = useState<'docx' | 'pdf' | null>(null);
   const [showSupplementalForm, setShowSupplementalForm] = useState(false);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -134,6 +133,30 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
   useEffect(() => {
     void loadArchive();
   }, [loadArchive]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (
+          !saving &&
+          !generatingAi &&
+          !confirmRegenOpen &&
+          !deleteTarget &&
+          !deleting
+        ) {
+          void loadArchive();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [
+    loadArchive,
+    saving,
+    generatingAi,
+    confirmRegenOpen,
+    deleteTarget,
+    deleting,
+  ]);
 
   const effectiveIdentity = useMemo(
     () =>
@@ -355,40 +378,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
     }
   };
 
-  const handleDownloadWord = async (target: ProposalRecord = draft) => {
-    setErrorMsg(null);
-    setExportingKind('docx');
-    try {
-      const { downloadProposalDocx } = await import('../lib/proposalDocx');
-      await downloadProposalDocx(target, settings);
-      setSuccessMsg('Dokumen Word (.docx) berhasil diunduh.');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Gagal mengekspor proposal ke Word (.docx).'
-      );
-    } finally {
-      setExportingKind(null);
-    }
-  };
-
-  const handleDownloadPdf = async (target: ProposalRecord = draft) => {
-    setErrorMsg(null);
-    setExportingKind('pdf');
-    try {
-      const { downloadProposalPdf } = await import('../lib/proposalPdf');
-      await downloadProposalPdf(target, settings);
-      setSuccessMsg('Dokumen PDF berhasil diunduh.');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengekspor proposal ke PDF.'
-      );
-    } finally {
-      setExportingKind(null);
-    }
-  };
-
   const handleOpenSavedProposal = (item: ProposalRecord) => {
     setDraft(JSON.parse(JSON.stringify(item)) as ProposalRecord);
     setHasManualEdits(false);
@@ -500,29 +489,29 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="space-y-4">
       {/* HEADER BAR */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+      <header className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap"
+              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap cursor-pointer shrink-0"
             >
               <ArrowLeft className="h-4 w-4" />
               Kembali
             </button>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <div className="h-9 w-9 shrink-0">
                 <ProposalIcon className="h-9 w-9" />
               </div>
-              <div>
-                <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+              <div className="min-w-0">
+                <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg truncate">
                   Proposal Otomatis AI
                 </h1>
                 {effectiveIdentity.schoolName && (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 truncate">
                     {effectiveIdentity.schoolName}
                   </p>
                 )}
@@ -534,7 +523,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('generate')}
-              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap ${
+              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
                 activeTab === 'generate'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -546,7 +535,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('editor')}
-              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap ${
+              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
                 activeTab === 'editor'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -558,7 +547,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap ${
+              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
                 activeTab === 'history'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -571,7 +560,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
+      <div className="space-y-4 sm:space-y-5">
         {/* STATUS ALERTS */}
         {errorMsg && (
           <div className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
@@ -1147,27 +1136,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                   >
                     <Sparkles className="h-4 w-4" />
                     Buat Ulang dengan AI
-                  </button>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={exportingKind !== null}
-                    onClick={() => void handleDownloadWord(draft)}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3.5 text-sm font-semibold text-sky-800 transition hover:bg-sky-100 disabled:opacity-60 whitespace-nowrap"
-                  >
-                    <FileText className="h-4 w-4" />
-                    {exportingKind === 'docx' ? 'Menyiapkan...' : 'Unduh Word'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={exportingKind !== null}
-                    onClick={() => void handleDownloadPdf(draft)}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 text-sm font-semibold text-rose-800 transition hover:bg-rose-100 disabled:opacity-60 whitespace-nowrap"
-                  >
-                    <FileText className="h-4 w-4" />
-                    {exportingKind === 'pdf' ? 'Menyiapkan...' : 'Unduh PDF'}
                   </button>
                 </div>
               </div>
@@ -2762,8 +2730,9 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                   Riwayat Arsip Proposal Sekolah
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Klik &ldquo;Buka & Edit&rdquo; untuk melanjutkan atau mengunduh ulang
-                  dokumen tersimpan tanpa melakukan generate AI ulang.
+                  Klik &ldquo;Buka & Edit&rdquo; untuk melanjutkan pengeditan
+                  dokumen tersimpan tanpa melakukan generate AI ulang. Gunakan Menu
+                  Unduh untuk ekspor Word (.docx) atau PDF.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -2892,22 +2861,6 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleDownloadWord(item)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 text-xs font-semibold text-sky-800 hover:bg-sky-100 whitespace-nowrap"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Unduh Word
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadPdf(item)}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-100 whitespace-nowrap"
-                      >
-                        <FileText className="h-3.5 w-3.5" />
-                        Unduh PDF
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => setDeleteTarget(item)}
                         className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 whitespace-nowrap"
                       >
@@ -2921,7 +2874,7 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
             )}
           </section>
         )}
-      </main>
+      </div>
 
       {/* CONFIRM AI REGENERATE MODAL */}
       <ModalShell

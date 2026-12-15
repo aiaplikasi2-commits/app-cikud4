@@ -20,6 +20,8 @@ export type DapodikHistoryStatus =
   | 'DIBATALKAN';
 
 export interface DapodikConnectionStatus {
+  connectionName?: string;
+  appServerIp?: string;
   connectionMode: DapodikConnectionMode;
   useBridgeRelay: boolean;
   host: string;
@@ -40,6 +42,8 @@ export interface DapodikConnectionStatus {
 }
 
 export interface DapodikConnectionSaveInput {
+  connectionName?: string;
+  appServerIp?: string;
   connectionMode: DapodikConnectionMode;
   useBridgeRelay?: boolean;
   host: string;

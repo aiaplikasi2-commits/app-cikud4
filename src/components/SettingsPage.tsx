@@ -6,7 +6,6 @@ import {
   Download,
   FileUp,
   LogOut,
-  MessageCircle,
   RefreshCw,
   Save,
   UserCheck,
@@ -28,6 +27,7 @@ import {
   saveSchoolTextSettings,
   uploadSchoolFile,
 } from '../lib/settingsStorage';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import {
   buildAuthHeaders,
   downloadBackupSnapshotJson,
@@ -53,8 +53,6 @@ import { FileUploadCard, PendingFileState } from './FileUploadCard';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { PengaturanIcon } from './MenuIcons';
 import { TeacherAccountManagement } from './TeacherAccountManagement';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 
 interface SettingsPageProps {
   settings: SchoolSettings;
@@ -130,7 +128,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -198,6 +195,20 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const hasAnyUnsavedChanges =
     isIdentityDirty || isPrincipalDirty || isOperatorDirty || hasPendingFiles;
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (hasAnyUnsavedChanges || isSaving) return;
+        loadSchoolSettings()
+          .then((fresh) => {
+            onSettingsChange(fresh);
+          })
+          .catch(() => {});
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [hasAnyUnsavedChanges, isSaving, onSettingsChange]);
 
   const handleSelectPendingFile = (slot: SchoolFileSlot, file: File) => {
     setFeedback(null);
@@ -308,31 +319,58 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
 
   const formatRestoreDetails = (res: RestoreBackupResponse): string[] => {
     const parts: string[] = [];
+    const sumDelta = (
+      val?: { restored?: number; updated?: number } | number
+    ): number => {
+      if (typeof val === 'number') return val;
+      if (!val) return 0;
+      return (val.restored || 0) + (val.updated || 0);
+    };
     if (res.settingsUpdated) parts.push('Identitas & kop');
-    const acc = (res.accounts?.restored || 0) + (res.accounts?.updated || 0);
+    const acc = sumDelta(res.accounts);
     if (acc > 0) parts.push(`${acc} akun`);
-    const stu = (res.students?.restored || 0) + (res.students?.updated || 0);
+    const stu = sumDelta(res.students);
     if (stu > 0) parts.push(`${stu} siswa`);
-    const tch = (res.teachers?.restored || 0) + (res.teachers?.updated || 0);
+    const tch = sumDelta(res.teachers);
     if (tch > 0) parts.push(`${tch} guru/tendik`);
-    const ltr = (res.letters?.restored || 0) + (res.letters?.updated || 0);
+    const ltr = sumDelta(res.letters);
     if (ltr > 0) parts.push(`${ltr} surat`);
-    const sppd = (res.sppds?.restored || 0) + (res.sppds?.updated || 0);
+    const sppd = sumDelta(res.sppds);
     if (sppd > 0) parts.push(`${sppd} SPPD`);
+    const prp = sumDelta(res.proposals);
+    if (prp > 0) parts.push(`${prp} proposal`);
+    const ntl = sumDelta(res.notulen);
+    if (ntl > 0) parts.push(`${ntl} notulen`);
     const att =
       (res.attendance?.homerooms || 0) +
       (res.attendance?.sheetsRestored || 0) +
       (res.attendance?.sheetsUpdated || 0);
     if (att > 0) parts.push(`${att} absensi`);
-    const agd = (res.agendas?.restored || 0) + (res.agendas?.updated || 0);
+    const eks = sumDelta(res.extracurriculars);
+    if (eks > 0) parts.push(`${eks} ekskul`);
+    const agd = sumDelta(res.agendas);
     if (agd > 0) parts.push(`${agd} agenda`);
-    const kgb = (res.kgb?.restored || 0) + (res.kgb?.updated || 0);
+    const kgb = sumDelta(res.kgb);
     if (kgb > 0) parts.push(`${kgb} KGB`);
-    const din = (res.dinasReports?.restored || 0) + (res.dinasReports?.updated || 0);
+    const din = sumDelta(res.dinasReports);
     if (din > 0) parts.push(`${din} laporan dinas`);
+    const mut = sumDelta(res.studentMutations);
+    if (mut > 0) parts.push(`${mut} mutasi`);
+    const ann = sumDelta(res.announcements);
+    if (ann > 0) parts.push(`${ann} pengumuman`);
+    const wrk = sumDelta(res.workLinks);
+    if (wrk > 0) parts.push(`${wrk} link kerja`);
+    const aca = sumDelta(res.academicData);
+    if (aca > 0) parts.push(`${aca} data akademik`);
+    const saf = sumDelta(res.studentAffairs);
+    if (saf > 0) parts.push(`${saf} PPDB/prestasi/alumni`);
+    const cal = sumDelta(res.eduCalendar);
+    if (cal > 0) parts.push(`${cal} kalender`);
     if ((res.finance || 0) > 0) parts.push(`${res.finance} keuangan`);
     if ((res.sarpras || 0) > 0) parts.push(`${res.sarpras} sarpras/buku`);
     if ((res.schoolOps || 0) > 0) parts.push(`${res.schoolOps} piket/arsip`);
+    if ((res.rolePermissions || 0) > 0) parts.push(`${res.rolePermissions} hak akses`);
+    if ((res.officialEduInfo || 0) > 0) parts.push(`${res.officialEduInfo} info resmi`);
     return parts;
   };
 
@@ -375,7 +413,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         r.dinasReports +
         r.finance +
         r.sarpras +
-        r.schoolOps;
+        r.schoolOps +
+        (r.studentMutations ?? 0) +
+        (r.announcements ?? 0) +
+        (r.workLinks ?? 0) +
+        (r.nipdHistory ?? 0) +
+        (r.proposals ?? 0) +
+        (r.notulen ?? 0) +
+        (r.extracurriculars ?? 0) +
+        (r.academicData ?? 0) +
+        (r.studentAffairs ?? 0) +
+        (r.eduCalendar ?? 0) +
+        (r.rolePermissions ?? 0) +
+        (r.officialEduInfo ?? 0);
       const pushedCount =
         p.accounts +
         p.students +
@@ -390,7 +440,19 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         p.finance +
         p.sarpras +
         p.schoolOps +
-        p.assets;
+        p.assets +
+        (p.studentMutations ?? 0) +
+        (p.announcements ?? 0) +
+        (p.workLinks ?? 0) +
+        (p.nipdHistory ?? 0) +
+        (p.proposals ?? 0) +
+        (p.notulen ?? 0) +
+        (p.extracurriculars ?? 0) +
+        (p.academicData ?? 0) +
+        (p.studentAffairs ?? 0) +
+        (p.eduCalendar ?? 0) +
+        (p.rolePermissions ?? 0) +
+        (p.officialEduInfo ?? 0);
 
       const summaryParts: string[] = [];
       if (restoredCount > 0) {
@@ -566,74 +628,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const isBusy =
     isSaving || isDeleting || cloudSyncing || exportingBackup || restoringBackup;
 
-  const handleDownloadSchoolProfileXlsx = () => {
-    downloadWorkbookXlsx({
-      filename: 'identitas-pengaturan-sekolah',
-      sheets: [
-        {
-          name: 'Identitas Sekolah',
-          title: 'IDENTITAS & PENGATURAN SEKOLAH',
-          subtitle: identityForm.schoolName || 'Sekolah',
-          headers: ['Bagian', 'Parameter', 'Nilai'],
-          rows: [
-            ['Identitas', 'Nama Sekolah', identityForm.schoolName || '-'],
-            ['Identitas', 'Kota / Kabupaten', identityForm.city || '-'],
-            ['Identitas', 'Instansi Pendidikan', identityForm.department || '-'],
-            ['Identitas', 'Alamat Sekolah', identityForm.address || '-'],
-            ['Identitas', 'Tahun Pelajaran', identityForm.academicYear || '-'],
-            ['Kepala Sekolah', 'Nama Lengkap', principalForm.name || '-'],
-            ['Kepala Sekolah', 'Jabatan', principalForm.position || '-'],
-            ['Kepala Sekolah', 'NIP', principalForm.nip || '-'],
-            ['Operator Sekolah', 'Nama Lengkap', operatorForm.name || '-'],
-            ['Operator Sekolah', 'Jabatan', operatorForm.position || '-'],
-            ['Operator Sekolah', 'NIP', operatorForm.nip || '-'],
-            ['Dokumen Resmi', 'Logo Pemda', settings.files.logoPemda?.url ? 'Terpasang' : 'Belum ada'],
-            ['Dokumen Resmi', 'Logo Sekolah', settings.files.logo?.url ? 'Terpasang' : 'Belum ada'],
-            ['Dokumen Resmi', 'Kop Surat', settings.files.kop?.url ? 'Terpasang' : 'Belum ada'],
-            ['Dokumen Resmi', 'Tanda Tangan', settings.files.ttd?.url ? 'Terpasang' : 'Belum ada'],
-            ['Dokumen Resmi', 'Stempel', settings.files.stempel?.url ? 'Terpasang' : 'Belum ada'],
-          ],
-        },
-      ],
-    });
-    setFeedback({
-      type: 'success',
-      message: 'File Excel identitas & pengaturan sekolah berhasil diunduh.',
-    });
-  };
-
-  const handleOpenShareSchoolProfile = () => {
-    setSharePayload({
-      title: 'Identitas & Profil Sekolah',
-      subtitle: identityForm.schoolName || 'Sekolah',
-      downloadFilename: 'identitas-sekolah',
-      message: formatWhatsAppReport({
-        title: 'IDENTITAS & PROFIL SEKOLAH',
-        schoolName: identityForm.schoolName || 'Sekolah',
-        lines: [
-          `Instansi: ${identityForm.department || '-'}`,
-          `Kota/Kabupaten: ${identityForm.city || '-'}`,
-          `Alamat: ${identityForm.address || '-'}`,
-          `Tahun Pelajaran: ${identityForm.academicYear || '-'}`,
-          '',
-          '*Kepala Sekolah:*',
-          `Nama: ${principalForm.name || '-'}`,
-          `Jabatan: ${principalForm.position || '-'}`,
-          `NIP: ${principalForm.nip || '-'}`,
-          '',
-          '*Operator Sekolah:*',
-          `Nama: ${operatorForm.name || '-'}`,
-          `Jabatan: ${operatorForm.position || '-'}`,
-          `NIP: ${operatorForm.nip || '-'}`,
-        ],
-      }),
-    });
-  };
-
   return (
     <div className="space-y-3.5 sm:space-y-4">
       {/* 1. Header Hero Pengaturan */}
-      <header className="pt-3 sm:pt-4">
+      <header>
         <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#8CF4FC] via-[#41D8EA] to-[#1EBED4] border border-[#5BE7F5]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(30,190,212,0.38)] flex flex-wrap items-center justify-between gap-3">
           <div className="relative z-10 flex items-center gap-3 min-w-0">
             <button
@@ -651,22 +649,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
             </div>
           </div>
           <div className="relative z-10 flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleDownloadSchoolProfileXlsx}
-              className="w-24 sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/90 hover:bg-white px-2.5 text-xs font-bold text-[#072636] shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              Unduh
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenShareSchoolProfile}
-              className="w-24 sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-2.5 text-xs font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
-            >
-              <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-              Kirim WA
-            </button>
             <PengaturanIcon className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 drop-shadow-xs hidden sm:block" />
           </div>
         </div>
@@ -1273,12 +1255,6 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         isDeleting={isDeleting}
         onConfirm={handleConfirmDelete}
         onCancel={() => setDeleteTarget(null)}
-      />
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
       />
     </div>
   );

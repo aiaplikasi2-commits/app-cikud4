@@ -1354,7 +1354,7 @@
         "role": { "type": "string", "enum": ["OPERATOR", "ADMIN_SISTEM", "KEPALA_SEKOLAH", "TATA_USAHA", "GURU"], "maxLength": 30 },
         "label": { "type": "string", "maxLength": 80 },
         "description": { "type": "string", "maxLength": 240 },
-        "allowedMenus": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 40 },
+        "allowedMenus": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 60 },
         "canManageSettings": { "type": "boolean" },
         "canManageAccounts": { "type": "boolean" },
         "canManagePermissions": { "type": "boolean" },
@@ -1382,6 +1382,37 @@
         "canEditOffice",
         "canApproveDocuments",
         "updatedBy",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OfficialEduInfoDoc": {
+      "title": "OfficialEduInfoDoc",
+      "description": "Arsip informasi pendidikan resmi pemerintah, riwayat pembaruan, dan pengaturan penjadwalan cek otomatis",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["INFO_ITEM", "REFRESH_RUN", "SCHEDULER_CONFIG"], "maxLength": 32 },
+        "category": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 280 },
+        "payloadJson": { "type": "string", "maxLength": 90000 },
+        "clientCreatedAt": { "type": "string", "maxLength": 64 },
+        "clientUpdatedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerUid",
+        "id",
+        "kind",
+        "category",
+        "status",
+        "title",
+        "payloadJson",
+        "clientCreatedAt",
         "clientUpdatedAt",
         "createdAt",
         "updatedAt"
@@ -1512,6 +1543,10 @@
     "/schools/{schoolId}/rolePermissions/{roleId}": {
       "schema": { "$ref": "#/entities/RolePermissionDoc" },
       "description": "Koleksi matriks hak akses peran staf sekolah"
+    },
+    "/schools/{schoolId}/officialEduInfo/{entryId}": {
+      "schema": { "$ref": "#/entities/OfficialEduInfoDoc" },
+      "description": "Koleksi arsip informasi pendidikan resmi pemerintah dan riwayat pembaruan"
     }
   }
 }

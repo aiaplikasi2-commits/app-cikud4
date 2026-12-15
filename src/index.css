@@ -8,25 +8,25 @@
   html {
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
-    background-color: #eef5fc;
-    color: #0f172a;
+    background-color: #f3f5ef;
+    color: #18271f;
   }
 
   body {
     margin: 0;
     min-height: 100dvh;
-    background-color: #eef5fc;
+    background-color: #f3f5ef;
     overflow-x: hidden;
   }
 }
 
 .app-ambient-bg {
   background:
-    radial-gradient(circle at 12% 10%, rgba(125, 211, 252, 0.28) 0%, transparent 42%),
-    radial-gradient(circle at 88% 14%, rgba(167, 243, 208, 0.22) 0%, transparent 38%),
-    radial-gradient(circle at 82% 78%, rgba(196, 181, 253, 0.22) 0%, transparent 42%),
-    radial-gradient(circle at 16% 84%, rgba(254, 215, 170, 0.2) 0%, transparent 40%),
-    linear-gradient(160deg, #f3f9ff 0%, #ebf3fc 48%, #f4f7fe 100%);
+    radial-gradient(circle at 12% 10%, rgba(167, 204, 179, 0.34) 0%, transparent 44%),
+    radial-gradient(circle at 88% 12%, rgba(223, 214, 184, 0.32) 0%, transparent 40%),
+    radial-gradient(circle at 82% 80%, rgba(173, 206, 198, 0.28) 0%, transparent 44%),
+    radial-gradient(circle at 14% 84%, rgba(232, 220, 194, 0.28) 0%, transparent 42%),
+    linear-gradient(165deg, #f6f8f2 0%, #eff3ea 52%, #f4f6ef 100%);
 }
 
 @keyframes pageEnter {

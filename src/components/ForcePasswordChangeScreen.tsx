@@ -73,11 +73,11 @@ export const ForcePasswordChangeScreen: React.FC<
   };
 
   return (
-    <div className="min-h-dvh bg-[#F4F7FC] flex flex-col justify-center px-4 py-8 sm:px-6">
+    <div className="min-h-dvh app-ambient-bg flex flex-col justify-center px-4 py-8 sm:px-6">
       <div className="w-full max-w-md mx-auto">
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-[0_12px_36px_rgba(23,50,92,0.08)] overflow-hidden">
-          <div className="px-6 pt-6 pb-4 bg-gradient-to-b from-[#EDF4FF] to-white border-b border-slate-100 text-center">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-slate-200/80 shadow-xs p-2 flex items-center justify-center">
+        <div className="bg-[#FAFBF8] rounded-3xl border border-[#D4DCD0] shadow-[0_12px_36px_rgba(24,48,36,0.08)] overflow-hidden">
+          <div className="px-6 pt-6 pb-4 bg-gradient-to-b from-[#EAF1E8] to-[#FAFBF8] border-b border-[#E3EAE0] text-center">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-[#D4DCD0] shadow-xs p-2 flex items-center justify-center">
               {!logoError ? (
                 <img
                   src={effectiveLogoSrc}
@@ -87,13 +87,13 @@ export const ForcePasswordChangeScreen: React.FC<
                   className="w-full h-full object-contain"
                 />
               ) : (
-                <Building2 className="w-7 h-7 text-[#17325C]" />
+                <Building2 className="w-7 h-7 text-[#1B3429]" />
               )}
             </div>
-            <h1 className="mt-3 text-base sm:text-lg font-extrabold text-[#17325C]">
+            <h1 className="mt-3 text-base sm:text-lg font-extrabold text-[#1B3429]">
               {schoolTitle}
             </h1>
-            <p className="mt-1 text-xs font-bold uppercase tracking-wider text-blue-700">
+            <p className="mt-1 text-xs font-bold uppercase tracking-wider text-[#1F6347]">
               Pembaruan Password Wajib
             </p>
           </div>
@@ -239,7 +239,7 @@ export const ForcePasswordChangeScreen: React.FC<
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-60 px-4 py-3 text-sm font-bold text-white shadow-xs transition-colors cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1F6347] hover:bg-[#174E37] disabled:opacity-60 px-4 py-3 text-sm font-bold text-white shadow-xs transition-colors cursor-pointer"
               >
                 <KeyRound className="w-4 h-4" />
                 {submitting

@@ -46,7 +46,9 @@ export type AppMenuId =
   | 'manajemen-akun-guru'
   | 'hak-akses'
   | 'laporan'
-  | 'notifikasi-admin';
+  | 'menu-unduh'
+  | 'notifikasi-admin'
+  | 'info-pendidikan-resmi';
 
 export const ALL_MENU_IDS: AppMenuId[] = [
   'siswa',
@@ -84,7 +86,9 @@ export const ALL_MENU_IDS: AppMenuId[] = [
   'manajemen-akun-guru',
   'hak-akses',
   'laporan',
+  'menu-unduh',
   'notifikasi-admin',
+  'info-pendidikan-resmi',
 ];
 
 export type RoleCapabilityFlag =
@@ -181,7 +185,9 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
       'pengumuman',
       'papan-pengumuman',
       'link-terkait',
+      'info-pendidikan-resmi',
       'laporan',
+      'menu-unduh',
       'notifikasi-admin',
     ],
     canManageSettings: false,
@@ -222,7 +228,9 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
       'pengumuman',
       'papan-pengumuman',
       'link-terkait',
+      'info-pendidikan-resmi',
       'laporan',
+      'menu-unduh',
     ],
     canManageSettings: false,
     canManageAccounts: false,
@@ -257,6 +265,8 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
       'kalender-pendidikan',
       'pengumuman',
       'link-terkait',
+      'info-pendidikan-resmi',
+      'menu-unduh',
     ],
     canManageSettings: false,
     canManageAccounts: false,

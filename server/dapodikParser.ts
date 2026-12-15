@@ -536,12 +536,17 @@ export function parseDapodikExcelBuffer(
 
   // Build existing lookup indexes
   const existingByNisn = new Map<string, StudentRecord>();
-  const existingByNipd = new Map<string, StudentRecord>();
+  const existingByNipd = new Map<string, StudentRecord[]>();
   const existingByNameDob = new Map<string, StudentRecord>();
 
   for (const s of existingStudents) {
     if (s.nisn.trim()) existingByNisn.set(s.nisn.trim(), s);
-    if (s.nipd.trim()) existingByNipd.set(s.nipd.trim(), s);
+    if (s.nipd.trim()) {
+      const key = s.nipd.trim();
+      const arr = existingByNipd.get(key) || [];
+      arr.push(s);
+      existingByNipd.set(key, arr);
+    }
     if (s.nama.trim() && s.tanggalLahir.trim()) {
       existingByNameDob.set(
         `${s.nama.trim().toLowerCase()}::${s.tanggalLahir.trim()}`,
@@ -551,7 +556,7 @@ export function parseDapodikExcelBuffer(
   }
 
   // Track duplicates within the uploaded Excel file (across all sheets)
-  const seenFileNisn = new Map<string, number>();
+  const seenFileNisn = new Map<string, { row: number; nama: string }>();
   const seenFileNipd = new Map<string, number>();
   const seenFileNameDob = new Map<string, number>();
 
@@ -708,26 +713,32 @@ export function parseDapodikExcelBuffer(
 
     // Check internal file duplicates
     let fileDuplicateOfRow: number | null = null;
+    const lowerPayloadName = payload.nama.trim().toLowerCase();
     if (payload.nisn) {
       const prev = seenFileNisn.get(payload.nisn);
       if (prev !== undefined) {
-        fileDuplicateOfRow = prev;
-        issues.push(`NISN ganda dengan baris ${prev} pada file ini`);
+        if (prev.nama === lowerPayloadName) {
+          fileDuplicateOfRow = prev.row;
+          issues.push(`NISN ganda dengan baris ${prev.row} pada file ini`);
+        } else {
+          needsReview = true;
+          issues.push(`NISN sama dengan baris ${prev.row} (${prev.nama || '-'}) — tetap diimpor untuk diperiksa`);
+        }
       } else {
-        seenFileNisn.set(payload.nisn, excelRowNum);
+        seenFileNisn.set(payload.nisn, { row: excelRowNum, nama: lowerPayloadName });
       }
     }
     if (payload.nipd) {
       const prev = seenFileNipd.get(payload.nipd);
       if (prev !== undefined) {
-        fileDuplicateOfRow = fileDuplicateOfRow ?? prev;
-        issues.push(`NIPD ganda dengan baris ${prev} pada file ini`);
+        needsReview = true;
+        issues.push(`NIPD ganda dengan baris ${prev} pada file ini (tetap diimpor untuk diperbaiki)`);
       } else {
         seenFileNipd.set(payload.nipd, excelRowNum);
       }
     }
     if (!payload.nisn && !payload.nipd && payload.nama && payload.tanggalLahir) {
-      const key = `${payload.nama.toLowerCase()}::${payload.tanggalLahir}`;
+      const key = `${lowerPayloadName}::${payload.tanggalLahir}`;
       const prev = seenFileNameDob.get(key);
       if (prev !== undefined) {
         fileDuplicateOfRow = prev;
@@ -737,30 +748,37 @@ export function parseDapodikExcelBuffer(
       }
     }
 
-    // Check match with existing database (NISN primary, NIPD fallback)
+    // Check match with existing database (NISN primary; NIPD fallback only when name matches)
     let matchedStudent: StudentRecord | null = null;
     let matchedBy: DapodikPreviewRow['matchedBy'] = null;
 
     const matchNisn = payload.nisn ? existingByNisn.get(payload.nisn) || null : null;
-    const matchNipd = payload.nipd ? existingByNipd.get(payload.nipd) || null : null;
+    const nipdCandidates = payload.nipd ? existingByNipd.get(payload.nipd) || [] : [];
+    const matchNipd =
+      nipdCandidates.find((s) => s.nama.trim().toLowerCase() === lowerPayloadName) || null;
 
-    if (matchNisn && matchNipd && matchNisn.id !== matchNipd.id) {
-      needsReview = true;
-      matchedBy = 'AMBIGU';
-      matchedStudent = matchNisn;
-      issues.push(
-        `NISN cocok dengan "${matchNisn.nama}", tetapi NIPD cocok dengan "${matchNipd.nama}"`
-      );
-    } else if (matchNisn) {
+    if (matchNisn) {
       matchedStudent = matchNisn;
       matchedBy = 'NISN';
+      const otherNipdOwner = nipdCandidates.find((s) => s.id !== matchNisn.id);
+      if (otherNipdOwner) {
+        needsReview = true;
+        issues.push(
+          `NIPD sama dengan "${otherNipdOwner.nama}" (tetap diimpor untuk diperbaiki di aplikasi)`
+        );
+      }
     } else if (matchNipd) {
       matchedStudent = matchNipd;
       matchedBy = 'NIPD';
+    } else if (nipdCandidates.length > 0) {
+      needsReview = true;
+      issues.push(
+        `NIPD sama dengan siswa terdaftar "${nipdCandidates[0].nama}" — tetap diimpor sebagai data baru`
+      );
     } else if (payload.nama && payload.tanggalLahir) {
       const nameDobMatch =
         existingByNameDob.get(
-          `${payload.nama.toLowerCase()}::${payload.tanggalLahir}`
+          `${lowerPayloadName}::${payload.tanggalLahir}`
         ) || null;
       if (nameDobMatch) {
         matchedStudent = nameDobMatch;
@@ -776,7 +794,7 @@ export function parseDapodikExcelBuffer(
     if (fileDuplicateOfRow !== null) {
       status = 'DUPLIKAT_FILE';
       duplicateCount++;
-    } else if (matchedBy === 'AMBIGU' || matchedBy === 'NAMA_TGL_LAHIR') {
+    } else if (matchedBy === 'NAMA_TGL_LAHIR') {
       status = 'PERLU_PERIKSA';
       reviewCount++;
     } else if (matchedStudent) {

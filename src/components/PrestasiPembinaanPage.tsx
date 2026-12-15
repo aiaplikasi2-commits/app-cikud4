@@ -4,10 +4,8 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
-  Download,
   Edit3,
   Loader2,
-  MessageCircle,
   Plus,
   Search,
   Trash2,
@@ -28,10 +26,8 @@ import {
 } from '../lib/studentAffairsApi';
 import { listStudents } from '../lib/studentApi';
 import { listTeachers } from '../lib/teacherApi';
-import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface PrestasiPembinaanPageProps {
   onBack: () => void;
@@ -72,7 +68,6 @@ export const PrestasiPembinaanPage: React.FC<PrestasiPembinaanPageProps> = ({
   const [records, setRecords] = useState<StudentAchievementRecord[]>([]);
   const [students, setStudents] = useState<StudentListItem[]>([]);
   const [teachers, setTeachers] = useState<TeacherListItem[]>([]);
-  const [schoolName, setSchoolName] = useState('');
   const [typeFilter, setTypeFilter] = useState<'ALL' | StudentAchievementType>('ALL');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -86,25 +81,22 @@ export const PrestasiPembinaanPage: React.FC<PrestasiPembinaanPageProps> = ({
 
   const [deleteTarget, setDeleteTarget] = useState<StudentAchievementRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [waPayload, setWaPayload] = useState<WhatsAppSharePayload | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [recRes, stuRes, teaRes, settings] = await Promise.all([
+      const [recRes, stuRes, teaRes] = await Promise.all([
         listStudentAchievements({
           type: typeFilter === 'ALL' ? undefined : typeFilter,
           search: search.trim() || undefined,
         }),
         listStudents(),
         listTeachers().catch(() => ({ teachers: [] as TeacherListItem[] })),
-        loadSchoolSettings(),
       ]);
       setRecords(recRes);
       setStudents(stuRes.students);
       setTeachers(teaRes.teachers);
-      setSchoolName(settings.identity.schoolName || '');
     } catch (err) {
       setError(
         err instanceof Error
@@ -119,6 +111,17 @@ export const PrestasiPembinaanPage: React.FC<PrestasiPembinaanPageProps> = ({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!formOpen && !submitting && !deleteTarget && !deleting) {
+          void loadAll();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadAll, formOpen, submitting, deleteTarget, deleting]);
 
   const stats = useMemo(() => {
     let prestasi = 0;
@@ -199,61 +202,6 @@ export const PrestasiPembinaanPage: React.FC<PrestasiPembinaanPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: 'prestasi-pembinaan-siswa.xlsx',
-      sheets: [
-        {
-          name: 'Prestasi & Pembinaan',
-          title: 'CATATAN PRESTASI DAN PEMBINAAN SISWA',
-          subtitle: schoolName,
-          headers: [
-            'No',
-            'Jenis',
-            'Nama Siswa',
-            'Rombel',
-            'Kategori',
-            'Judul / Kegiatan',
-            'Tingkat',
-            'Capaian / Tindakan',
-            'Tanggal',
-            'Pembina',
-            'Poin',
-          ],
-          rows: records.map((r, idx) => [
-            idx + 1,
-            r.type === 'PRESTASI' ? 'Prestasi' : 'Pembinaan',
-            r.studentNameSnapshot,
-            r.rombelSnapshot,
-            r.category,
-            r.title,
-            LEVEL_LABELS[r.level],
-            r.rankOrAction,
-            r.eventDate,
-            r.coachTeacherName || '-',
-            r.points,
-          ]),
-        },
-      ],
-    });
-  };
-
-  const handleShareWa = () => {
-    setWaPayload({
-      title: 'Rekap Prestasi & Pembinaan Siswa',
-      subtitle: `${records.length} catatan tercatat`,
-      downloadFilename: 'rekap-prestasi-pembinaan',
-      message: formatWhatsAppReport({
-        title: 'REKAP PRESTASI & PEMBINAAN SISWA',
-        schoolName,
-        lines: records.slice(0, 25).map(
-          (r, i) =>
-            `${i + 1}. [${r.type}] ${r.studentNameSnapshot} (${r.rombelSnapshot}) - ${r.title} (${r.rankOrAction || LEVEL_LABELS[r.level]})`
-        ),
-      }),
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5">
@@ -274,24 +222,6 @@ export const PrestasiPembinaanPage: React.FC<PrestasiPembinaanPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={records.length === 0}
-            onClick={handleShareWa}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>WhatsApp</span>
-          </button>
-          <button
-            type="button"
-            disabled={records.length === 0}
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Excel</span>
-          </button>
           {canEdit && (
             <button
               type="button"
@@ -685,12 +615,6 @@ export const PrestasiPembinaanPage: React.FC<PrestasiPembinaanPageProps> = ({
           <span className="font-bold">{deleteTarget?.studentNameSnapshot}</span>?
         </p>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(waPayload)}
-        onClose={() => setWaPayload(null)}
-        payload={waPayload}
-      />
     </div>
   );
 };

@@ -7,9 +7,7 @@ import {
   CheckCheck,
   CheckCircle2,
   Clock,
-  Download,
   ExternalLink,
-  MessageCircle,
   RefreshCw,
   Trash2,
   UserCog,
@@ -27,10 +25,8 @@ import {
   markAllAdminNotificationsRead,
   markAdminNotificationRead,
 } from '../lib/notificationApi';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface AdminNotificationsPageProps {
   onBack: () => void;
@@ -108,7 +104,6 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
   const [filterMode, setFilterMode] = useState<FilterMode>('ALL');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'single'; item: AdminNotificationRecord }
@@ -251,74 +246,8 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
     { id: 'AGENDA_CREATED', label: 'Agenda' },
   ];
 
-  const handleDownloadExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `notifikasi-aktivitas-guru-${new Date().toISOString().slice(0, 10)}.xlsx`,
-      sheets: [
-        {
-          name: 'Notifikasi Aktivitas',
-          title: 'LOG NOTIFIKASI AKTIVITAS GURU & SISWA',
-          subtitle: `Total: ${items.length} | Belum Dibaca: ${unreadCount} | Terfilter: ${filteredItems.length}`,
-          headers: [
-            'No',
-            'Jenis Aktivitas',
-            'Status',
-            'Judul',
-            'Ringkasan',
-            'Pelaku (Guru)',
-            'Username',
-            'Objek Data',
-            'Tanggal Agenda',
-            'Bidang Diubah',
-            'Waktu',
-          ],
-          rows: filteredItems.map((item, idx) => [
-            idx + 1,
-            getTypeMeta(item.type).label,
-            item.readAt ? 'Sudah Dibaca' : 'Belum Dibaca',
-            item.title,
-            item.summary,
-            item.actorName,
-            item.actorUsername || '-',
-            item.targetName || '-',
-            item.eventDate ? formatDateId(item.eventDate) : '-',
-            item.changedFields.join(', ') || '-',
-            formatTimestampId(item.createdAt),
-          ]),
-        },
-      ],
-    });
-    setSuccessMsg('Daftar notifikasi aktivitas berhasil diunduh (.xlsx).');
-  };
-
-  const handleShareWhatsApp = () => {
-    const lines = filteredItems.slice(0, 10).map((item, idx) => {
-      const statusLabel = item.readAt ? 'Dibaca' : 'BARU';
-      return `${idx + 1}. [${statusLabel}] *${item.title}*\n   Oleh: ${item.actorName} · ${formatTimestampId(item.createdAt)}\n   ${item.summary}`;
-    });
-    const message = formatWhatsAppReport({
-      title: 'NOTIFIKASI AKTIVITAS SEKOLAH',
-      subtitle: `Belum Dibaca: ${unreadCount} · Total Pemberitahuan: ${items.length}`,
-      lines: [
-        ...(lines.length > 0
-          ? lines
-          : ['Belum ada notifikasi aktivitas pada filter ini.']),
-        filteredItems.length > 10
-          ? `... dan ${filteredItems.length - 10} notifikasi lainnya.`
-          : '',
-      ],
-      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
-    });
-    setSharePayload({
-      title: 'Bagikan Ringkasan Notifikasi ke WhatsApp',
-      subtitle: `${unreadCount} belum dibaca · ${filteredItems.length} terfilter`,
-      message,
-      downloadFilename: `notifikasi-aktivitas-${new Date().toISOString().slice(0, 10)}`,
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       {/* Header Pusat Notifikasi Admin */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4BAFFF] via-[#1E7CEB] to-[#0F53BD] border border-[#78C7FF]/75 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(15,83,189,0.4)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative z-10 flex items-center gap-3 min-w-0">
@@ -345,25 +274,7 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
           </div>
         </div>
 
-        <div className="relative z-10 w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleDownloadExcel}
-            disabled={loading || bulkBusy}
-            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 disabled:opacity-60 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>Unduh</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleShareWhatsApp}
-            disabled={loading || bulkBusy}
-            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 border border-emerald-300/40 disabled:opacity-60 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>Kirim WA</span>
-          </button>
+        <div className="relative z-10 flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void loadNotifications(false)}
@@ -699,12 +610,6 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
           </div>
         )}
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

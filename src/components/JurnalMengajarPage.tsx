@@ -4,11 +4,9 @@ import {
   ArrowLeft,
   BookOpenCheck,
   CheckCircle2,
-  Download,
   Edit3,
   Loader2,
   Plus,
-  Printer,
   RefreshCw,
   Trash2,
 } from 'lucide-react';
@@ -30,8 +28,8 @@ import {
 } from '../lib/academicApi';
 import { listTeachers } from '../lib/teacherApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface JurnalMengajarPageProps {
   onBack: () => void;
@@ -165,6 +163,17 @@ export const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!formOpen && !verifyTarget && !deleteTarget && !saving) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, formOpen, verifyTarget, deleteTarget, saving]);
 
   const counts = useMemo(() => {
     let verified = 0;
@@ -304,53 +313,8 @@ export const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `jurnal-mengajar-${monthFilter || 'semua'}.xlsx`,
-      sheets: [
-        {
-          name: 'Jurnal Mengajar',
-          title: `JURNAL MENGAJAR HARIAN - ${schoolName || 'SEKOLAH'}`,
-          subtitle: `TA ${academicYear} Semester ${semester}`,
-          headers: [
-            'No',
-            'Tanggal',
-            'Jam Ke',
-            'Rombel',
-            'Mata Pelajaran',
-            'Guru',
-            'Materi Pokok',
-            'Tujuan Pembelajaran',
-            'H',
-            'S',
-            'I',
-            'A',
-            'Refleksi / Tindak Lanjut',
-            'Status',
-          ],
-          rows: journals.map((j, i) => [
-            i + 1,
-            j.date,
-            `${j.periodStart}-${j.periodEnd}`,
-            j.rombel,
-            j.subjectName,
-            j.teacherNameSnapshot,
-            j.topic,
-            j.learningObjective || '-',
-            j.hadirCount,
-            j.sakitCount,
-            j.izinCount,
-            j.alpaCount,
-            [j.reflection, j.followUp].filter(Boolean).join(' | ') || '-',
-            j.status === 'DIVERIFIKASI_KS' ? 'Diverifikasi KS' : 'Tercatat',
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       <div className="print:hidden relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[#2DD4BF] via-[#0D9488] to-[#115E59] border-[#99F6E4]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(13,148,136,0.44)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -372,24 +336,6 @@ export const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={journals.length === 0}
-            onClick={handleExportExcel}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-emerald-700" />
-            Excel
-          </button>
-          <button
-            type="button"
-            disabled={journals.length === 0}
-            onClick={() => window.print()}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] cursor-pointer"
-          >
-            <Printer className="w-4 h-4 text-[#1D63D8]" />
-            Cetak
-          </button>
           {canEdit && (
             <button
               type="button"

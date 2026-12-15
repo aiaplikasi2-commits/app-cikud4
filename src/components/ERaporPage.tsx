@@ -3,12 +3,11 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Download,
   Edit3,
+  Eye,
   FileSpreadsheet,
   Loader2,
   Plus,
-  Printer,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -19,7 +18,7 @@ import type {
 import type { SchoolSemester } from '../types/settings';
 import { fetchRaporList, saveStudentRapor } from '../lib/academicApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
 
 interface ERaporPageProps {
@@ -130,6 +129,17 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!editingRow && !saving) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, editingRow, saving]);
+
   const openEditModal = (row: StudentRaporLiveRow) => {
     setEditingRow(row);
     const existingSubjects = row.rapor?.subjects;
@@ -203,59 +213,6 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `rekap-e-rapor-${selectedRombel || 'rombel'}-${semester}.xlsx`,
-      sheets: [
-        {
-          name: 'Rekap e-Rapor',
-          title: 'REKAPITULASI PENILAIAN e-RAPOR SISWA',
-          subtitle: `${schoolName ? `${schoolName} · ` : ''}Rombel ${selectedRombel} · TA ${academicYear} · Semester ${semester}`,
-          headers: [
-            'No',
-            'NISN / NIPD',
-            'Nama Siswa',
-            'L/P',
-            'Mapel Dinilai',
-            'Rata-rata Akhir',
-            'Hadir',
-            'Sakit',
-            'Izin',
-            'Alpa',
-            'Ekstrakurikuler',
-            'Keputusan',
-          ],
-          rows: rows.map((r, idx) => {
-            const scored = (r.rapor?.subjects || []).filter(
-              (s) => s.finalScore !== null
-            );
-            const avg =
-              scored.length > 0
-                ? (
-                    scored.reduce((acc, s) => acc + (s.finalScore || 0), 0) /
-                    scored.length
-                  ).toFixed(1)
-                : '-';
-            return [
-              idx + 1,
-              `${r.nisn || '-'} / ${r.nipd || '-'}`,
-              r.studentName,
-              r.jk,
-              scored.length,
-              avg,
-              r.attendanceSummary.hadir,
-              r.attendanceSummary.sakit,
-              r.attendanceSummary.izin,
-              r.attendanceSummary.alpa,
-              r.extracurriculars.map((e) => `${e.name} (${e.presentCount}x)`).join(', ') || '-',
-              PROMOTION_LABELS[r.rapor?.promotionStatus || 'BELUM_DITETAPKAN'],
-            ];
-          }),
-        },
-      ],
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5 print:hidden">
@@ -273,18 +230,6 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
               e-Rapor & Penilaian Siswa
             </h1>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={rows.length === 0}
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Leger Excel</span>
-          </button>
         </div>
       </div>
 
@@ -426,7 +371,7 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
                             onClick={() => setPreviewRow(r)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
                           >
-                            <Printer className="w-3.5 h-3.5" />
+                            <Eye className="w-3.5 h-3.5" />
                             <span>Pratinjau</span>
                           </button>
                           {canEdit && (
@@ -647,14 +592,6 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
             >
               Tutup
             </button>
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#17325C] text-white text-xs font-extrabold cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Cetak Lembar Rapor</span>
-            </button>
           </div>
         }
       >
@@ -689,53 +626,55 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
               </div>
             </div>
 
-            <table className="w-full border border-slate-300 border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-100">
-                  <th className="border border-slate-300 py-1.5 px-2">No</th>
-                  <th className="border border-slate-300 py-1.5 px-2 text-left">
-                    Mata Pelajaran
-                  </th>
-                  <th className="border border-slate-300 py-1.5 px-2">Nilai</th>
-                  <th className="border border-slate-300 py-1.5 px-2">Predikat</th>
-                  <th className="border border-slate-300 py-1.5 px-2 text-left">
-                    Capaian Kompetensi
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {(previewRow.rapor?.subjects || []).length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="border border-slate-300 py-3 text-center text-slate-500"
-                    >
-                      Belum ada nilai mata pelajaran diinput.
-                    </td>
+            <div className="overflow-x-auto rounded-lg border border-slate-300">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="border-b border-r border-slate-300 py-1.5 px-2">No</th>
+                    <th className="border-b border-r border-slate-300 py-1.5 px-2 text-left">
+                      Mata Pelajaran
+                    </th>
+                    <th className="border-b border-r border-slate-300 py-1.5 px-2">Nilai</th>
+                    <th className="border-b border-r border-slate-300 py-1.5 px-2">Predikat</th>
+                    <th className="border-b border-slate-300 py-1.5 px-2 text-left">
+                      Capaian Kompetensi
+                    </th>
                   </tr>
-                ) : (
-                  (previewRow.rapor?.subjects || []).map((s, i) => (
-                    <tr key={i}>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center tabular-nums">
-                        {i + 1}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2 font-semibold">
-                        {s.subjectName}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
-                        {s.finalScore ?? '-'}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2 text-center font-bold">
-                        {s.predicate || '-'}
-                      </td>
-                      <td className="border border-slate-300 py-1.5 px-2">
-                        {s.competencyDesc || '-'}
+                </thead>
+                <tbody>
+                  {(previewRow.rapor?.subjects || []).length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="py-3 text-center text-slate-500"
+                      >
+                        Belum ada nilai mata pelajaran diinput.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+                  ) : (
+                    (previewRow.rapor?.subjects || []).map((s, i) => (
+                      <tr key={i} className="border-t border-slate-200">
+                        <td className="border-r border-slate-300 py-1.5 px-2 text-center tabular-nums">
+                          {i + 1}
+                        </td>
+                        <td className="border-r border-slate-300 py-1.5 px-2 font-semibold">
+                          {s.subjectName}
+                        </td>
+                        <td className="border-r border-slate-300 py-1.5 px-2 text-center font-bold tabular-nums">
+                          {s.finalScore ?? '-'}
+                        </td>
+                        <td className="border-r border-slate-300 py-1.5 px-2 text-center font-bold">
+                          {s.predicate || '-'}
+                        </td>
+                        <td className="py-1.5 px-2">
+                          {s.competencyDesc || '-'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div className="border border-slate-300 rounded-lg p-2.5">

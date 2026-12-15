@@ -6,8 +6,6 @@ import {
   CalendarRange,
   ClipboardList,
   FileSpreadsheet,
-  FileText,
-  Printer,
   Sparkles,
 } from 'lucide-react';
 import type { AuthUser, UserRole } from '../types/auth';
@@ -19,30 +17,24 @@ import type {
 } from '../types/attendance';
 import type { TeacherListItem } from '../types/teacher';
 import {
-  downloadAttendanceExcel,
-  downloadMonthlyAttendanceExcel,
-  getAttendanceSheet,
   getExtracurricularOverview,
   getMonthlyAttendance,
   saveHomeroomAssignment,
   saveMonthlyAttendanceChanges,
 } from '../lib/attendanceApi';
-import { generateAttendancePdf } from '../lib/attendancePdf';
 import { listTeachers } from '../lib/teacherApi';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { AbsenSiswaIcon } from './MenuIcons';
 import { DapodikAttendanceGrid } from './attendance/DapodikAttendanceGrid';
 import { ExtracurricularAttendanceTab } from './attendance/ExtracurricularAttendanceTab';
 import { PeriodRecapTab } from './attendance/PeriodRecapTab';
-import { AttendancePrintCenterTab } from './attendance/AttendancePrintCenterTab';
 
 export type AttendanceSubmenuId =
   | 'KELAS'
   | 'EKSTRAKURIKULER'
   | 'REKAP_BULANAN'
   | 'REKAP_SEMESTER'
-  | 'REKAP_TAHUNAN'
-  | 'CETAK';
+  | 'REKAP_TAHUNAN';
 
 const SUBMENU_ITEMS: Array<{
   id: AttendanceSubmenuId;
@@ -54,7 +46,6 @@ const SUBMENU_ITEMS: Array<{
   { id: 'REKAP_BULANAN', label: 'Rekap Absensi Bulanan', icon: CalendarDays },
   { id: 'REKAP_SEMESTER', label: 'Rekap Absensi Semester', icon: CalendarRange },
   { id: 'REKAP_TAHUNAN', label: 'Rekap Absensi Tahunan', icon: FileSpreadsheet },
-  { id: 'CETAK', label: 'Laporan dan Cetak Absensi', icon: Printer },
 ];
 
 function getTodayJakartaIso(): string {
@@ -103,7 +94,6 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
       (isGuru && !assignedClass ? 'EKSTRAKURIKULER' : 'KELAS')
   );
   const [month, setMonth] = useState(() => todayIso.slice(0, 7));
-  const [quickDate, setQuickDate] = useState(() => todayIso);
   const [schoolDaysMode, setSchoolDaysMode] = useState<MonthlySchoolDaysMode>('5');
   const [selectedRombel, setSelectedRombel] = useState(assignedClass || '');
 
@@ -119,9 +109,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   const [classError, setClassError] = useState<string | null>(null);
   const [teachers, setTeachers] = useState<TeacherListItem[]>([]);
   const [hasSupervisedEkskul, setHasSupervisedEkskul] = useState(false);
-  const [exportingDaily, setExportingDaily] = useState(false);
 
-  const paperSize = settings?.identity.paperSize || 'A4';
   const defaultAcademicYear =
     settings?.identity.academicYear ||
     classMonthlyData?.context.academicYear ||
@@ -192,43 +180,11 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
     );
   }, [activeSubmenu, loadClassMonthly]);
 
-  const handleExportDailySheet = async (kind: 'EXCEL' | 'PDF') => {
-    const rombel =
-      classMonthlyData?.selectedRombel || selectedRombel || assignedClass;
-    if (!rombel || !quickDate) return;
-    setExportingDaily(true);
-    try {
-      if (kind === 'EXCEL') {
-        await downloadAttendanceExcel({
-          rombel,
-          date: quickDate,
-          ketMode: 'STATUS_KET',
-        });
-      } else {
-        const sheet = await getAttendanceSheet({ rombel, date: quickDate });
-        generateAttendancePdf({
-          context: sheet.context,
-          rombel: sheet.selectedRombel,
-          date: sheet.date,
-          waliKelas: sheet.waliKelas,
-          students: sheet.students,
-          ketMode: 'STATUS_KET',
-        });
-      }
-    } catch (err) {
-      setClassError(
-        err instanceof Error ? err.message : 'Gagal mengekspor daftar hadir harian.'
-      );
-    } finally {
-      setExportingDaily(false);
-    }
-  };
-
   const teacherWithoutClassOnly =
     isGuru && !assignedClass && !hasSupervisedEkskul;
 
   return (
-    <div className="py-5 sm:py-7 space-y-5">
+    <div className="space-y-5">
       {/* Header */}
       <div className="print-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -255,7 +211,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
         </div>
       </div>
 
-      {/* 6 Submenu Navigation */}
+      {/* 5 Submenu Navigation */}
       <nav
         aria-label="Submenu Absensi Siswa"
         className="print-hidden rounded-2xl bg-white border border-slate-200/90 p-2 shadow-xs overflow-x-auto"
@@ -344,7 +300,6 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
               }))}
               canManageAllTargets={allowManageAll}
               teachers={teachers}
-              paperSize={paperSize}
               onSaveHomeroom={saveHomeroomAssignment}
               onSaveChanges={async (
                 changes: Array<{
@@ -362,55 +317,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                   changes,
                 });
               }}
-              onDownloadExcel={async ({ includeRecap }) => {
-                const targetRombel =
-                  classMonthlyData?.selectedRombel ||
-                  selectedRombel ||
-                  assignedClass;
-                await downloadMonthlyAttendanceExcel({
-                  rombel: targetRombel,
-                  month,
-                  schoolDays: schoolDaysMode,
-                  includeRecap,
-                  paperSize,
-                });
-              }}
               onRefresh={loadClassMonthly}
-              extraControls={
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-bold text-[#17325C]">
-                      Lembar Harian (1 Tanggal):
-                    </span>
-                    <input
-                      type="date"
-                      value={quickDate}
-                      onChange={(e) => setQuickDate(e.target.value)}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={exportingDaily || !classMonthlyData}
-                      onClick={() => void handleExportDailySheet('EXCEL')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 cursor-pointer"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Excel Harian
-                    </button>
-                    <button
-                      type="button"
-                      disabled={exportingDaily || !classMonthlyData}
-                      onClick={() => void handleExportDailySheet('PDF')}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-[#17325C] cursor-pointer"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-rose-600" />
-                      PDF Harian
-                    </button>
-                  </div>
-                </div>
-              }
             />
           )}
         </>
@@ -422,7 +329,6 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           onMonthChange={setMonth}
           schoolDaysMode={schoolDaysMode}
           onSchoolDaysModeChange={setSchoolDaysMode}
-          paperSize={paperSize}
         />
       )}
 
@@ -435,7 +341,6 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           onSchoolDaysModeChange={setSchoolDaysMode}
           defaultAcademicYear={defaultAcademicYear}
           defaultSemester={defaultSemester}
-          paperSize={paperSize}
           assignedClass={assignedClass}
           userRole={isGuru ? 'GURU' : 'OPERATOR'}
         />
@@ -450,7 +355,6 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           onSchoolDaysModeChange={setSchoolDaysMode}
           defaultAcademicYear={defaultAcademicYear}
           defaultSemester={defaultSemester}
-          paperSize={paperSize}
           assignedClass={assignedClass}
           userRole={isGuru ? 'GURU' : 'OPERATOR'}
         />
@@ -465,20 +369,6 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           onSchoolDaysModeChange={setSchoolDaysMode}
           defaultAcademicYear={defaultAcademicYear}
           defaultSemester={defaultSemester}
-          paperSize={paperSize}
-          assignedClass={assignedClass}
-          userRole={isGuru ? 'GURU' : 'OPERATOR'}
-        />
-      )}
-
-      {activeSubmenu === 'CETAK' && (
-        <AttendancePrintCenterTab
-          month={month}
-          onMonthChange={setMonth}
-          schoolDaysMode={schoolDaysMode}
-          defaultAcademicYear={defaultAcademicYear}
-          defaultSemester={defaultSemester}
-          defaultPaperSize={paperSize}
           assignedClass={assignedClass}
           userRole={isGuru ? 'GURU' : 'OPERATOR'}
         />

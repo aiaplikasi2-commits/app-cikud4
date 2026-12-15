@@ -74,6 +74,8 @@ interface DapodikIdMap {
 }
 
 interface StoredDapodikConnection {
+  connectionName: string;
+  appServerIp: string;
   connectionMode: DapodikConnectionMode;
   useBridgeRelay: boolean;
   host: string;
@@ -484,7 +486,7 @@ function describeFetchError(
     '';
   const radminHint =
     mode === 'RADMIN_VPN' || isLikelyRadminVpnIp(host)
-      ? `IP Radmin VPN (${host}:${port}) tidak dapat dijangkau langsung dari server cloud ini karena server belum terhubung ke jaringan Radmin VPN. Jalankan aplikasi di PC/VPS yang terpasang Radmin VPN (seperti e-Rapor), atau aktifkan opsi "Teruskan lewat PC yang login Radmin VPN" menggunakan agen bridge.`
+      ? `IP Radmin VPN (${host}:${port}) tidak dapat dijangkau langsung dari server cloud karena server cloud tidak berada di dalam jaringan Radmin VPN. Untuk koneksi langsung seperti e-Rapor, jalankan aplikasi ini di PC/VPS yang login Radmin VPN, atau gunakan IP/domain publik yang diteruskan ke port ${port} komputer Dapodik.`
       : null;
 
   if (msg.includes('AbortError') || msg.toLowerCase().includes('aborted')) {
@@ -496,13 +498,13 @@ function describeFetchError(
   if (code === 'ECONNREFUSED' || msg.includes('ECONNREFUSED')) {
     return (
       radminHint ||
-      `Koneksi ditolak di ${host}:${port}. Jika aplikasi berjalan online dan Dapodik di komputer lokal, gunakan mode Local Bridge atau Radmin VPN Relay.`
+      `Koneksi ditolak di ${host}:${port}. Pastikan aplikasi Dapodik aktif, port ${port} terbuka, dan IP tersebut dapat dijangkau dari server aplikasi.`
     );
   }
   if (code === 'ETIMEDOUT' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') {
     return (
       radminHint ||
-      `Komputer Dapodik (${host}:${port}) tidak dapat dijangkau langsung dari server. Gunakan mode Radmin VPN Relay atau Local Bridge.`
+      `Komputer Dapodik (${host}:${port}) tidak dapat dijangkau dari server ini. Pastikan server aplikasi berada satu jaringan/Radmin VPN dengan Dapodik atau gunakan alamat publik ke port ${port}.`
     );
   }
   return msg || `Gagal terhubung ke Web Service Dapodik (${host}:${port}).`;
@@ -529,6 +531,8 @@ export function createDapodikSyncStore(
   function createEmptyState(): DapodikPersistedState {
     return {
       connection: {
+        connectionName: 'Koneksi Dapodik',
+        appServerIp: 'localhost',
         connectionMode: 'RADMIN_VPN',
         useBridgeRelay: false,
         host: '127.0.0.1',
@@ -570,6 +574,14 @@ export function createDapodikSyncStore(
       const map = (parsed.idMap || {}) as Partial<DapodikIdMap>;
       return {
         connection: {
+          connectionName:
+            typeof conn.connectionName === 'string' && conn.connectionName.trim()
+              ? conn.connectionName.trim()
+              : 'Koneksi Dapodik',
+          appServerIp:
+            typeof conn.appServerIp === 'string' && conn.appServerIp.trim()
+              ? conn.appServerIp.trim()
+              : 'localhost',
           connectionMode: sanitizeConnectionMode(conn.connectionMode),
           useBridgeRelay: Boolean(conn.useBridgeRelay),
           host: typeof conn.host === 'string' && conn.host ? conn.host : '127.0.0.1',
@@ -631,6 +643,8 @@ export function createDapodikSyncStore(
 
   function toPublicConnection(conn: StoredDapodikConnection): DapodikConnectionStatus {
     return {
+      connectionName: conn.connectionName || 'Koneksi Dapodik',
+      appServerIp: conn.appServerIp || 'localhost',
       connectionMode: conn.connectionMode,
       useBridgeRelay: Boolean(conn.useBridgeRelay),
       host: conn.host,
@@ -669,6 +683,14 @@ export function createDapodikSyncStore(
     const host = sanitizeHostInput(input.host);
     const port = sanitizePortInput(input.port);
     const npsn = sanitizeNpsnInput(input.npsn);
+    const connectionName =
+      cleanStr(input.connectionName, 80) ||
+      state.connection.connectionName ||
+      'Koneksi Dapodik';
+    const appServerIp =
+      cleanStr(input.appServerIp, 120) ||
+      state.connection.appServerIp ||
+      'localhost';
     const mode = sanitizeConnectionMode(input.connectionMode);
     const useBridgeRelay =
       mode === 'LOCAL_BRIDGE'
@@ -695,6 +717,8 @@ export function createDapodikSyncStore(
 
     state.connection = {
       ...state.connection,
+      connectionName,
+      appServerIp,
       connectionMode: mode,
       useBridgeRelay,
       host,
@@ -713,11 +737,12 @@ export function createDapodikSyncStore(
     const state = readState();
     state.connection = {
       ...state.connection,
+      npsn: '',
       token: '',
       connected: false,
       lastTestedAt: new Date().toISOString(),
       lastTestOk: null,
-      lastTestMessage: 'Koneksi Dapodik diputuskan dan token dihapus dari penyimpanan server.',
+      lastTestMessage: 'Koneksi Dapodik dihapus.',
       updatedAt: new Date().toISOString(),
     };
     writeStateAtomic(state);
@@ -1704,10 +1729,15 @@ void runLoop();
 
     const studentById = new Map(existingStudents.map((s) => [s.id, s]));
     const studentByNisn = new Map<string, StudentRecord>();
-    const studentByNipd = new Map<string, StudentRecord>();
+    const studentByNipd = new Map<string, StudentRecord[]>();
     for (const s of existingStudents) {
       if (s.nisn.trim()) studentByNisn.set(s.nisn.trim(), s);
-      if (s.nipd.trim()) studentByNipd.set(s.nipd.trim(), s);
+      if (s.nipd.trim()) {
+        const key = s.nipd.trim();
+        const arr = studentByNipd.get(key) || [];
+        arr.push(s);
+        studentByNipd.set(key, arr);
+      }
     }
 
     const userById = new Map(existingUsers.map((u) => [u.id, u]));
@@ -2041,14 +2071,17 @@ void runLoop();
           const mappedId = state.idMap.students[s.externalId] || null;
           let existing = mappedId ? studentById.get(mappedId) : undefined;
           if (!existing && nisn) existing = studentByNisn.get(nisn);
-          if (!existing && nipd) existing = studentByNipd.get(nipd);
+          if (!existing && nipd) {
+            const lowerName = nama.toLowerCase();
+            existing = (studentByNipd.get(nipd) || []).find(
+              (st) => st.nama.trim().toLowerCase() === lowerName
+            );
+          }
 
           if (existing) {
             const nisnConflict =
               nisn && studentByNisn.has(nisn) && studentByNisn.get(nisn)?.id !== existing.id;
-            const nipdConflict =
-              nipd && studentByNipd.has(nipd) && studentByNipd.get(nipd)?.id !== existing.id;
-            if (nisnConflict || nipdConflict) {
+            if (nisnConflict) {
               items.push({
                 key: `PESERTA_DIDIK:${s.externalId}`,
                 dataset: 'PESERTA_DIDIK',
@@ -2059,9 +2092,7 @@ void runLoop();
                 status: 'GAGAL',
                 matchedInternalId: existing.id,
                 changedFields: [],
-                reason: nisnConflict
-                  ? `NISN ${nisn} sudah digunakan siswa lain di database.`
-                  : `NIPD ${nipd} sudah digunakan siswa lain di database.`,
+                reason: `NISN ${nisn} sudah digunakan siswa lain di database.`,
               });
               continue;
             }
@@ -2125,27 +2156,18 @@ void runLoop();
               changedFields: changes,
             });
           } else {
-            if (!nisn && !nipd && !nik) {
-              items.push({
-                key: `PESERTA_DIDIK:${s.externalId}`,
-                dataset: 'PESERTA_DIDIK',
-                externalId: s.externalId,
-                displayName: nama,
-                identifierLabel: 'Tanpa NISN/NIPD/NIK',
-                secondaryLabel: cleanStr(s.payload.rombelSaatIni, 80) || '-',
-                status: 'GAGAL',
-                matchedInternalId: null,
-                changedFields: [],
-                reason: 'NISN, NIPD, dan NIK kosong sehingga identitas unik tidak dapat dipastikan.',
-              });
-              continue;
-            }
             items.push({
               key: `PESERTA_DIDIK:${s.externalId}`,
               dataset: 'PESERTA_DIDIK',
               externalId: s.externalId,
               displayName: nama,
-              identifierLabel: nisn ? `NISN ${nisn}` : nipd ? `NIPD ${nipd}` : `NIK ${nik}`,
+              identifierLabel: nisn
+                ? `NISN ${nisn}`
+                : nipd
+                  ? `NIPD ${nipd}`
+                  : nik
+                    ? `NIK ${nik}`
+                    : 'Tanpa NISN/NIPD/NIK',
               secondaryLabel: cleanStr(s.payload.rombelSaatIni, 80) || '-',
               status: 'BARU',
               matchedInternalId: null,

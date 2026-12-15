@@ -6,12 +6,8 @@ import {
   ArrowRightLeft,
   ArrowUpRight,
   CheckCircle2,
-  Download,
-  FileSpreadsheet,
-  MessageCircle,
   Pencil,
   Plus,
-  Printer,
   RefreshCw,
   RotateCcw,
   Save,
@@ -33,7 +29,6 @@ import {
 import {
   createManualMutation,
   deleteMutationRecord,
-  downloadMutationsExcel,
   fetchMutations,
   previewNextNipd,
   restoreStudentFromMutation,
@@ -42,7 +37,6 @@ import {
 } from '../lib/mutationApi';
 import { fetchValidationReport, previewStandardNipd } from '../lib/nipdValidationApi';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
-import { generateMutationPdf } from '../lib/mutationPdf';
 import {
   formatCityTitleCase,
   formatIndonesianFullDate,
@@ -51,9 +45,7 @@ import {
   syncStandardLetterNumberDate,
 } from '../lib/letterHelpers';
 import { resolveAssetUrl } from '../lib/authApi';
-import { formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface StudentMutationPageProps {
   userRole: UserRole;
@@ -150,8 +142,6 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
   // Feedback
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [exportingExcel, setExportingExcel] = useState(false);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   // Form Modal
   const [formOpen, setFormOpen] = useState(false);
@@ -482,85 +472,12 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
     }
   };
 
-  const handleDownloadPdf = () => {
-    try {
-      generateMutationPdf({
-        settings,
-        items,
-        summary,
-        filterLabel,
-        activeTab: activeTab === 'MASUK' || activeTab === 'KELUAR' ? activeTab : 'ALL',
-      });
-      setSuccessMsg('Laporan PDF mutasi siswa berhasil diunduh.');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal membuat file PDF mutasi.'
-      );
-    }
-  };
-
-  const handleDownloadExcel = async () => {
-    setExportingExcel(true);
-    setErrorMsg(null);
-    try {
-      await downloadMutationsExcel({
-        type: activeTab === 'MASUK' || activeTab === 'KELUAR' ? activeTab : 'ALL',
-        startDate,
-        endDate,
-        academicYear: academicYearFilter,
-        targetClass: classFilter,
-        search: searchQuery,
-      });
-      setSuccessMsg('Laporan Excel mutasi siswa berhasil diunduh.');
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengunduh Excel mutasi.'
-      );
-    } finally {
-      setExportingExcel(false);
-    }
-  };
-
-  const handleShareWhatsApp = () => {
-    const previewRows = items.slice(0, 12).map((item, idx) => {
-      const jenis = item.mutationType === 'MASUK' ? 'MASUK' : 'KELUAR';
-      const tgl = formatIndonesianFullDate(item.mutationDate) || item.mutationDate || '-';
-      const sekolah =
-        item.mutationType === 'MASUK' ? item.originSchool : item.destinationSchool;
-      return `${idx + 1}. [${jenis}] ${item.studentName} | NIPD: ${item.nipd || '-'} | Kelas: ${item.targetClass || '-'} | ${tgl}${sekolah ? ` (${sekolah})` : ''}`;
-    });
-
-    const message = formatWhatsAppReport({
-      title: 'REKAP MUTASI SISWA KELUAR MASUK',
-      schoolName: settings.identity.schoolName,
-      subtitle: `Filter: ${filterLabel}`,
-      lines: [
-        `Total Mutasi: ${summary.totalAll} (Masuk: ${summary.totalMasuk}, Keluar: ${summary.totalKeluar})`,
-        `Sesuai Filter: ${items.length} data (Masuk: ${masukItems.length}, Keluar: ${keluarItems.length})`,
-        '',
-        previewRows.length > 0
-          ? '*Daftar Mutasi Terbaru:*'
-          : 'Belum ada data mutasi pada filter ini.',
-        ...previewRows,
-        items.length > 12 ? `... dan ${items.length - 12} data lainnya.` : '',
-      ],
-      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
-    });
-
-    setSharePayload({
-      title: 'Bagikan Rekap Mutasi Siswa ke WhatsApp',
-      subtitle: `${items.length} data mutasi (${filterLabel})`,
-      message,
-      downloadFilename: `rekap-mutasi-siswa-${getTodayIsoDate()}`,
-    });
-  };
-
   const showMasukSection = activeTab === 'ALL' || activeTab === 'MASUK';
   const showKeluarSection = activeTab === 'ALL' || activeTab === 'KELUAR';
   const kopUrl = resolveAssetUrl(settings.files.kop?.url);
 
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       {/* Header Utama */}
       <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F766E] via-[#0D5C75] to-[#0B3B60] border border-teal-300/40 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(11,59,96,0.42)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative z-10 flex items-center gap-3 min-w-0">
@@ -707,45 +624,6 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
           })}
         </div>
 
-        {activeTab !== 'NIPD' && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-xs font-bold text-slate-700 cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4" />
-              Cetak
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-3.5 py-2 text-xs font-bold text-rose-800 cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-4 h-4" />
-              Unduh PDF
-            </button>
-            <button
-              type="button"
-              disabled={exportingExcel}
-              onClick={() => {
-                void handleDownloadExcel();
-              }}
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-            >
-              <FileSpreadsheet className="w-4 h-4" />
-              {exportingExcel ? 'Mengunduh...' : 'Unduh Excel'}
-            </button>
-            <button
-              type="button"
-              onClick={handleShareWhatsApp}
-              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-2 text-xs font-bold text-emerald-800 cursor-pointer whitespace-nowrap"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Bagikan WA
-            </button>
-          </div>
-        )}
       </div>
 
       {activeTab === 'NIPD' && isOperator ? (
@@ -1745,12 +1623,6 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
           </p>
         )}
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

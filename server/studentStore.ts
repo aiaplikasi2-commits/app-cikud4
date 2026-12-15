@@ -918,7 +918,7 @@ export function createStudentStore(storageDir: string) {
     // Index current students for sequential conflict-safe updates
     const byId = new Map<string, number>();
     const byNisn = new Map<string, number>();
-    const byNipd = new Map<string, number>();
+    const byNipd = new Map<string, number[]>();
 
     const rebuildIndexes = () => {
       byId.clear();
@@ -927,7 +927,12 @@ export function createStudentStore(storageDir: string) {
       all.forEach((s, idx) => {
         byId.set(s.id, idx);
         if (s.nisn.trim()) byNisn.set(s.nisn.trim(), idx);
-        if (s.nipd.trim()) byNipd.set(s.nipd.trim(), idx);
+        if (s.nipd.trim()) {
+          const nipdKey = s.nipd.trim();
+          const list = byNipd.get(nipdKey) || [];
+          list.push(idx);
+          byNipd.set(nipdKey, list);
+        }
       });
     };
     rebuildIndexes();
@@ -949,7 +954,7 @@ export function createStudentStore(storageDir: string) {
           continue;
         }
 
-        // Duplicate within the same Excel file is never inserted automatically unless explicitly skipped
+        // Duplicate within the same Excel file is never inserted automatically unless explicitly overridden
         if (preview.status === 'DUPLIKAT_FILE' && override === 'AUTO') {
           skippedCount++;
           continue;
@@ -964,32 +969,13 @@ export function createStudentStore(storageDir: string) {
           continue;
         }
 
-        if (!payload.nisn && !payload.nipd) {
-          failures.push({
-            rowNumber: rowNum,
-            nama: labelName,
-            reason: 'NISN dan NIPD keduanya kosong sehingga identitas tidak dapat diverifikasi.',
-          });
-          continue;
-        }
-
-        // Determine live match in current working list
+        // Determine live match in current working list (match NIPD only when student name also matches)
+        const normalizedName = payload.nama.trim().toLowerCase();
         const nisnIdx = payload.nisn ? byNisn.get(payload.nisn) : undefined;
-        const nipdIdx = payload.nipd ? byNipd.get(payload.nipd) : undefined;
-
-        if (
-          nisnIdx !== undefined &&
-          nipdIdx !== undefined &&
-          nisnIdx !== nipdIdx &&
-          override === 'AUTO'
-        ) {
-          failures.push({
-            rowNumber: rowNum,
-            nama: labelName,
-            reason: 'Konflik identitas: NISN dan NIPD cocok dengan dua siswa yang berbeda.',
-          });
-          continue;
-        }
+        const nipdIndices = payload.nipd ? byNipd.get(payload.nipd) || [] : [];
+        const nipdIdx = nipdIndices.find(
+          (idx) => all[idx].nama.trim().toLowerCase() === normalizedName
+        );
 
         let targetIdx: number | undefined =
           nisnIdx !== undefined ? nisnIdx : nipdIdx;
@@ -999,7 +985,14 @@ export function createStudentStore(storageDir: string) {
           preview.matchedStudentId &&
           byId.has(preview.matchedStudentId)
         ) {
-          targetIdx = byId.get(preview.matchedStudentId);
+          const previewIdx = byId.get(preview.matchedStudentId);
+          if (
+            previewIdx !== undefined &&
+            (preview.matchedBy !== 'NIPD' ||
+              all[previewIdx].nama.trim().toLowerCase() === normalizedName)
+          ) {
+            targetIdx = previewIdx;
+          }
         }
 
         // Handle existing match according to conflictMode / override
@@ -1008,7 +1001,7 @@ export function createStudentStore(storageDir: string) {
             failures.push({
               rowNumber: rowNum,
               nama: labelName,
-              reason: 'Tidak dapat menambah sebagai siswa baru karena NISN/NIPD sudah ada.',
+              reason: 'Tidak dapat menambah sebagai siswa baru karena data siswa sudah ada.',
             });
             continue;
           }
@@ -1023,7 +1016,7 @@ export function createStudentStore(storageDir: string) {
           }
 
           const existing = all[targetIdx];
-          // Ensure updating does not collide with another student's NISN/NIPD
+          // Ensure updating does not collide with another student's NISN
           if (
             payload.nisn &&
             byNisn.has(payload.nisn) &&
@@ -1033,18 +1026,6 @@ export function createStudentStore(storageDir: string) {
               rowNumber: rowNum,
               nama: labelName,
               reason: 'NISN bertabrakan dengan data siswa lain.',
-            });
-            continue;
-          }
-          if (
-            payload.nipd &&
-            byNipd.has(payload.nipd) &&
-            byNipd.get(payload.nipd) !== targetIdx
-          ) {
-            failures.push({
-              rowNumber: rowNum,
-              nama: labelName,
-              reason: 'NIPD bertabrakan dengan data siswa lain.',
             });
             continue;
           }
@@ -1478,7 +1459,7 @@ export function createStudentStore(storageDir: string) {
     const all = readAll();
     const byId = new Map<string, number>();
     const byNisn = new Map<string, number>();
-    const byNipd = new Map<string, number>();
+    const byNipd = new Map<string, number[]>();
 
     const rebuildIndexes = () => {
       byId.clear();
@@ -1487,7 +1468,12 @@ export function createStudentStore(storageDir: string) {
       all.forEach((s, idx) => {
         byId.set(s.id, idx);
         if (s.nisn.trim()) byNisn.set(s.nisn.trim(), idx);
-        if (s.nipd.trim()) byNipd.set(s.nipd.trim(), idx);
+        if (s.nipd.trim()) {
+          const nipdKey = s.nipd.trim();
+          const list = byNipd.get(nipdKey) || [];
+          list.push(idx);
+          byNipd.set(nipdKey, list);
+        }
       });
     };
     rebuildIndexes();
@@ -1509,6 +1495,7 @@ export function createStudentStore(storageDir: string) {
         continue;
       }
 
+      const normalizedName = incoming.nama.trim().toLowerCase();
       let targetIdx: number | undefined =
         item.targetStudentId && byId.has(item.targetStudentId)
           ? byId.get(item.targetStudentId)
@@ -1517,8 +1504,11 @@ export function createStudentStore(storageDir: string) {
       if (targetIdx === undefined && incoming.nisn && byNisn.has(incoming.nisn)) {
         targetIdx = byNisn.get(incoming.nisn);
       }
-      if (targetIdx === undefined && incoming.nipd && byNipd.has(incoming.nipd)) {
-        targetIdx = byNipd.get(incoming.nipd);
+      if (targetIdx === undefined && incoming.nipd) {
+        const nipdCandidates = byNipd.get(incoming.nipd) || [];
+        targetIdx = nipdCandidates.find(
+          (idx) => all[idx].nama.trim().toLowerCase() === normalizedName
+        );
       }
 
       if (targetIdx !== undefined) {
@@ -1531,17 +1521,6 @@ export function createStudentStore(storageDir: string) {
           failures.push({
             name: label,
             reason: `NISN ${incoming.nisn} bentrok dengan data siswa lain di database.`,
-          });
-          continue;
-        }
-        if (
-          incoming.nipd &&
-          byNipd.has(incoming.nipd) &&
-          byNipd.get(incoming.nipd) !== targetIdx
-        ) {
-          failures.push({
-            name: label,
-            reason: `NIPD ${incoming.nipd} bentrok dengan data siswa lain di database.`,
           });
           continue;
         }
@@ -1589,14 +1568,6 @@ export function createStudentStore(storageDir: string) {
         rebuildIndexes();
         updatedStudentIds.push(existing.id);
         updatedCount++;
-        continue;
-      }
-
-      if (!incoming.nisn && !incoming.nipd && !incoming.nik) {
-        failures.push({
-          name: label,
-          reason: 'NISN, NIPD, dan NIK kosong sehingga identitas unik siswa tidak valid.',
-        });
         continue;
       }
 

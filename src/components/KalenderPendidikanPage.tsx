@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
-  Download,
   Edit3,
   Loader2,
   Plus,
@@ -22,8 +21,8 @@ import {
   updateCalendarEvent,
 } from '../lib/calendarApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface KalenderPendidikanPageProps {
   onBack: () => void;
@@ -68,7 +67,6 @@ export const KalenderPendidikanPage: React.FC<KalenderPendidikanPageProps> = ({
   const [semesterFilter, setSemesterFilter] = useState<string>('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | EduCalendarCategory>('ALL');
   const [monthFilter, setMonthFilter] = useState('');
-  const [schoolName, setSchoolName] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -87,9 +85,6 @@ export const KalenderPendidikanPage: React.FC<KalenderPendidikanPageProps> = ({
       .then((s) => {
         if (s.identity.academicYear?.trim()) {
           setAcademicYear(s.identity.academicYear.trim());
-        }
-        if (s.identity.schoolName?.trim()) {
-          setSchoolName(s.identity.schoolName.trim());
         }
       })
       .catch(() => {});
@@ -118,6 +113,17 @@ export const KalenderPendidikanPage: React.FC<KalenderPendidikanPageProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!formOpen && !saving && !deleteTarget && !deleting) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, formOpen, saving, deleteTarget, deleting]);
 
   const counts = useMemo(() => {
     return {
@@ -198,39 +204,6 @@ export const KalenderPendidikanPage: React.FC<KalenderPendidikanPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `kalender-pendidikan-${academicYear.replace(/\//g, '-')}.xlsx`,
-      sheets: [
-        {
-          name: 'Kalender Pendidikan',
-          title: 'KALENDER PENDIDIKAN SEKOLAH',
-          subtitle: `${schoolName ? `${schoolName} · ` : ''}TA ${academicYear}`,
-          headers: [
-            'No',
-            'Tanggal Mulai',
-            'Tanggal Selesai',
-            'Kategori',
-            'Semester',
-            'Judul Kegiatan',
-            'Sinkron Agenda Harian',
-            'Keterangan',
-          ],
-          rows: events.map((ev, idx) => [
-            idx + 1,
-            ev.startDate,
-            ev.endDate || ev.startDate,
-            CATEGORY_META[ev.category].label,
-            ev.semester,
-            ev.title,
-            ev.syncToAgenda ? 'Ya' : 'Tidak',
-            ev.description,
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5">
@@ -251,15 +224,6 @@ export const KalenderPendidikanPage: React.FC<KalenderPendidikanPageProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={events.length === 0}
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Excel</span>
-          </button>
           {canEdit && (
             <button
               type="button"

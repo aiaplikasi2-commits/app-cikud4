@@ -10,7 +10,6 @@ import {
   Users,
 } from 'lucide-react';
 import type {
-  AttendancePaperSize,
   AttendanceStudentEntry,
   ExtracurricularActivity,
   ExtracurricularOverviewResponse,
@@ -20,7 +19,6 @@ import type {
 import {
   createExtracurricular,
   deleteExtracurricular,
-  downloadExtracurricularMonthlyExcel,
   getExtracurricularMonthlyAttendance,
   getExtracurricularOverview,
   saveExtracurricularMonthlyAttendance,
@@ -34,7 +32,6 @@ interface ExtracurricularAttendanceTabProps {
   onMonthChange: (nextMonth: string) => void;
   schoolDaysMode: MonthlySchoolDaysMode;
   onSchoolDaysModeChange: (nextMode: MonthlySchoolDaysMode) => void;
-  paperSize?: AttendancePaperSize;
 }
 
 export const ExtracurricularAttendanceTab: React.FC<
@@ -44,7 +41,6 @@ export const ExtracurricularAttendanceTab: React.FC<
   onMonthChange,
   schoolDaysMode,
   onSchoolDaysModeChange,
-  paperSize,
 }) => {
   const [overview, setOverview] = useState<ExtracurricularOverviewResponse | null>(
     null
@@ -359,7 +355,6 @@ export const ExtracurricularAttendanceTab: React.FC<
             label: `${a.name} (${a.memberStudentIds.length} peserta)`,
           }))}
           canManageAllTargets={Boolean(overview?.canManageMaster)}
-          paperSize={paperSize}
           onSaveChanges={async (
             changes: Array<{
               date: string;
@@ -370,16 +365,6 @@ export const ExtracurricularAttendanceTab: React.FC<
             await saveExtracurricularMonthlyAttendance({
               ekskulId: selectedEkskulId,
               changes,
-            });
-          }}
-          onDownloadExcel={async ({ includeRecap }) => {
-            if (!selectedEkskulId) return;
-            await downloadExtracurricularMonthlyExcel({
-              ekskulId: selectedEkskulId,
-              ekskulName: selectedActivity?.name,
-              month,
-              schoolDays: schoolDaysMode,
-              includeRecap,
             });
           }}
           onRefresh={loadSheet}

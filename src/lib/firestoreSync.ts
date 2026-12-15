@@ -153,6 +153,12 @@ import {
   type RolePermissionMatrix,
   type RolePermissionProfile,
 } from '../types/rolePermissions';
+import type {
+  OfficialEduInfoItem,
+  OfficialEduInfoStoreSnapshot,
+  OfficialRefreshRunRecord,
+  OfficialSchedulerConfig,
+} from '../types/officialEduInfo';
 import { notifyAppDataUpdated } from './liveSync';
 import {
   ALLOWED_CLOUD_ADMIN_EMAIL,
@@ -198,6 +204,7 @@ const ACADEMIC_DATA_COL_PATH = `schools/${SCHOOL_ID}/academicData`;
 const STUDENT_AFFAIRS_COL_PATH = `schools/${SCHOOL_ID}/studentAffairs`;
 const EDU_CALENDAR_COL_PATH = `schools/${SCHOOL_ID}/eduCalendar`;
 const ROLE_PERMISSIONS_COL_PATH = `schools/${SCHOOL_ID}/rolePermissions`;
+const OFFICIAL_EDU_INFO_COL_PATH = `schools/${SCHOOL_ID}/officialEduInfo`;
 const HOMEROOM_DOC_ID = 'homeroom_assignments';
 const ATTENDANCE_AUDIT_DOC_ID = 'attendance_audit_latest';
 const AGENDA_CONFIG_DOC_ID = 'agenda_config';
@@ -245,6 +252,7 @@ export interface ServerSyncSnapshot {
   studentAffairs?: StudentAffairsStoreSnapshot;
   eduCalendar?: EduCalendarStoreSnapshot;
   rolePermissions?: RolePermissionMatrix;
+  officialEduInfo?: OfficialEduInfoStoreSnapshot;
 }
 
 export interface CloudSyncSummary {
@@ -274,6 +282,7 @@ export interface CloudSyncSummary {
     studentAffairs?: number;
     eduCalendar?: number;
     rolePermissions?: number;
+    officialEduInfo?: number;
     assets: number;
     settingsUpdated: boolean;
   };
@@ -302,6 +311,7 @@ export interface CloudSyncSummary {
     studentAffairs?: number;
     eduCalendar?: number;
     rolePermissions?: number;
+    officialEduInfo?: number;
     assets: number;
   };
 }
@@ -3657,6 +3667,29 @@ function fromCloudRolePermissionDoc(
   };
 }
 
+function buildCloudOfficialEduInfoDocPayload(
+  kind: 'INFO_ITEM' | 'REFRESH_RUN' | 'SCHEDULER_CONFIG',
+  docId: string,
+  meta: { category: string; status: string; title: string; createdAt?: string; updatedAt?: string },
+  payload: unknown,
+  ownerUid: string,
+  existingCreatedAt: unknown
+) {
+  return {
+    ownerUid,
+    id: cut(docId, 128),
+    kind,
+    category: cut(meta.category, 40),
+    status: cut(meta.status, 40),
+    title: cut(meta.title, 280) || 'Informasi Pendidikan Resmi',
+    payloadJson: JSON.stringify(payload).slice(0, 89_000),
+    clientCreatedAt: cut(meta.createdAt, 64),
+    clientUpdatedAt: cut(meta.updatedAt, 64),
+    createdAt: existingCreatedAt || serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+}
+
 export async function ensureSchoolDocExists(
   settings?: SchoolSettings
 ): Promise<{ ownerUid: string }> {
@@ -3744,6 +3777,7 @@ export async function syncSnapshotToCloud(
   studentAffairs?: number;
   eduCalendar?: number;
   rolePermissions?: number;
+  officialEduInfo?: number;
   assets: number;
 }> {
   const uid = getAuthenticatedCloudUid();
@@ -3773,6 +3807,7 @@ export async function syncSnapshotToCloud(
       studentAffairs: 0,
       eduCalendar: 0,
       rolePermissions: 0,
+      officialEduInfo: 0,
       assets: 0,
     };
   }
@@ -3810,6 +3845,7 @@ export async function syncSnapshotToCloud(
     existingStudentAffairs,
     existingEduCalendar,
     existingRolePermissions,
+    existingOfficialEduInfo,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -3841,6 +3877,7 @@ export async function syncSnapshotToCloud(
     fetchExistingMap(STUDENT_AFFAIRS_COL_PATH, ['schools', SCHOOL_ID, 'studentAffairs']),
     fetchExistingMap(EDU_CALENDAR_COL_PATH, ['schools', SCHOOL_ID, 'eduCalendar']),
     fetchExistingMap(ROLE_PERMISSIONS_COL_PATH, ['schools', SCHOOL_ID, 'rolePermissions']),
+    fetchExistingMap(OFFICIAL_EDU_INFO_COL_PATH, ['schools', SCHOOL_ID, 'officialEduInfo']),
   ]);
 
   const ops: Array<{
@@ -3875,7 +3912,8 @@ export async function syncSnapshotToCloud(
       | 'academicData'
       | 'studentAffairs'
       | 'eduCalendar'
-      | 'rolePermissions';
+      | 'rolePermissions'
+      | 'officialEduInfo';
   }> = [];
 
   for (const asset of snapshot.assets || []) {
@@ -4760,6 +4798,85 @@ export async function syncSnapshotToCloud(
     }
   }
 
+  for (const infoItem of (snapshot.officialEduInfo?.items || []).slice(0, 300)) {
+    if (!infoItem?.id || !infoItem?.officialUrl) continue;
+    const prev = existingOfficialEduInfo.get(infoItem.id);
+    if (prev && prev.clientUpdatedAt === infoItem.updatedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${OFFICIAL_EDU_INFO_COL_PATH}/${infoItem.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'officialEduInfo', infoItem.id),
+      data: buildCloudOfficialEduInfoDocPayload(
+        'INFO_ITEM',
+        infoItem.id,
+        {
+          category: infoItem.category,
+          status: infoItem.status,
+          title: infoItem.title,
+          createdAt: infoItem.createdAt,
+          updatedAt: infoItem.updatedAt,
+        },
+        infoItem,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'officialEduInfo',
+    });
+  }
+
+  for (const run of (snapshot.officialEduInfo?.refreshRuns || []).slice(0, 30)) {
+    if (!run?.id) continue;
+    const prev = existingOfficialEduInfo.get(run.id);
+    if (prev && prev.clientUpdatedAt === run.finishedAt) continue;
+    const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+    ops.push({
+      path: `${OFFICIAL_EDU_INFO_COL_PATH}/${run.id}`,
+      ref: doc(db, 'schools', SCHOOL_ID, 'officialEduInfo', run.id),
+      data: buildCloudOfficialEduInfoDocPayload(
+        'REFRESH_RUN',
+        run.id,
+        {
+          category: run.trigger,
+          status: run.status,
+          title: `Refresh ${run.startedAt.slice(0, 16)} (${run.newCount} baru, ${run.updatedCount} diperbarui)`,
+          createdAt: run.startedAt,
+          updatedAt: run.finishedAt,
+        },
+        run,
+        effectiveOwner,
+        prev?.createdAt
+      ),
+      kind: 'officialEduInfo',
+    });
+  }
+
+  if (snapshot.officialEduInfo?.schedulerConfig?.updatedAt) {
+    const cfg = snapshot.officialEduInfo.schedulerConfig;
+    const prev = existingOfficialEduInfo.get('official_scheduler_config');
+    if (!prev || prev.clientUpdatedAt !== cfg.updatedAt) {
+      const effectiveOwner = prev?.ownerUid ? String(prev.ownerUid) : uid;
+      ops.push({
+        path: `${OFFICIAL_EDU_INFO_COL_PATH}/official_scheduler_config`,
+        ref: doc(db, 'schools', SCHOOL_ID, 'officialEduInfo', 'official_scheduler_config'),
+        data: buildCloudOfficialEduInfoDocPayload(
+          'SCHEDULER_CONFIG',
+          'official_scheduler_config',
+          {
+            category: cfg.interval,
+            status: cfg.enabled ? 'ACTIVE' : 'MANUAL',
+            title: `Penjadwalan Informasi Resmi (${cfg.interval})`,
+            createdAt: cfg.updatedAt,
+            updatedAt: cfg.updatedAt,
+          },
+          cfg,
+          effectiveOwner,
+          prev?.createdAt
+        ),
+        kind: 'officialEduInfo',
+      });
+    }
+  }
+
   const deleteCloudRefs: Array<{ path: string; ref: ReturnType<typeof doc> }> = [];
   for (const deletedId of deletedNotifSet) {
     if (existingNotifications.has(deletedId)) {
@@ -4843,6 +4960,7 @@ export async function syncSnapshotToCloud(
     studentAffairs: 0,
     eduCalendar: 0,
     rolePermissions: 0,
+    officialEduInfo: 0,
     assets: 0,
   };
   const CHUNK_SIZE = 200;
@@ -4876,6 +4994,7 @@ export async function syncSnapshotToCloud(
       if (op.kind === 'studentAffairs') counts.studentAffairs++;
       if (op.kind === 'eduCalendar') counts.eduCalendar++;
       if (op.kind === 'rolePermissions') counts.rolePermissions++;
+      if (op.kind === 'officialEduInfo') counts.officialEduInfo++;
     }
     try {
       await batch.commit();
@@ -4935,6 +5054,7 @@ export async function fetchCloudSnapshot(): Promise<{
   studentAffairs: StudentAffairsStoreSnapshot;
   eduCalendar: EduCalendarStoreSnapshot;
   rolePermissions?: RolePermissionMatrix;
+  officialEduInfo?: OfficialEduInfoStoreSnapshot;
 }> {
   const emptyAgendaSnapshot: AgendaStoreSnapshot = {
     config: {
@@ -5110,6 +5230,7 @@ export async function fetchCloudSnapshot(): Promise<{
     studentAffairsMap,
     eduCalendarMap,
     rolePermissionsMap,
+    officialEduInfoMap,
   ] = await Promise.all([
     fetchExistingMap(ASSETS_COL_PATH, ['schools', SCHOOL_ID, 'assets']),
     fetchExistingMap(ACCOUNTS_COL_PATH, ['schools', SCHOOL_ID, 'accounts']),
@@ -5141,6 +5262,7 @@ export async function fetchCloudSnapshot(): Promise<{
     fetchExistingMap(STUDENT_AFFAIRS_COL_PATH, ['schools', SCHOOL_ID, 'studentAffairs']),
     fetchExistingMap(EDU_CALENDAR_COL_PATH, ['schools', SCHOOL_ID, 'eduCalendar']),
     fetchExistingMap(ROLE_PERMISSIONS_COL_PATH, ['schools', SCHOOL_ID, 'rolePermissions']),
+    fetchExistingMap(OFFICIAL_EDU_INFO_COL_PATH, ['schools', SCHOOL_ID, 'officialEduInfo']),
   ]);
 
   const sd = schoolSnap.data();
@@ -5480,6 +5602,43 @@ export async function fetchCloudSnapshot(): Promise<{
     };
   }
 
+  const cloudOfficialItems: OfficialEduInfoItem[] = [];
+  const cloudOfficialRuns: OfficialRefreshRunRecord[] = [];
+  let cloudOfficialScheduler: OfficialSchedulerConfig | undefined = undefined;
+  let latestOfficialUpdatedAt = '';
+  officialEduInfoMap.forEach((val) => {
+    const kind = String(val.kind ?? '');
+    const updatedAtVal = String(val.clientUpdatedAt ?? '');
+    if (updatedAtVal > latestOfficialUpdatedAt) latestOfficialUpdatedAt = updatedAtVal;
+    if (kind === 'INFO_ITEM') {
+      const parsed = parseCloudJsonRecord<OfficialEduInfoItem>(val.payloadJson);
+      if (parsed?.id && parsed?.officialUrl) cloudOfficialItems.push(parsed);
+    } else if (kind === 'REFRESH_RUN') {
+      const parsed = parseCloudJsonRecord<OfficialRefreshRunRecord>(val.payloadJson);
+      if (parsed?.id && parsed?.startedAt) cloudOfficialRuns.push(parsed);
+    } else if (kind === 'SCHEDULER_CONFIG') {
+      const parsed = parseCloudJsonRecord<OfficialSchedulerConfig>(val.payloadJson);
+      if (parsed && typeof parsed.interval === 'string') cloudOfficialScheduler = parsed;
+    }
+  });
+  const cloudOfficialEduInfo: OfficialEduInfoStoreSnapshot | undefined =
+    officialEduInfoMap.size > 0
+      ? {
+          items: cloudOfficialItems,
+          refreshRuns: cloudOfficialRuns,
+          schedulerConfig: cloudOfficialScheduler || {
+            interval: 'MANUAL',
+            enabled: false,
+            browserNotifyEnabled: false,
+            lastRunAt: null,
+            nextRunAt: null,
+            updatedAt: '',
+            updatedBy: '',
+          },
+          updatedAt: latestOfficialUpdatedAt,
+        }
+      : undefined;
+
   const settings: SchoolSettings = {
     identity: {
       schoolName: String(sd.schoolName ?? ''),
@@ -5555,7 +5714,8 @@ export async function fetchCloudSnapshot(): Promise<{
     studentAchievements.length > 0 ||
     alumniRecords.length > 0 ||
     eduCalendarEvents.length > 0 ||
-    Boolean(cloudRolePermissions);
+    Boolean(cloudRolePermissions) ||
+    officialEduInfoMap.size > 0;
 
   return {
     hasData,
@@ -5617,6 +5777,7 @@ export async function fetchCloudSnapshot(): Promise<{
     },
     eduCalendar: { events: eduCalendarEvents },
     rolePermissions: cloudRolePermissions,
+    officialEduInfo: cloudOfficialEduInfo,
   };
 }
 
@@ -5671,6 +5832,7 @@ async function executeFullCloudSync(
       studentAffairs: 0,
       eduCalendar: 0,
       rolePermissions: 0,
+      officialEduInfo: 0,
       assets: cloud.assets.length,
       settingsUpdated: false,
     },
@@ -5699,6 +5861,7 @@ async function executeFullCloudSync(
       studentAffairs: 0,
       eduCalendar: 0,
       rolePermissions: 0,
+      officialEduInfo: 0,
       assets: 0,
     },
   };
@@ -5741,6 +5904,7 @@ async function executeFullCloudSync(
         studentAffairs: cloud.studentAffairs,
         eduCalendar: cloud.eduCalendar,
         rolePermissions: cloud.rolePermissions,
+        officialEduInfo: cloud.officialEduInfo,
       }),
     });
 
@@ -5830,6 +5994,7 @@ async function executeFullCloudSync(
         updated?: number;
       };
       rolePermissions?: number;
+      officialEduInfo?: number;
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -5902,6 +6067,7 @@ async function executeFullCloudSync(
       (restoreData.eduCalendar?.restored || 0) +
       (restoreData.eduCalendar?.updated || 0);
     summary.restoredFromCloud.rolePermissions = Number(restoreData.rolePermissions || 0);
+    summary.restoredFromCloud.officialEduInfo = Number(restoreData.officialEduInfo || 0);
   }
 
   if (isOperatorSession) {
@@ -5941,7 +6107,8 @@ async function executeFullCloudSync(
     (summary.restoredFromCloud.academicData ?? 0) +
     (summary.restoredFromCloud.studentAffairs ?? 0) +
     (summary.restoredFromCloud.eduCalendar ?? 0) +
-    (summary.restoredFromCloud.rolePermissions ?? 0);
+    (summary.restoredFromCloud.rolePermissions ?? 0) +
+    (summary.restoredFromCloud.officialEduInfo ?? 0);
 
   const pushedTotal =
     summary.pushedToCloud.accounts +
@@ -5967,7 +6134,8 @@ async function executeFullCloudSync(
     (summary.pushedToCloud.academicData ?? 0) +
     (summary.pushedToCloud.studentAffairs ?? 0) +
     (summary.pushedToCloud.eduCalendar ?? 0) +
-    (summary.pushedToCloud.rolePermissions ?? 0);
+    (summary.pushedToCloud.rolePermissions ?? 0) +
+    (summary.pushedToCloud.officialEduInfo ?? 0);
 
   if (restoredTotal > 0 || pushedTotal > 0) {
     notifyAppDataUpdated('cloud-sync');

@@ -6,12 +6,9 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  FileDown,
   FileText,
-  MessageCircle,
   Pencil,
   Plus,
-  Printer,
   Trash2,
   User,
   X,
@@ -21,24 +18,17 @@ import type { KgbRecord, KgbReminderConfig, KgbTeacherSummary } from '../types/k
 import {
   deleteKgbRecord,
   downloadKgbDocument,
-  downloadTeacherKgbPdf,
   fetchKgbDocumentBlobUrl,
   fetchTeacherKgb,
 } from '../lib/kgbApi';
-import {
-  buildTeacherCareerShareText,
-  getTeacherCareerSummary,
-} from '../lib/teacherCareer';
+import { getTeacherCareerSummary } from '../lib/teacherCareer';
 import { KgbFormModal } from './KgbFormModal';
-import type { KgbPrintRequest } from './KgbPrintReports';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal } from './WhatsAppShareModal';
 
 interface TeacherKgbProfileModalProps {
   teacherId: string;
   onClose: () => void;
   onEditTeacherIdentity: (teacher: TeacherRecord) => void;
-  onPrintReport: (request: KgbPrintRequest) => void;
   onKgbChanged: () => void;
 }
 
@@ -62,7 +52,6 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
   teacherId,
   onClose,
   onEditTeacherIdentity,
-  onPrintReport,
   onKgbChanged,
 }) => {
   const [teacher, setTeacher] = useState<TeacherRecord | null>(null);
@@ -74,7 +63,6 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const [kgbFormOpen, setKgbFormOpen] = useState(false);
   const [editingKgb, setEditingKgb] = useState<KgbRecord | null>(null);
@@ -89,7 +77,6 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
     filename: string;
   } | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
-  const [waShareOpen, setWaShareOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -164,21 +151,6 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
     }
   };
 
-  const handleDownloadPdf = async () => {
-    if (!teacher) return;
-    setErrorMsg(null);
-    setDownloadingPdf(true);
-    try {
-      await downloadTeacherKgbPdf(teacher.id, teacher.nama);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal mengunduh PDF riwayat KGB.'
-      );
-    } finally {
-      setDownloadingPdf(false);
-    }
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -236,55 +208,6 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
             >
               <Pencil className="w-3.5 h-3.5" />
               Edit Identitas
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onPrintReport({
-                  kind: 'profil-guru',
-                  teacher,
-                  summary,
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Cetak Profil
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                onPrintReport({
-                  kind: 'riwayat-kgb',
-                  teacher,
-                  records:
-                    sortOrder === 'asc'
-                      ? records
-                      : [...records].reverse(),
-                  summary,
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 text-xs font-bold text-blue-700 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              Cetak Riwayat KGB
-            </button>
-            <button
-              type="button"
-              disabled={downloadingPdf}
-              onClick={handleDownloadPdf}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-emerald-700 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-              {downloadingPdf ? 'Menyiapkan...' : 'Download PDF'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setWaShareOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              Bagikan WA
             </button>
           </div>
         ) : undefined
@@ -955,24 +878,6 @@ export const TeacherKgbProfileModal: React.FC<TeacherKgbProfileModalProps> = ({
             juga akan dihapus permanen.
           </p>
         </ModalShell>
-      )}
-      {teacher && summary && (
-        <WhatsAppShareModal
-          isOpen={waShareOpen}
-          onClose={() => setWaShareOpen(false)}
-          payload={{
-            title: `Profil & KGB ${teacher.nama}`,
-            subtitle: `NIP: ${teacher.nip || '-'} · ${teacher.jabatan || teacher.jenisPtk || ''}`,
-            defaultPhone: teacher.hp || teacher.telepon || '',
-            downloadFilename: `kgb-profil-${teacher.nama.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-            message: [
-              buildTeacherCareerShareText(teacher, teacher.unitKerja),
-              latest
-                ? `\n*SK KGB TERAKHIR*\nNomor SK: ${latest.nomorSk}\nTMT KGB: ${formatDateId(latest.tmtKgb)}\nGaji Pokok Terakhir: ${formatRupiah(latest.gajiPokokSesudah)}${summary.nextKgbDate ? `\nEstimasi KGB Berikutnya: ${formatDateId(summary.nextKgbDate)}` : ''}`
-                : '\nBelum terdapat riwayat SK KGB tercatat.',
-            ].join('\n'),
-          }}
-        />
       )}
     </ModalShell>
   );

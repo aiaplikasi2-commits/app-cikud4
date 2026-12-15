@@ -3,11 +3,9 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Download,
   Edit3,
   GraduationCap,
   Loader2,
-  MessageCircle,
   Search,
 } from 'lucide-react';
 import type {
@@ -15,10 +13,8 @@ import type {
   AlumniLiveViewItem,
 } from '../types/studentAffairs';
 import { listAlumni, updateAlumniTracer } from '../lib/studentAffairsApi';
-import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface AlumniPageProps {
   onBack: () => void;
@@ -39,7 +35,6 @@ export const AlumniPage: React.FC<AlumniPageProps> = ({
   const [years, setYears] = useState<string[]>([]);
   const [selectedYear, setSelectedYear] = useState('');
   const [search, setSearch] = useState('');
-  const [schoolName, setSchoolName] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,22 +52,17 @@ export const AlumniPage: React.FC<AlumniPageProps> = ({
     notes: '',
   });
   const [saving, setSaving] = useState(false);
-  const [waPayload, setWaPayload] = useState<WhatsAppSharePayload | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [res, settings] = await Promise.all([
-        listAlumni({
-          graduationYear: selectedYear || undefined,
-          search: search.trim() || undefined,
-        }),
-        loadSchoolSettings(),
-      ]);
+      const res = await listAlumni({
+        graduationYear: selectedYear || undefined,
+        search: search.trim() || undefined,
+      });
       setAlumni(res.alumni);
       setYears(res.years);
-      setSchoolName(settings.identity.schoolName || '');
     } catch (err) {
       setError(
         err instanceof Error
@@ -87,6 +77,17 @@ export const AlumniPage: React.FC<AlumniPageProps> = ({
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!editing && !saving) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, editing, saving]);
 
   const stats = useMemo(() => {
     const withDiploma = alumni.filter((a) => Boolean(a.diplomaNumber.trim())).length;
@@ -131,67 +132,6 @@ export const AlumniPage: React.FC<AlumniPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `data-alumni-${selectedYear || 'semua'}.xlsx`,
-      sheets: [
-        {
-          name: 'Alumni & Kelulusan',
-          title: 'DATA ALUMNI, KELULUSAN & TRACER STUDY',
-          subtitle: schoolName,
-          headers: [
-            'No',
-            'Nama Lengkap',
-            'NISN',
-            'NIPD',
-            'L/P',
-            'Tahun Lulus',
-            'Rombel Akhir',
-            'No. Seri Ijazah',
-            'No. SKL',
-            'Rata-rata Nilai',
-            'Status Lanjut',
-            'Sekolah Tujuan',
-            'No. HP',
-          ],
-          rows: alumni.map((a, idx) => [
-            idx + 1,
-            a.nama,
-            a.nisn,
-            a.nipd,
-            a.jk,
-            a.graduationYear,
-            a.lastRombel,
-            a.diplomaNumber,
-            a.sklNumber,
-            a.averageScore,
-            CONTINUATION_LABELS[a.continuationStatus],
-            a.destinationSchool,
-            a.phone,
-          ]),
-        },
-      ],
-    });
-  };
-
-  const handleShareWa = () => {
-    setWaPayload({
-      title: 'Rekap Data Alumni & Kelulusan',
-      subtitle: `${alumni.length} alumni tercatat`,
-      downloadFilename: 'rekap-alumni',
-      message: formatWhatsAppReport({
-        title: 'DATA ALUMNI & TRACER STUDY',
-        schoolName,
-        lines: alumni.slice(0, 25).map(
-          (a, i) =>
-            `${i + 1}. ${a.nama} (${a.graduationYear || '-'}) - ${
-              a.destinationSchool || CONTINUATION_LABELS[a.continuationStatus]
-            }`
-        ),
-      }),
-    });
-  };
-
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5">
@@ -209,27 +149,6 @@ export const AlumniPage: React.FC<AlumniPageProps> = ({
               Data Alumni & Kelulusan
             </h1>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={alumni.length === 0}
-            onClick={handleShareWa}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 text-xs font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>WhatsApp</span>
-          </button>
-          <button
-            type="button"
-            disabled={alumni.length === 0}
-            onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export Excel</span>
-          </button>
         </div>
       </div>
 
@@ -505,12 +424,6 @@ export const AlumniPage: React.FC<AlumniPageProps> = ({
           </div>
         </div>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(waPayload)}
-        onClose={() => setWaPayload(null)}
-        payload={waPayload}
-      />
     </div>
   );
 };

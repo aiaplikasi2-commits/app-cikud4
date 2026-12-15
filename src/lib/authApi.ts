@@ -153,7 +153,10 @@ export async function apiFetch(
       response.ok &&
       method !== 'GET' &&
       method !== 'HEAD' &&
-      !rawPath.includes('/api/auth/logout')
+      !rawPath.includes('/api/auth/logout') &&
+      !rawPath.includes('/api/auth/login') &&
+      !rawPath.includes('/api/official-edu-info/ask') &&
+      !rawPath.includes('/api/dapodik/test')
     ) {
       notifyAppDataUpdated(rawPath || method);
     }
@@ -750,6 +753,7 @@ export interface BackupSummaryCounts {
   finance: number;
   sarpras: number;
   schoolOps: number;
+  officialEduInfo: number;
   totalItems: number;
 }
 
@@ -763,10 +767,12 @@ export interface RestoreBackupResponse {
   sppds?: { restored?: number; updated?: number };
   proposals?: { restored?: number; updated?: number };
   notulen?: { restored?: number; updated?: number };
-  studentMutations?: number;
-  announcements?: number;
-  workLinks?: number;
+  studentMutations?: { configUpdated?: boolean; restored?: number; updated?: number } | number;
+  announcements?: { restored?: number; updated?: number } | number;
+  workLinks?: { restored?: number; updated?: number } | number;
+  nipdHistory?: { restored?: number; updated?: number };
   attendance?: { homerooms?: number; sheetsRestored?: number; sheetsUpdated?: number };
+  extracurriculars?: { restored?: number; updated?: number };
   agendas?: { configUpdated?: boolean; restored?: number; updated?: number };
   notifications?: { restored?: number; updated?: number };
   kgb?: { configUpdated?: boolean; restored?: number; updated?: number };
@@ -774,6 +780,11 @@ export interface RestoreBackupResponse {
   finance?: number;
   sarpras?: number;
   schoolOps?: number;
+  academicData?: { restored?: number; updated?: number };
+  studentAffairs?: { restored?: number; updated?: number };
+  eduCalendar?: { restored?: number; updated?: number };
+  rolePermissions?: number;
+  officialEduInfo?: number;
 }
 
 const RECOGNIZED_BACKUP_KEYS = [
@@ -806,6 +817,7 @@ const RECOGNIZED_BACKUP_KEYS = [
   'studentAffairs',
   'eduCalendar',
   'rolePermissions',
+  'officialEduInfo',
 ] as const;
 
 export function countBackupRecords(raw: unknown): BackupSummaryCounts {
@@ -902,6 +914,14 @@ export function countBackupRecords(raw: unknown): BackupSummaryCounts {
     (Array.isArray(schoolOpsObj?.incidents) ? schoolOpsObj.incidents.length : 0) +
     (Array.isArray(schoolOpsObj?.documents) ? schoolOpsObj.documents.length : 0);
 
+  const officialEduInfoObj =
+    obj.officialEduInfo && typeof obj.officialEduInfo === 'object'
+      ? (obj.officialEduInfo as Record<string, unknown>)
+      : null;
+  const officialEduInfo = Array.isArray(officialEduInfoObj?.items)
+    ? officialEduInfoObj.items.length
+    : 0;
+
   const totalItems =
     (hasSettings ? 1 : 0) +
     assets +
@@ -922,7 +942,8 @@ export function countBackupRecords(raw: unknown): BackupSummaryCounts {
     dinasReports +
     finance +
     sarpras +
-    schoolOps;
+    schoolOps +
+    officialEduInfo;
 
   return {
     hasSettings,
@@ -945,6 +966,7 @@ export function countBackupRecords(raw: unknown): BackupSummaryCounts {
     finance,
     sarpras,
     schoolOps,
+    officialEduInfo,
     totalItems,
   };
 }

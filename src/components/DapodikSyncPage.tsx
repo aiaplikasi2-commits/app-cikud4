@@ -4,26 +4,22 @@ import {
   ArrowLeft,
   CheckCircle2,
   Database,
-  Download,
+  Edit3,
   History,
-  KeyRound,
   Link2,
   Loader2,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
-  Server,
-  ShieldCheck,
-  Terminal,
-  Unlink,
+  Trash2,
   XCircle,
 } from 'lucide-react';
 import type {
   DapodikBackupMeta,
   DapodikCommitResult,
-  DapodikConnectionMode,
   DapodikConnectionStatus,
   DapodikDatasetType,
   DapodikPreviewItem,
@@ -36,12 +32,13 @@ import {
   commitDapodikPreview,
   disconnectDapodikConnection,
   fetchDapodikStatus,
-  generateDapodikBridgeKey,
   pullDapodikPreview,
   restoreDapodikBackup,
   saveDapodikConfig,
   testDapodikConnection,
 } from '../lib/dapodikApi';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { ModalShell } from './ModalShell';
 import { TarikDapodikIcon } from './MenuIcons';
 
 interface DapodikSyncPageProps {
@@ -95,18 +92,6 @@ function formatDateTimeId(iso: string | null | undefined): string {
   });
 }
 
-function downloadTextFile(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'application/javascript;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
 export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
   canManage = true,
   onBack,
@@ -119,10 +104,9 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
   const [backups, setBackups] = useState<DapodikBackupMeta[]>([]);
 
   // Form inputs (token stays empty unless admin enters a new replacement token)
-  const [connectionMode, setConnectionMode] =
-    useState<DapodikConnectionMode>('RADMIN_VPN');
-  const [useBridgeRelay, setUseBridgeRelay] = useState(false);
-  const [host, setHost] = useState('');
+  const [connectionName, setConnectionName] = useState('Koneksi Dapodik');
+  const [appServerIp, setAppServerIp] = useState('localhost');
+  const [host, setHost] = useState('localhost');
   const [port, setPort] = useState('5774');
   const [npsn, setNpsn] = useState('');
   const [tokenInput, setTokenInput] = useState('');
@@ -131,7 +115,6 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
   const [savingConfig, setSavingConfig] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
-  const [generatingBridge, setGeneratingBridge] = useState(false);
   const [pullingDataset, setPullingDataset] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [canceling, setCanceling] = useState(false);
@@ -140,10 +123,7 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
   // Feedback & modal states
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [latestBridgePreview, setLatestBridgePreview] = useState<{
-    keyPreview: string;
-    appBaseUrl: string;
-  } | null>(null);
+  const [configModalOpen, setConfigModalOpen] = useState(false);
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   const [confirmRestoreTarget, setConfirmRestoreTarget] =
     useState<DapodikBackupMeta | null>(null);
@@ -166,12 +146,9 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
       setHistory(data.history);
       setBackups(data.backups);
       if (!quiet) {
-        setConnectionMode(data.connection.connectionMode);
-        setUseBridgeRelay(Boolean(data.connection.useBridgeRelay));
-        setHost(
-          data.connection.host ||
-            (data.connection.connectionMode === 'LOCAL_BRIDGE' ? '127.0.0.1' : '')
-        );
+        setConnectionName(data.connection.connectionName || 'Koneksi Dapodik');
+        setAppServerIp(data.connection.appServerIp || 'localhost');
+        setHost(data.connection.host || 'localhost');
         setPort(String(data.connection.port || 5774));
         setNpsn(data.connection.npsn || '');
       }
@@ -186,29 +163,26 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
 
   useEffect(() => {
     void loadStatus(false);
+    return subscribeAppDataUpdated(
+      () => {
+        void loadStatus(true);
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
   }, [loadStatus]);
 
-  // Periodically refresh bridge/relay online status when Local Bridge or Radmin Relay is active
-  useEffect(() => {
-    const needsBridgePolling =
-      connectionMode === 'LOCAL_BRIDGE' ||
-      (connectionMode === 'RADMIN_VPN' && useBridgeRelay) ||
-      connection?.connectionMode === 'LOCAL_BRIDGE' ||
-      (connection?.connectionMode === 'RADMIN_VPN' && Boolean(connection?.useBridgeRelay));
-    if (!needsBridgePolling) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      void loadStatus(true);
-    }, 10000);
-    return () => window.clearInterval(timer);
-  }, [
-    connectionMode,
-    useBridgeRelay,
-    connection?.connectionMode,
-    connection?.useBridgeRelay,
-    loadStatus,
-  ]);
+  const hasSavedConnection = Boolean(connection?.hasToken || connection?.npsn);
+
+  const openConfigModal = () => {
+    setConnectionName(connection?.connectionName || 'Koneksi Dapodik');
+    setAppServerIp(connection?.appServerIp || 'localhost');
+    setHost(connection?.host || 'localhost');
+    setPort(String(connection?.port || 5774));
+    setNpsn(connection?.npsn || '');
+    setTokenInput('');
+    setError(null);
+    setConfigModalOpen(true);
+  };
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,24 +191,24 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
     setError(null);
     setNotice(null);
     try {
+      const cleanHost = host.trim() || 'localhost';
+      const derivedMode = /^26\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(cleanHost)
+        ? 'RADMIN_VPN'
+        : 'DIRECT';
       const updated = await saveDapodikConfig({
-        connectionMode,
-        useBridgeRelay:
-          connectionMode === 'LOCAL_BRIDGE'
-            ? true
-            : connectionMode === 'RADMIN_VPN'
-              ? useBridgeRelay
-              : false,
-        host: host.trim(),
+        connectionName: connectionName.trim() || 'Koneksi Dapodik',
+        appServerIp: appServerIp.trim() || 'localhost',
+        connectionMode: derivedMode,
+        useBridgeRelay: false,
+        host: cleanHost,
         port: Number(port) || 5774,
         npsn: npsn.trim(),
         ...(tokenInput.trim() ? { token: tokenInput.trim() } : {}),
       });
       setConnection(updated);
       setTokenInput('');
-      setNotice(
-        'Pengaturan koneksi Dapodik disimpan aman di backend. Silakan klik Tes Koneksi.'
-      );
+      setConfigModalOpen(false);
+      setNotice('Pengaturan koneksi Web Service Dapodik berhasil disimpan.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
     } finally {
@@ -244,28 +218,14 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
 
   const handleTestConnection = async () => {
     if (!canManage) return;
+    if (!connection?.hasToken || !connection?.npsn) {
+      setError('Silakan lengkapi pengaturan koneksi melalui tombol Edit atau Tambah Koneksi terlebih dahulu.');
+      return;
+    }
     setTestingConn(true);
     setError(null);
     setNotice(null);
     try {
-      // Save non-empty form changes seamlessly before testing if user edited fields
-      if (host.trim() && npsn.trim() && (tokenInput.trim() || connection?.hasToken)) {
-        const saved = await saveDapodikConfig({
-          connectionMode,
-          useBridgeRelay:
-            connectionMode === 'LOCAL_BRIDGE'
-              ? true
-              : connectionMode === 'RADMIN_VPN'
-                ? useBridgeRelay
-                : false,
-          host: host.trim(),
-          port: Number(port) || 5774,
-          npsn: npsn.trim(),
-          ...(tokenInput.trim() ? { token: tokenInput.trim() } : {}),
-        });
-        setConnection(saved);
-        setTokenInput('');
-      }
       const res = await testDapodikConnection();
       setConnection(res.connection);
       if (res.ok) {
@@ -289,38 +249,14 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
       const updated = await disconnectDapodikConnection();
       setConnection(updated);
       setTokenInput('');
+      setNpsn('');
       setPreviewSession(null);
       setConfirmDisconnectOpen(false);
-      setNotice('Koneksi Web Service Dapodik diputuskan dan token dihapus dari server.');
+      setNotice('Koneksi Web Service Dapodik berhasil dihapus.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal memutuskan koneksi.');
+      setError(err instanceof Error ? err.message : 'Gagal menghapus koneksi.');
     } finally {
       setDisconnecting(false);
-    }
-  };
-
-  const handleGenerateAndDownloadBridge = async () => {
-    if (!canManage) return;
-    setGeneratingBridge(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await generateDapodikBridgeKey();
-      setConnection(res.connection);
-      setLatestBridgePreview({
-        keyPreview: res.credentials.bridgeKeyPreview,
-        appBaseUrl: res.credentials.appBaseUrl,
-      });
-      downloadTextFile('dapodik-bridge.mjs', res.scriptContent);
-      setNotice(
-        'File agen dapodik-bridge.mjs berhasil dibuat dan diunduh. Jalankan dengan perintah "node dapodik-bridge.mjs" di komputer Dapodik.'
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Gagal membuat skrip Local Bridge.'
-      );
-    } finally {
-      setGeneratingBridge(false);
     }
   };
 
@@ -472,31 +408,6 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {connection?.connectionMode === 'RADMIN_VPN' && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border bg-indigo-50 text-indigo-700 border-indigo-200">
-              <Server className="w-3.5 h-3.5" />
-              Radmin VPN {connection.host ? `(${connection.host})` : ''}
-            </span>
-          )}
-          {(connection?.connectionMode === 'LOCAL_BRIDGE' ||
-            (connection?.connectionMode === 'RADMIN_VPN' && connection?.useBridgeRelay)) && (
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
-                connection.bridgeOnline
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
-              }`}
-            >
-              <Terminal className="w-3.5 h-3.5" />
-              {connection.connectionMode === 'RADMIN_VPN'
-                ? connection.bridgeOnline
-                  ? 'Relay Radmin Aktif'
-                  : 'Relay Radmin Offline'
-                : connection.bridgeOnline
-                  ? 'Local Bridge Aktif'
-                  : 'Local Bridge Offline'}
-            </span>
-          )}
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
               connection?.connected
@@ -511,7 +422,7 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 rounded-2xl bg-white border border-slate-200 p-1.5 w-fit">
+      <div className="flex items-center gap-2 rounded-2xl bg-white border border-slate-200 p-1.5 max-w-full overflow-x-auto sm:w-fit">
         <button
           type="button"
           onClick={() => setActiveTab('SYNC')}
@@ -554,302 +465,131 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
 
       {activeTab === 'SYNC' && (
         <div className="space-y-4">
-          {/* Section 1: Koneksi Web Service Dapodik */}
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 sm:p-5 space-y-4 shadow-xs">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-700">
-                  <Server className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                    Koneksi Web Service Dapodik
-                  </h2>
-                </div>
-              </div>
-              {connection?.lastTestedAt && (
-                <span className="text-[11px] text-slate-500">
-                  Uji terakhir: {formatDateTimeId(connection.lastTestedAt)}
-                </span>
+          {/* Section 1: WEB SERVICE APLIKASI DAPODIK (e-Rapor Table Layout) */}
+          <div className="rounded-xl bg-white border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold uppercase tracking-wide text-slate-800">
+                WEB SERVICE APLIKASI DAPODIK
+              </h2>
+              {!hasSavedConnection && canManage && (
+                <button
+                  type="button"
+                  onClick={openConfigModal}
+                  className="inline-flex items-center gap-1.5 rounded bg-[#2F4F4F] hover:bg-[#243E3E] px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah Koneksi</span>
+                </button>
               )}
             </div>
 
-            <form onSubmit={handleSaveConfig} className="space-y-4">
-              {/* Connection Mode Selector */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  disabled={!canManage}
-                  onClick={() => {
-                    setConnectionMode('RADMIN_VPN');
-                    if (host.trim() === '127.0.0.1') {
-                      setHost('');
-                    }
-                  }}
-                  className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
-                    connectionMode === 'RADMIN_VPN'
-                      ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500'
-                      : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-900">
-                      Radmin VPN (e-Rapor)
-                    </span>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 shrink-0">
-                      IP 26.x.x.x
-                    </span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!canManage}
-                  onClick={() => {
-                    setConnectionMode('LOCAL_BRIDGE');
-                    if (!host.trim()) {
-                      setHost('127.0.0.1');
-                    }
-                  }}
-                  className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
-                    connectionMode === 'LOCAL_BRIDGE'
-                      ? 'border-sky-500 bg-sky-50/70 ring-1 ring-sky-500'
-                      : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-900">
-                      Local Bridge
-                    </span>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-100 text-sky-800 shrink-0">
-                      Online ke Lokal
-                    </span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!canManage}
-                  onClick={() => setConnectionMode('DIRECT')}
-                  className={`text-left p-3.5 rounded-xl border transition cursor-pointer ${
-                    connectionMode === 'DIRECT'
-                      ? 'border-sky-500 bg-sky-50/70 ring-1 ring-sky-500'
-                      : 'border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs sm:text-sm font-extrabold text-slate-900">
-                      Koneksi Langsung
-                    </span>
-                    <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700 shrink-0">
-                      Satu Jaringan / VPS
-                    </span>
-                  </div>
-                </button>
-              </div>
-
-              {/* Form Fields */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {connectionMode === 'RADMIN_VPN'
-                      ? 'IP Radmin VPN Komputer Dapodik'
-                      : 'Alamat IP Komputer Dapodik'}
-                    {connectionMode === 'RADMIN_VPN' &&
-                      /^26\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host.trim()) && (
-                        <span className="ml-1.5 text-[11px] font-semibold text-emerald-700">
-                          (IP Radmin valid)
-                        </span>
-                      )}
-                  </label>
-                  <input
-                    type="text"
-                    value={host}
-                    disabled={!canManage}
-                    onChange={(e) => setHost(e.target.value)}
-                    placeholder={
-                      connectionMode === 'RADMIN_VPN'
-                        ? 'Contoh: 26.142.85.10'
-                        : '127.0.0.1 atau 192.168.1.10'
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Port Web Service
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={65535}
-                    value={port}
-                    disabled={!canManage}
-                    onChange={(e) => setPort(e.target.value)}
-                    placeholder="5774"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    NPSN Sekolah
-                  </label>
-                  <input
-                    type="text"
-                    value={npsn}
-                    disabled={!canManage}
-                    onChange={(e) => setNpsn(e.target.value)}
-                    placeholder="Contoh: 20212345"
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Token Web Service
-                    {connection?.hasToken && (
-                      <span className="ml-1.5 text-[11px] font-semibold text-emerald-700">
-                        (Tersimpan: {connection.tokenMasked})
-                      </span>
-                    )}
-                  </label>
-                  <input
-                    type="password"
-                    value={tokenInput}
-                    disabled={!canManage}
-                    onChange={(e) => setTokenInput(e.target.value)}
-                    placeholder={
-                      connection?.hasToken
-                        ? 'Biarkan kosong jika tidak mengganti token'
-                        : 'Masukkan token dari menu Web Service Dapodik'
-                    }
-                    className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
-              </div>
-
-              {connectionMode === 'RADMIN_VPN' && (
-                <label className="flex items-center gap-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 px-3.5 py-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={useBridgeRelay}
-                    disabled={!canManage}
-                    onChange={(e) => setUseBridgeRelay(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                  />
-                  <span className="text-xs font-bold text-slate-900">
-                    Teruskan lewat agen PC Radmin VPN (akses Cloud)
-                  </span>
-                </label>
-              )}
-
-              {connection?.lastTestMessage && (
-                <div
-                  className={`rounded-xl px-3.5 py-2.5 text-xs border ${
-                    connection.lastTestOk
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                      : 'bg-slate-50 border-slate-200 text-slate-700'
-                  }`}
-                >
-                  <span className="font-bold">Status Terakhir:</span>{' '}
-                  {connection.lastTestMessage}
-                </div>
-              )}
-
-              {/* Connection Action Buttons */}
-              {canManage && (
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <button
-                    type="submit"
-                    disabled={savingConfig}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer shadow-xs"
-                  >
-                    {savingConfig ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
+            <div className="p-4 space-y-3">
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[760px] text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[#6B0F0F] text-white font-bold">
+                      <th className="px-3 py-2.5 w-12">No</th>
+                      <th className="px-3 py-2.5">Nama Koneksi</th>
+                      <th className="px-3 py-2.5">IP Address Server e-Rapor</th>
+                      <th className="px-3 py-2.5">IP Address Server Dapodik</th>
+                      <th className="px-3 py-2.5">Key</th>
+                      <th className="px-3 py-2.5">NPSN Sekolah</th>
+                      <th className="px-3 py-2.5 w-40">Opsi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 bg-white">
+                    {hasSavedConnection ? (
+                      <tr className="hover:bg-slate-50/70">
+                        <td className="px-3 py-2.5 text-slate-800">1</td>
+                        <td className="px-3 py-2.5 font-medium text-slate-900">
+                          {connection?.connectionName || 'Koneksi Dapodik'}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-800">
+                          {connection?.appServerIp || 'localhost'}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-800">
+                          {connection?.host || 'localhost'}
+                          {connection?.port && connection.port !== 5774
+                            ? `:${connection.port}`
+                            : ''}
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-slate-800">
+                          {connection?.tokenMasked || '-'}
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-800">
+                          {connection?.npsn || '-'}
+                        </td>
+                        <td className="px-3 py-2.5 whitespace-nowrap">
+                          {canManage ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={openConfigModal}
+                                className="inline-flex items-center gap-1 rounded bg-[#D99B16] hover:bg-[#C28912] px-2.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={disconnecting}
+                                onClick={() => setConfirmDisconnectOpen(true)}
+                                className="inline-flex items-center gap-1 rounded bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 px-2.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
+                      </tr>
                     ) : (
-                      <Save className="w-4 h-4" />
+                      <tr>
+                        <td colSpan={7} className="px-3 py-6 text-center text-slate-500">
+                          Belum ada konfigurasi Web Service Dapodik. Klik{' '}
+                          <button
+                            type="button"
+                            onClick={openConfigModal}
+                            className="font-bold text-sky-700 hover:underline cursor-pointer"
+                          >
+                            Tambah Koneksi
+                          </button>{' '}
+                          untuk mengisi data koneksi.
+                        </td>
+                      </tr>
                     )}
-                    Simpan Koneksi
-                  </button>
+                  </tbody>
+                </table>
+              </div>
 
+              <div className="border-t-2 border-slate-800 pt-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-slate-600">
+                  {connection?.lastTestMessage ? (
+                    <span className={connection.lastTestOk ? 'text-emerald-700 font-semibold' : 'text-slate-600'}>
+                      {connection.lastTestMessage}
+                    </span>
+                  ) : null}
+                </div>
+
+                {canManage && (
                   <button
                     type="button"
-                    disabled={testingConn}
+                    disabled={testingConn || !hasSavedConnection}
                     onClick={handleTestConnection}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs sm:text-sm font-bold cursor-pointer shadow-xs"
+                    className="inline-flex items-center gap-1.5 rounded bg-[#2F4F4F] hover:bg-[#243E3E] disabled:opacity-50 px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
                   >
                     {testingConn ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <RefreshCw className="w-4 h-4" />
+                      <RefreshCw className="w-3.5 h-3.5" />
                     )}
-                    Tes Koneksi
+                    <span>Tes Koneksi</span>
                   </button>
-
-                  <button
-                    type="button"
-                    disabled={disconnecting || !connection?.hasToken}
-                    onClick={() => setConfirmDisconnectOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs sm:text-sm font-bold cursor-pointer"
-                  >
-                    <Unlink className="w-4 h-4" />
-                    Putuskan Koneksi
-                  </button>
-                </div>
-              )}
-            </form>
-
-            {/* Local Bridge / Radmin Relay Action Bar */}
-            {(connectionMode === 'LOCAL_BRIDGE' ||
-              (connectionMode === 'RADMIN_VPN' && useBridgeRelay)) && (
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-sky-600" />
-                    {connectionMode === 'RADMIN_VPN'
-                      ? 'Agen Relay PC Radmin VPN'
-                      : 'Agen Local Bridge'}
-                  </h3>
-                  {canManage && (
-                    <button
-                      type="button"
-                      disabled={generatingBridge}
-                      onClick={handleGenerateAndDownloadBridge}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-bold cursor-pointer shrink-0"
-                    >
-                      {generatingBridge ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Download className="w-4 h-4" />
-                      )}
-                      Buat Kunci &amp; Unduh dapodik-bridge.mjs
-                    </button>
-                  )}
-                </div>
-
-                {(connection?.bridgeKeyConfigured || latestBridgePreview) && (
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-                    <span className="inline-flex items-center gap-1 font-semibold">
-                      <KeyRound className="w-3.5 h-3.5 text-slate-500" />
-                      Kunci:{' '}
-                      <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                        {latestBridgePreview?.keyPreview || connection?.bridgeKeyPreview}
-                      </code>
-                    </span>
-                    {connection?.bridgeLastSeenAt && (
-                      <span>
-                        Terakhir aktif: {formatDateTimeId(connection.bridgeLastSeenAt)}
-                      </span>
-                    )}
-                  </div>
                 )}
               </div>
-            )}
+            </div>
           </div>
 
           {/* Section 2: Fitur Penarikan Data */}
@@ -1062,7 +802,7 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Cari nama / NISN / NIP..."
-                      className="rounded-xl border border-slate-300 pl-8 pr-3 py-1.5 text-xs text-slate-800 w-48"
+                      className="rounded-xl border border-slate-300 pl-8 pr-3 py-1.5 text-xs text-slate-800 w-full sm:w-52"
                     />
                   </div>
                 </div>
@@ -1326,15 +1066,144 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
         </div>
       )}
 
-      {/* Modal: Konfirmasi Putuskan Koneksi */}
+      {/* Modal: Edit / Tambah Koneksi Web Service Dapodik */}
+      {configModalOpen && (
+        <ModalShell
+          isOpen={configModalOpen}
+          onClose={() => !savingConfig && setConfigModalOpen(false)}
+          title={hasSavedConnection ? 'Edit Koneksi Web Service Dapodik' : 'Tambah Koneksi Web Service Dapodik'}
+          maxWidthClass="max-w-lg"
+          footer={
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={savingConfig}
+                onClick={() => setConfigModalOpen(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                form="dapodik-connection-form"
+                disabled={savingConfig}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#2F4F4F] hover:bg-[#243E3E] disabled:opacity-60 text-white text-xs font-bold cursor-pointer"
+              >
+                {savingConfig ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                <span>{savingConfig ? 'Menyimpan...' : 'Simpan'}</span>
+              </button>
+            </div>
+          }
+        >
+          <form id="dapodik-connection-form" onSubmit={handleSaveConfig} className="space-y-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Nama Koneksi
+              </label>
+              <input
+                type="text"
+                value={connectionName}
+                onChange={(e) => setConnectionName(e.target.value)}
+                placeholder="Contoh: Koneksi Dapodik"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                IP Address Server e-Rapor
+              </label>
+              <input
+                type="text"
+                value={appServerIp}
+                onChange={(e) => setAppServerIp(e.target.value)}
+                placeholder="localhost"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  IP Address Server Dapodik
+                </label>
+                <input
+                  type="text"
+                  value={host}
+                  onChange={(e) => setHost(e.target.value)}
+                  placeholder="localhost atau 26.x.x.x"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Port
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={65535}
+                  value={port}
+                  onChange={(e) => setPort(e.target.value)}
+                  placeholder="5774"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
+                  required
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Key
+                {connection?.hasToken && (
+                  <span className="ml-1.5 text-[11px] font-semibold text-emerald-700">
+                    ({connection.tokenMasked})
+                  </span>
+                )}
+              </label>
+              <input
+                type="password"
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+                placeholder={
+                  connection?.hasToken
+                    ? 'Biarkan kosong jika tidak mengganti key'
+                    : 'Masukkan Key dari Web Service Dapodik'
+                }
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                NPSN Sekolah
+              </label>
+              <input
+                type="text"
+                value={npsn}
+                onChange={(e) => setNpsn(e.target.value)}
+                placeholder="Contoh: 69952525"
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
+                required
+              />
+            </div>
+          </form>
+        </ModalShell>
+      )}
+
+      {/* Modal: Konfirmasi Hapus Koneksi */}
       {confirmDisconnectOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-5 space-y-4 shadow-xl">
             <h3 className="text-base font-extrabold text-slate-900">
-              Putuskan Koneksi Dapodik?
+              Hapus Koneksi Dapodik?
             </h3>
             <p className="text-xs sm:text-sm text-slate-600">
-              Token Web Service yang tersimpan di backend akan dihapus dan status koneksi menjadi tidak aktif. Data siswa, guru, rombel, dan pengguna yang sudah ada di aplikasi tetap aman.
+              Key dan konfigurasi koneksi Web Service Dapodik akan dihapus. Data siswa, guru, rombel, dan pengguna yang sudah ada di aplikasi tetap aman.
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -1350,7 +1219,7 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
                 onClick={handleDisconnect}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
               >
-                {disconnecting ? 'Memutuskan...' : 'Ya, Putuskan Koneksi'}
+                {disconnecting ? 'Menghapus...' : 'Ya, Hapus'}
               </button>
             </div>
           </div>

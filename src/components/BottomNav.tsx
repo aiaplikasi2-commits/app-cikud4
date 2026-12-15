@@ -67,7 +67,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           type="button"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="Kembali ke atas"
-          className="print-hidden fixed bottom-[76px] right-3.5 md:bottom-20 md:right-6 z-30 w-11 h-11 rounded-full bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_6px_20px_rgba(15,35,66,0.16)] text-[#17325C] hover:bg-blue-50 hover:text-[#1D63D8] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+          className="print-hidden fixed bottom-[76px] right-3.5 md:bottom-20 md:right-6 z-30 w-11 h-11 rounded-full bg-[#FAFBF8]/95 backdrop-blur-md border border-[#D4DCD0] shadow-[0_6px_20px_rgba(24,48,36,0.15)] text-[#1B3429] hover:bg-[#EAF1E8] hover:text-[#1F6347] flex items-center justify-center active:scale-95 transition-all cursor-pointer"
         >
           <ArrowUp className="w-5 h-5" />
         </button>
@@ -82,22 +82,22 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           onClick={(e) => {
             if (e.target === e.currentTarget) setMenuSheetOpen(false);
           }}
-          className="print-hidden fixed inset-0 z-50 flex items-end justify-center bg-slate-900/45 backdrop-blur-xs md:items-center md:p-4"
+          className="print-hidden fixed inset-0 z-50 flex items-end justify-center bg-[#15241C]/45 backdrop-blur-xs md:items-center md:p-4"
         >
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl bg-white border-t md:border border-slate-200 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
+          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl bg-[#FAFBF8] border-t md:border border-[#D4DCD0] shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
             <div
               aria-hidden="true"
-              className="md:hidden w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5"
+              className="md:hidden w-10 h-1 rounded-full bg-[#C6D0C2] mx-auto mt-2.5"
             />
-            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
-              <h2 className="text-sm font-extrabold text-[#17325C]">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E4EAE0]">
+              <h2 className="text-sm font-extrabold text-[#1B3429]">
                 Menu Cepat
               </h2>
               <button
                 type="button"
                 onClick={() => setMenuSheetOpen(false)}
                 aria-label="Tutup menu cepat"
-                className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-10 h-10 rounded-xl border border-[#D4DCD0] bg-white text-slate-500 hover:text-slate-800 hover:bg-[#EEF2EC] flex items-center justify-center active:scale-95 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -112,7 +112,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     onClick={() => handleQuickMenuPick(item)}
                     className={`flex flex-col items-center justify-center text-center rounded-2xl border px-2 py-3 min-h-[92px] active:scale-95 transition-transform cursor-pointer ${
                       item.cardClass
-                    } ${isSelected ? 'ring-2 ring-[#17325C]' : ''}`}
+                    } ${isSelected ? 'ring-2 ring-[#1B3429]' : ''}`}
                   >
                     <div className="scale-[0.68] -my-2 pointer-events-none">
                       {item.icon}
@@ -133,7 +133,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       {/* Bilah Navigasi Ibu Jari (Bottom Dock) */}
       <nav
         aria-label="Navigasi Utama"
-        className="print-hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-xl border-t border-slate-200/90 shadow-[0_-4px_24px_rgba(15,35,66,0.08)] pb-[env(safe-area-inset-bottom)] md:max-w-md md:left-1/2 md:-translate-x-1/2 md:bottom-4 md:rounded-2xl md:border md:border-white/90 md:shadow-[0_12px_32px_rgba(15,35,66,0.12)] md:pb-0"
+        className="print-hidden fixed bottom-0 inset-x-0 z-40 bg-[#FAFBF8]/95 backdrop-blur-xl border-t border-[#D4DCD0] shadow-[0_-4px_24px_rgba(24,48,36,0.08)] pb-[env(safe-area-inset-bottom)] md:max-w-md md:left-1/2 md:-translate-x-1/2 md:bottom-4 md:rounded-2xl md:border md:border-[#DCE3D7] md:shadow-[0_12px_32px_rgba(24,48,36,0.12)] md:pb-0"
       >
         <div className={`grid ${gridColsClass} items-stretch`}>
           {canGoBack && onBack && (
@@ -143,7 +143,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                 setMenuSheetOpen(false);
                 onBack();
               }}
-              className="relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 text-slate-600 hover:text-[#1D63D8] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer active:scale-95"
+              className="relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 text-[#52635A] hover:text-[#1F6347] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F6347] cursor-pointer active:scale-95"
             >
               <ArrowLeft className="w-[21px] h-[21px] shrink-0" strokeWidth={2} />
               <span className="mt-1 text-[11px] font-semibold leading-none whitespace-nowrap">
@@ -159,16 +159,16 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               onSelectTab('beranda');
             }}
             aria-current={activeTab === 'beranda' && !canGoBack ? 'page' : undefined}
-            className={`relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer active:scale-95 ${
+            className={`relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F6347] cursor-pointer active:scale-95 ${
               activeTab === 'beranda' && !canGoBack
-                ? 'text-[#1D63D8]'
-                : 'text-slate-500 hover:text-slate-800'
+                ? 'text-[#1F6347]'
+                : 'text-[#5C6B62] hover:text-[#1B3429]'
             }`}
           >
             {activeTab === 'beranda' && !canGoBack && (
               <span
                 aria-hidden="true"
-                className="absolute top-0 left-5 right-5 h-[3px] rounded-b-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9]"
+                className="absolute top-0 left-5 right-5 h-[3px] rounded-b-full bg-gradient-to-r from-[#1F6347] to-[#3E8E63]"
               />
             )}
             <Home
@@ -179,8 +179,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             <span
               className={`mt-1 text-[11px] leading-none whitespace-nowrap ${
                 activeTab === 'beranda' && !canGoBack
-                  ? 'font-bold text-[#1D63D8]'
-                  : 'font-medium text-slate-500'
+                  ? 'font-bold text-[#1F6347]'
+                  : 'font-medium text-[#5C6B62]'
               }`}
             >
               Beranda
@@ -192,10 +192,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               type="button"
               onClick={() => setMenuSheetOpen((prev) => !prev)}
               aria-expanded={menuSheetOpen}
-              className={`relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer active:scale-95 ${
+              className={`relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F6347] cursor-pointer active:scale-95 ${
                 menuSheetOpen
-                  ? 'text-[#1D63D8]'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'text-[#1F6347]'
+                  : 'text-[#5C6B62] hover:text-[#1B3429]'
               }`}
             >
               <LayoutGrid
@@ -205,8 +205,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               <span
                 className={`mt-1 text-[11px] leading-none whitespace-nowrap ${
                   menuSheetOpen
-                    ? 'font-bold text-[#1D63D8]'
-                    : 'font-medium text-slate-500'
+                    ? 'font-bold text-[#1F6347]'
+                    : 'font-medium text-[#5C6B62]'
                 }`}
               >
                 Menu
@@ -221,16 +221,16 @@ export const BottomNav: React.FC<BottomNavProps> = ({
               onSelectTab('profil');
             }}
             aria-current={activeTab === 'profil' ? 'page' : undefined}
-            className={`relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-600 cursor-pointer active:scale-95 ${
+            className={`relative flex flex-col items-center justify-center min-h-[56px] px-2 py-2 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1F6347] cursor-pointer active:scale-95 ${
               activeTab === 'profil'
-                ? 'text-[#1D63D8]'
-                : 'text-slate-500 hover:text-slate-800'
+                ? 'text-[#1F6347]'
+                : 'text-[#5C6B62] hover:text-[#1B3429]'
             }`}
           >
             {activeTab === 'profil' && (
               <span
                 aria-hidden="true"
-                className="absolute top-0 left-5 right-5 h-[3px] rounded-b-full bg-gradient-to-r from-[#2563EB] to-[#0EA5E9]"
+                className="absolute top-0 left-5 right-5 h-[3px] rounded-b-full bg-gradient-to-r from-[#1F6347] to-[#3E8E63]"
               />
             )}
             <User
@@ -240,8 +240,8 @@ export const BottomNav: React.FC<BottomNavProps> = ({
             <span
               className={`mt-1 text-[11px] leading-none whitespace-nowrap ${
                 activeTab === 'profil'
-                  ? 'font-bold text-[#1D63D8]'
-                  : 'font-medium text-slate-500'
+                  ? 'font-bold text-[#1F6347]'
+                  : 'font-medium text-[#5C6B62]'
               }`}
             >
               Profil

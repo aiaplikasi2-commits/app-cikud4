@@ -6,14 +6,11 @@ import {
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
-  Download,
   FileWarning,
   History,
   Info,
   Layers,
-  MessageCircle,
   Plus,
-  Printer,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -42,12 +39,10 @@ import {
   runValidationScan,
   type StandardNipdPreviewResponse,
 } from '../lib/nipdValidationApi';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { AppGuideContent } from './AppGuidePanel';
 import { ModalShell } from './ModalShell';
 import { NipdValidasiIcon, TanpaNipdIcon } from './MenuIcons';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
 
 interface NipdValidationPageProps {
   academicYear?: string;
@@ -175,7 +170,6 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
   const [genPreviewLoading, setGenPreviewLoading] = useState(false);
   const [genConflict, setGenConflict] = useState<IdentifierConflictResult | null>(null);
   const [generating, setGenerating] = useState(false);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const loadReport = useCallback(async (silent = false) => {
     if (!silent) {
@@ -844,245 +838,8 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
     }
   };
 
-  const handleDownloadNoNipdExcel = () => {
-    const todayIso = new Date().toISOString().slice(0, 10);
-    downloadWorkbookXlsx({
-      filename: `siswa-tanpa-nipd-bermasalah-${todayIso}.xlsx`,
-      sheets: [
-        {
-          name: 'Tanpa NIPD & Invalid',
-          title: 'DAFTAR SISWA TANPA NIPD / NIPD INVALID / NIPD GANDA',
-          subtitle: `${schoolName || 'Sekolah'} · TA ${report?.defaultAcademicYear || academicYear || '-'} · ${noNipdFilteredRows.length} siswa`,
-          headers: [
-            'No',
-            'Nama Siswa',
-            'NISN',
-            'NIPD Saat Ini',
-            'Kendala NIPD',
-            'Rombel / Kelas',
-            'Status Mutasi',
-            'Kode Tahun (TTTT)',
-            'Kode Kelas (KK)',
-            'Pratinjau NIPD Baru',
-          ],
-          rows: noNipdFilteredRows.map((row, idx) => {
-            const pred = predictedNipdByStudentId.get(row.studentId);
-            const issueText =
-              row.issues
-                .filter(
-                  (i) =>
-                    i.category === 'NIPD_KOSONG' ||
-                    i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
-                    i.category === 'NIPD_GANDA' ||
-                    i.category === 'NOMOR_URUT_BENTROK'
-                )
-                .map((i) => i.title)
-                .join(', ') || 'Tidak Punya NIPD';
-            return [
-              idx + 1,
-              row.nama,
-              row.nisn || '-',
-              row.nipd || 'KOSONG',
-              issueText,
-              row.rombelSaatIni || '-',
-              row.statusMutasi,
-              pred?.yearCode || '-',
-              pred?.classCode || '-',
-              pred?.predictedNipd || '-',
-            ];
-          }),
-        },
-      ],
-    });
-    setSuccessMsg(`Daftar ${noNipdFilteredRows.length} siswa tanpa/bermasalah NIPD berhasil diunduh (.xlsx).`);
-  };
-
-  const handleShareNoNipdWa = () => {
-    const sampleLines = noNipdFilteredRows.slice(0, 15).map((row, idx) => {
-      const pred = predictedNipdByStudentId.get(row.studentId);
-      const issueTitle =
-        row.issues.find(
-          (i) =>
-            i.category === 'NIPD_KOSONG' ||
-            i.category === 'FORMAT_NIPD_TIDAK_VALID' ||
-            i.category === 'NIPD_GANDA'
-        )?.title || 'Tanpa NIPD';
-      return `${idx + 1}. ${row.nama} (${row.rombelSaatIni || '-'}) | NIPD: ${row.nipd || 'KOSONG'} [${issueTitle}] -> Baru: ${pred?.predictedNipd || '-'}`;
-    });
-    const message = formatWhatsAppReport({
-      title: 'DAFTAR SISWA TANPA NIPD, INVALID & GANDA',
-      schoolName,
-      subtitle: `TA ${report?.defaultAcademicYear || academicYear || '-'} · Total: ${allWithoutNipd.length} (Aktif: ${activeWithoutNipd.length})`,
-      lines: [
-        `Kosong: ${noNipdBreakdown.emptyCount} | Non-TA/Format Invalid: ${noNipdBreakdown.invalidFormatCount} | Ganda: ${noNipdBreakdown.duplicateCount}`,
-        sampleLines.length > 0 ? '\n*Daftar Siswa:*' : 'Semua siswa memiliki NIPD valid dan tunggal.',
-        ...sampleLines,
-        noNipdFilteredRows.length > 15
-          ? `... dan ${noNipdFilteredRows.length - 15} siswa lainnya.`
-          : '',
-      ],
-      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
-    });
-    setSharePayload({
-      title: 'Bagikan Daftar Tanpa & Penertiban NIPD ke WhatsApp',
-      subtitle: `${noNipdFilteredRows.length} siswa sesuai filter`,
-      message,
-      downloadFilename: `siswa-tanpa-nipd-${new Date().toISOString().slice(0, 10)}`,
-    });
-  };
-
-  const handleDownloadExcel = () => {
-    if (!report) {
-      setErrorMsg('Data validasi NIPD belum tersedia untuk diunduh.');
-      return;
-    }
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const dupRows: Array<Array<string | number>> = [
-      ...report.duplicateNipdGroups.map((g) => [
-        'NIPD Ganda',
-        g.identifier,
-        g.students.length,
-        g.students
-          .map((s) => `${s.nama}${s.rombelSaatIni ? ` (${s.rombelSaatIni})` : ''}`)
-          .join(' dan '),
-      ]),
-      ...report.duplicateNisnGroups.map((g) => [
-        'NISN Ganda',
-        g.identifier,
-        g.students.length,
-        g.students
-          .map((s) => `${s.nama}${s.rombelSaatIni ? ` (${s.rombelSaatIni})` : ''}`)
-          .join(' dan '),
-      ]),
-    ];
-
-    downloadWorkbookXlsx({
-      filename: `validasi-nipd-siswa-${todayIso}.xlsx`,
-      sheets: [
-        {
-          name: 'Ringkasan Validasi',
-          title: 'REKAP VALIDASI NIPD & DATA PESERTA DIDIK',
-          subtitle: `${schoolName || 'Sekolah'} · TA ${report.defaultAcademicYear || academicYear || '-'}`,
-          headers: ['Indikator Validasi', 'Jumlah / Nilai'],
-          rows: [
-            ['Total Siswa', report.totalStudents],
-            ['Siswa Aktif', report.activeStudents],
-            ['VALID (Siap & Tunggal)', report.summary.validCount],
-            ['WARNING (Perlu Pemeriksaan)', report.summary.warningCount],
-            ['INVALID (Wajib Perbaikan)', report.summary.invalidCount],
-            ['NIPD Ganda', report.summary.duplicateNipdCount],
-            ['NISN Ganda', report.summary.duplicateNisnCount],
-            ['Tanpa NIPD (Invalid)', report.summary.emptyNipdCount],
-            ['Format NIPD Tidak Valid', report.summary.invalidFormatCount],
-            ['Terakhir Diperiksa', formatDateTimeId(report.lastValidatedAt)],
-          ],
-        },
-        {
-          name: 'Hasil Validasi Siswa',
-          title: 'HASIL PEMERIKSAAN NIPD PER SISWA',
-          subtitle: `Filter aktif: ${statusFilter} · ${filteredRows.length} siswa`,
-          headers: [
-            'No',
-            'Nama Siswa',
-            'Rombel',
-            'Status Mutasi',
-            'NISN',
-            'NIPD',
-            'Status Validasi',
-            'Temuan Pemeriksaan',
-          ],
-          rows: filteredRows.map((row, idx) => [
-            idx + 1,
-            row.nama,
-            row.rombelSaatIni || '-',
-            row.statusMutasi,
-            row.nisn || '-',
-            row.nipd || '-',
-            row.status,
-            row.issues.length > 0
-              ? row.issues.map((i) => `${i.title}: ${i.description}`).join('; ')
-              : 'Data valid & tidak ada duplikasi',
-          ]),
-        },
-        {
-          name: 'NIPD & NISN Ganda',
-          title: 'DAFTAR IDENTITAS GANDA / KEMBAR',
-          subtitle: `Total Kelompok Duplikat: ${dupRows.length}`,
-          headers: ['Jenis Duplikasi', 'Nomor Kembar', 'Jumlah Siswa', 'Siswa Terkait'],
-          rows:
-            dupRows.length > 0
-              ? dupRows
-              : [['Tidak ada NIPD maupun NISN ganda', '-', 0, '-']],
-        },
-        {
-          name: 'Log Audit NIPD',
-          title: 'RIWAYAT AUDIT PENERBITAN & PERBAIKAN NIPD',
-          headers: ['Waktu', 'Nama Siswa', 'NISN', 'NIPD Sebelumnya', 'NIPD Baru', 'Aksi', 'Alasan', 'Oleh'],
-          rows: report.audits.map((a) => [
-            formatDateTimeId(a.createdAt),
-            a.studentName,
-            a.nisn || '-',
-            a.previousNipd || '-',
-            a.newNipd || '-',
-            a.action,
-            a.reason,
-            a.approvedBy,
-          ]),
-        },
-      ],
-    });
-    setSuccessMsg('Laporan validasi NIPD berhasil diunduh (.xlsx).');
-  };
-
-  const handleShareWhatsApp = () => {
-    if (!report) {
-      setErrorMsg('Data validasi NIPD belum tersedia untuk dibagikan.');
-      return;
-    }
-    const dupLines = report.duplicateNipdGroups.slice(0, 8).map((grp) => {
-      const namesJoined = grp.students
-        .map((st) => `${st.nama}${st.rombelSaatIni ? ` (${st.rombelSaatIni})` : ''}`)
-        .join(' dan ');
-      return `• NIPD ${grp.identifier}: ${namesJoined} punya NIPD sama`;
-    });
-    const invalidSample = report.rows
-      .filter((r) => r.status === 'INVALID')
-      .slice(0, 8)
-      .map(
-        (r, idx) =>
-          `${idx + 1}. ${r.nama} (${r.rombelSaatIni || '-'}) | NIPD: ${r.nipd || 'KOSONG'} — ${r.issues[0]?.title || 'INVALID'}`
-      );
-
-    const message = formatWhatsAppReport({
-      title: 'LAPORAN VALIDASI NIPD & DATA SISWA',
-      schoolName,
-      subtitle: `TA ${report.defaultAcademicYear || academicYear || '-'} · Total ${report.totalStudents} siswa`,
-      lines: [
-        `VALID: ${report.summary.validCount}`,
-        `WARNING: ${report.summary.warningCount}`,
-        `INVALID: ${report.summary.invalidCount}`,
-        `Tanpa NIPD: ${report.summary.emptyNipdCount} | NIPD Ganda: ${report.summary.duplicateNipdCount} | NISN Ganda: ${report.summary.duplicateNisnCount}`,
-        dupLines.length > 0 ? '\n*Daftar NIPD Ganda:*' : '',
-        ...dupLines,
-        invalidSample.length > 0 ? '\n*Prioritas Perbaikan (INVALID):*' : '',
-        ...invalidSample,
-        report.summary.invalidCount > 8
-          ? `... dan ${report.summary.invalidCount - 8} data INVALID lainnya.`
-          : '',
-      ],
-      footer: 'Dikirim dari Aplikasi Administrasi Sekolah',
-    });
-
-    setSharePayload({
-      title: 'Bagikan Laporan Validasi NIPD ke WhatsApp',
-      subtitle: `VALID: ${report.summary.validCount} · WARNING: ${report.summary.warningCount} · INVALID: ${report.summary.invalidCount}`,
-      message,
-      downloadFilename: `validasi-nipd-${new Date().toISOString().slice(0, 10)}`,
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       {/* Header Print Only */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-3 mb-4">
         <h1 className="text-lg font-extrabold text-slate-900">
@@ -1140,12 +897,12 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           </div>
         </div>
 
-        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-5 gap-2 w-full">
+        <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
           <button
             type="button"
             disabled={scanning || loading}
             onClick={handleRunScan}
-            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 border border-white/25 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-32 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 border border-white/25 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${scanning ? 'animate-spin' : ''}`} />
             {scanning ? 'Proses...' : 'Periksa'}
@@ -1153,36 +910,10 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           <button
             type="button"
             onClick={() => openGeneratorModal('SISWA_BARU')}
-            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-2.5 text-xs font-bold text-[#1E3A8A] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-32 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3 text-xs font-bold text-[#1E3A8A] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
             Buat NIPD
-          </button>
-          <button
-            type="button"
-            disabled={!report}
-            onClick={activeTab === 'TANPA_NIPD' ? handleDownloadNoNipdExcel : handleDownloadExcel}
-            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            Unduh
-          </button>
-          <button
-            type="button"
-            disabled={!report}
-            onClick={activeTab === 'TANPA_NIPD' ? handleShareNoNipdWa : handleShareWhatsApp}
-            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/40 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-            Kirim WA
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="w-full h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-3.5 h-3.5 shrink-0" />
-            Cetak
           </button>
         </div>
       </div>
@@ -3025,12 +2756,6 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           )}
         </form>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

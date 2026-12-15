@@ -5,11 +5,9 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   CheckCircle2,
-  Download,
   Eye,
   FileSpreadsheet,
   KeyRound,
-  MessageCircle,
   Pencil,
   Plus,
   RotateCcw,
@@ -39,8 +37,6 @@ import { StudentDetailModal } from './StudentDetailModal';
 import { StudentFormModal } from './StudentFormModal';
 import { SiswaIcon } from './MenuIcons';
 import { ModalShell } from './ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from './WhatsAppShareModal';
-import { downloadWorkbookXlsx, formatWhatsAppReport } from '../lib/exportAndShare';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import {
   canonicalNipdKeyClient,
@@ -155,7 +151,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
   const [promoteSource, setPromoteSource] = useState('');
   const [promoteTarget, setPromoteTarget] = useState('');
   const [promoting, setPromoting] = useState(false);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const fetchList = useCallback(
     async (silent = false) => {
@@ -504,79 +499,8 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
     );
   }, [studentAccounts, accountsSearch]);
 
-  const handleDownloadStudentsExcel = () => {
-    const scopeLabel = selectedRombel || cleanAssignedClass || 'Semua Kelas';
-    downloadWorkbookXlsx({
-      filename: `data-siswa-${scopeLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-      sheets: [
-        {
-          name: 'Data Siswa',
-          title: 'REKAP DATA PESERTA DIDIK',
-          subtitle: `Filter: ${scopeLabel}${onlyMissingNipd ? ' (Tanpa NIPD / Invalid / Ganda)' : ''} | Jumlah: ${visibleStudents.length} siswa`,
-          headers: [
-            'No',
-            'Nama Siswa',
-            'NISN',
-            'NIPD',
-            'JK',
-            'Tempat Lahir',
-            'Tanggal Lahir',
-            'Kelas / Rombel',
-            'Status Data',
-          ],
-          rows: visibleStudents.map((s, idx) => [
-            idx + 1,
-            s.nama,
-            s.nisn || '-',
-            s.nipd || '-',
-            s.jk || '-',
-            s.tempatLahir || '-',
-            formatBirthDate(s.tanggalLahir),
-            s.rombelSaatIni || '-',
-            s.statusData === 'LENGKAP' ? 'Lengkap' : 'Perlu Periksa',
-          ]),
-        },
-      ],
-    });
-    setSuccessMsg(`File Excel berisi ${visibleStudents.length} data siswa berhasil diunduh.`);
-  };
-
-  const handleShareStudentsWa = () => {
-    const scopeLabel = selectedRombel || cleanAssignedClass || 'Semua Kelas';
-    const maleCount = visibleStudents.filter((s) => (s.jk || '').toUpperCase() === 'L').length;
-    const femaleCount = visibleStudents.filter((s) => (s.jk || '').toUpperCase() === 'P').length;
-    const completeCount = visibleStudents.filter((s) => s.statusData === 'LENGKAP').length;
-    const lines: string[] = [
-      `Lingkup Kelas: ${scopeLabel}${onlyMissingNipd ? ' (Tanpa NIPD / Invalid / Ganda)' : ''}`,
-      `Jumlah Siswa: ${visibleStudents.length} (L: ${maleCount}, P: ${femaleCount})`,
-      `Kelengkapan Data: ${completeCount} Lengkap, ${visibleStudents.length - completeCount} Perlu Periksa`,
-    ];
-    if (visibleStudents.length > 0) {
-      lines.push('');
-      lines.push('*Daftar Siswa:*');
-      visibleStudents.slice(0, 15).forEach((s, idx) => {
-        lines.push(
-          `${idx + 1}. ${s.nama} — NIPD: ${s.nipd || '-'} / NISN: ${s.nisn || '-'} (${s.rombelSaatIni || '-'})`
-        );
-      });
-      if (visibleStudents.length > 15) {
-        lines.push(`... dan ${visibleStudents.length - 15} siswa lainnya.`);
-      }
-    }
-    setSharePayload({
-      title: `Rekap Data Siswa (${scopeLabel})`,
-      subtitle: `${visibleStudents.length} peserta didik`,
-      downloadFilename: 'rekap-data-siswa',
-      message: formatWhatsAppReport({
-        title: 'REKAP DATA PESERTA DIDIK',
-        subtitle: `Filter: ${scopeLabel}`,
-        lines,
-      }),
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       {/* Header Data Siswa */}
       <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4BB4FF] via-[#1E7CEB] to-[#0F53BD] border border-[#78C7FF]/75 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(15,83,189,0.4)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="relative z-10 flex items-center gap-3 min-w-0">
@@ -603,23 +527,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
         </div>
 
         <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={students.length === 0}
-            onClick={handleDownloadStudentsExcel}
-            className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            Unduh Excel
-          </button>
-          <button
-            type="button"
-            onClick={handleShareStudentsWa}
-            className="h-9 sm:min-w-[108px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 border border-white/25 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
-          >
-            <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-            Bagikan WA
-          </button>
           {isOperator && (
             <>
               <button
@@ -1503,12 +1410,6 @@ export const StudentListPage: React.FC<StudentListPageProps> = ({
           )}
         </div>
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

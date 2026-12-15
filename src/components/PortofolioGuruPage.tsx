@@ -4,11 +4,9 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
-  Download,
   Edit3,
   Loader2,
   Plus,
-  Printer,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -25,8 +23,8 @@ import {
 } from '../lib/academicApi';
 import { listTeachers } from '../lib/teacherApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
-import { downloadWorkbookXlsx } from '../lib/exportAndShare';
 import { ModalShell } from './ModalShell';
+import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface PortofolioGuruPageProps {
   onBack: () => void;
@@ -134,6 +132,17 @@ export const PortofolioGuruPage: React.FC<PortofolioGuruPageProps> = ({
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    return subscribeAppDataUpdated(
+      () => {
+        if (!formOpen && !verifyTarget && !deleteTarget && !saving) {
+          void loadData();
+        }
+      },
+      { refreshOnFocus: false, refreshOnVisible: false }
+    );
+  }, [loadData, formOpen, verifyTarget, deleteTarget, saving]);
+
   const stats = useMemo(() => {
     let totalJp = 0;
     let verified = 0;
@@ -228,45 +237,8 @@ export const PortofolioGuruPage: React.FC<PortofolioGuruPageProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    downloadWorkbookXlsx({
-      filename: `portofolio-guru-${academicYear.replace('/', '-')}.xlsx`,
-      sheets: [
-        {
-          name: 'Portofolio Guru',
-          title: `PORTOFOLIO, DIKLAT & KINERJA GURU - ${schoolName || 'SEKOLAH'}`,
-          subtitle: `TA ${academicYear}`,
-          headers: [
-            'No',
-            'Kategori',
-            'Nama Guru',
-            'Judul Kegiatan / Karya',
-            'Penyelenggara',
-            'Tanggal',
-            'JP',
-            'No. Sertifikat',
-            'Nilai / Predikat',
-            'Status',
-          ],
-          rows: items.map((item, i) => [
-            i + 1,
-            CATEGORY_LABELS[item.category],
-            item.teacherNameSnapshot,
-            item.title,
-            item.organizer || '-',
-            item.eventDate,
-            item.jpHours || 0,
-            item.certificateNumber || '-',
-            item.scoreOrPredicate || '-',
-            item.status === 'DIVERIFIKASI' ? 'Diverifikasi' : 'Tercatat',
-          ]),
-        },
-      ],
-    });
-  };
-
   return (
-    <div className="pt-4 sm:pt-6 space-y-4">
+    <div className="space-y-4">
       <div className="print:hidden relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[#F59E0B] via-[#D97706] to-[#78350F] border-[#FDE68A]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.44)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -288,24 +260,6 @@ export const PortofolioGuruPage: React.FC<PortofolioGuruPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={items.length === 0}
-            onClick={handleExportExcel}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] cursor-pointer"
-          >
-            <Download className="w-4 h-4 text-emerald-700" />
-            Excel
-          </button>
-          <button
-            type="button"
-            disabled={items.length === 0}
-            onClick={() => window.print()}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] cursor-pointer"
-          >
-            <Printer className="w-4 h-4 text-[#1D63D8]" />
-            Cetak
-          </button>
           {canEdit && (
             <button
               type="button"

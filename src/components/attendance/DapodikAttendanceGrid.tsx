@@ -4,12 +4,8 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
-  Download,
-  FileSpreadsheet,
-  FileText,
   History,
   Loader2,
-  MessageCircle,
   Pencil,
   Search,
   Sparkles,
@@ -21,7 +17,6 @@ import {
 import type {
   AttendanceAuditLogEntry,
   AttendanceImportPreviewResponse,
-  AttendancePaperSize,
   AttendanceStatus,
   AttendanceStudentEntry,
   ClassHomeroomAssignment,
@@ -32,15 +27,11 @@ import type {
 import type { TeacherListItem } from '../../types/teacher';
 import {
   commitAttendanceExcelImport,
-  downloadAllAttendanceSheetsExcel,
   getAttendanceAudits,
   previewAttendanceExcelImport,
   saveBulkAttendance,
 } from '../../lib/attendanceApi';
-import { generateMonthlyAttendancePdf } from '../../lib/attendancePdf';
-import { formatWhatsAppReport } from '../../lib/exportAndShare';
 import { ModalShell } from '../ModalShell';
-import { WhatsAppShareModal, type WhatsAppSharePayload } from '../WhatsAppShareModal';
 
 const INDONESIAN_MONTHS = [
   'Januari',
@@ -145,9 +136,7 @@ interface DapodikAttendanceGridProps {
   onSaveChanges: (
     changes: Array<{ date: string; entries: Record<string, AttendanceStudentEntry> }>
   ) => Promise<void>;
-  onDownloadExcel: (opts: { includeRecap: boolean }) => Promise<void>;
   onRefresh: () => Promise<void>;
-  paperSize?: AttendancePaperSize;
   extraControls?: React.ReactNode;
 }
 
@@ -167,9 +156,7 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
   teachers = [],
   onSaveHomeroom,
   onSaveChanges,
-  onDownloadExcel,
   onRefresh,
-  paperSize,
   extraControls,
 }) => {
   const todayIso = useMemo(() => getTodayJakartaIso(), []);
@@ -222,9 +209,6 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
   const [selectedImportSheets, setSelectedImportSheets] = useState<string[]>([]);
   const [createMissingEkskul, setCreateMissingEkskul] = useState(false);
   const [committingImport, setCommittingImport] = useState(false);
-  const [exportingExcel, setExportingExcel] = useState(false);
-  const [exportingAllExcel, setExportingAllExcel] = useState(false);
-  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   useEffect(() => {
     setLocalData(data);
@@ -557,39 +541,6 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
     );
   }, [localData, searchQuery]);
 
-  const handleShareWa = () => {
-    if (!localData) return;
-    const isEkskul = mode === 'EXTRACURRICULAR';
-    const titleLabel = isEkskul
-      ? `REKAP KEHADIRAN EKSTRAKURIKULER ${localData.ekskul?.name || localData.selectedRombel}`
-      : `REKAP KEHADIRAN SISWA KELAS ${localData.selectedRombel}`;
-    const topAbsent = localData.students
-      .filter((s) => s.totals.sakit + s.totals.izin + s.totals.alpa > 0)
-      .slice(0, 10)
-      .map(
-        (s) =>
-          `• ${s.nama}: H=${s.totals.hadir}, S=${s.totals.sakit}, I=${s.totals.izin}, A=${s.totals.alpa}`
-      );
-    const msg = formatWhatsAppReport({
-      title: titleLabel,
-      schoolName: localData.context.schoolName,
-      subtitle: `${formatIndonesianMonth(localData.month)} · TA ${localData.context.academicYear} · Semester ${localData.context.semester}`,
-      lines: [
-        `Jumlah Peserta: ${localData.summary.totalStudents} (L: ${localData.summary.male}, P: ${localData.summary.female})`,
-        `Total Hadir: ${localData.summary.totalHadir} | Sakit: ${localData.summary.totalSakit} | Izin: ${localData.summary.totalIzin} | Alpa: ${localData.summary.totalAlpa}`,
-        `Belum Diisi: ${localData.summary.totalBelum} | Persentase Kehadiran: ${localData.summary.attendanceRate}%`,
-        ...(topAbsent.length > 0 ? ['', 'Catatan Sakit/Izin/Alpa:', ...topAbsent] : []),
-      ],
-      footer: 'Daftar Hadir Dapodik',
-    });
-    setSharePayload({
-      title: 'Kirim Rekap Kehadiran ke WhatsApp',
-      subtitle: `${localData.selectedRombel} · ${formatIndonesianMonth(localData.month)}`,
-      message: msg,
-      downloadFilename: `absensi-${localData.selectedRombel}-${localData.month}`,
-    });
-  };
-
   const monthLabel = formatIndonesianMonth(localData?.month || month);
   const isEkskul = mode === 'EXTRACURRICULAR';
 
@@ -738,82 +689,6 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
             >
               <History className="w-3.5 h-3.5 text-slate-600" />
               Riwayat
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={!localData || exportingExcel}
-              onClick={async () => {
-                setExportingExcel(true);
-                try {
-                  await onDownloadExcel({ includeRecap: showRecapCols });
-                } catch (err) {
-                  setActionError(
-                    err instanceof Error ? err.message : 'Gagal mengunduh Excel.'
-                  );
-                } finally {
-                  setExportingExcel(false);
-                }
-              }}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-emerald-800 cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              {exportingExcel ? 'Mengunduh...' : 'Excel (.xlsx)'}
-            </button>
-
-            <button
-              type="button"
-              disabled={!localData || exportingAllExcel}
-              onClick={async () => {
-                setExportingAllExcel(true);
-                try {
-                  await downloadAllAttendanceSheetsExcel({
-                    month,
-                    schoolDays: schoolDaysMode,
-                    includeRecap: showRecapCols,
-                  });
-                } catch (err) {
-                  setActionError(
-                    err instanceof Error
-                      ? err.message
-                      : 'Gagal mengunduh seluruh sheet Excel.'
-                  );
-                } finally {
-                  setExportingAllExcel(false);
-                }
-              }}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5 text-[#1D63D8]" />
-              {exportingAllExcel ? 'Menyiapkan...' : 'Semua Sheet'}
-            </button>
-
-            <button
-              type="button"
-              disabled={!localData}
-              onClick={() =>
-                localData &&
-                generateMonthlyAttendancePdf(localData, {
-                  includeRecapCols: showRecapCols,
-                  paperSize: paperSize || localData.context.paperSize,
-                })
-              }
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-[#17325C] cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5 text-rose-600" />
-              PDF
-            </button>
-
-            <button
-              type="button"
-              disabled={!localData}
-              onClick={handleShareWa}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              WA
             </button>
           </div>
         </div>
@@ -1696,12 +1571,6 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
           </div>
         )}
       </ModalShell>
-
-      <WhatsAppShareModal
-        isOpen={Boolean(sharePayload)}
-        onClose={() => setSharePayload(null)}
-        payload={sharePayload}
-      />
     </div>
   );
 };

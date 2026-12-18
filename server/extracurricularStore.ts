@@ -398,6 +398,34 @@ export function createExtracurricularStore(storageDir: string) {
     return { restored, updated };
   }
 
+  function remapStudentIds(idMap: Record<string, string>): number {
+    const cleanEntries = Object.entries(idMap || {}).filter(
+      ([oldId, newId]) => Boolean(oldId && newId && oldId !== newId)
+    );
+    if (cleanEntries.length === 0) return 0;
+    const remap = new Map<string, string>(cleanEntries);
+    const store = readAll();
+    let updatedCount = 0;
+
+    for (const act of store.activities) {
+      const nextIds = uniqueStringArray(
+        (act.memberStudentIds || []).map((id) => remap.get(id) || id)
+      );
+      if (
+        nextIds.length !== (act.memberStudentIds || []).length ||
+        nextIds.some((id, idx) => id !== act.memberStudentIds[idx])
+      ) {
+        act.memberStudentIds = nextIds;
+        updatedCount++;
+      }
+    }
+
+    if (updatedCount > 0) {
+      writeAllAtomic(store);
+    }
+    return updatedCount;
+  }
+
   return {
     getAllRaw,
     getById,
@@ -410,5 +438,6 @@ export function createExtracurricularStore(storageDir: string) {
     deleteActivity,
     syncTeacherDetails,
     mergeSnapshot,
+    remapStudentIds,
   };
 }

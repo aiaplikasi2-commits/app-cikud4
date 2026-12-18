@@ -2230,6 +2230,62 @@ export function createAuthStore(storageDir: string) {
     return valid.length;
   }
 
+  function remapStudentIdsAndDedup(idMap: Record<string, string>): {
+    updatedCount: number;
+    removedAccountIds: string[];
+  } {
+    const cleanEntries = Object.entries(idMap || {}).filter(
+      ([oldId, newId]) => Boolean(oldId && newId && oldId !== newId)
+    );
+    if (cleanEntries.length === 0) {
+      return { updatedCount: 0, removedAccountIds: [] };
+    }
+    const remap = new Map<string, string>(cleanEntries);
+    const users = readUsers();
+    let updatedCount = 0;
+
+    for (const u of users) {
+      if (u.role === 'SISWA' && u.studentRecordId && remap.has(u.studentRecordId)) {
+        u.studentRecordId = remap.get(u.studentRecordId)!;
+        updatedCount++;
+      }
+    }
+
+    // Remove duplicate SISWA accounts pointing to the exact same studentRecordId
+    const seenByStudentId = new Map<string, StoredUserRecord>();
+    const removedSet = new Set<string>();
+    for (const u of users) {
+      if (u.role !== 'SISWA' || !u.studentRecordId) continue;
+      const existing = seenByStudentId.get(u.studentRecordId);
+      if (!existing) {
+        seenByStudentId.set(u.studentRecordId, u);
+      } else {
+        const keepIncoming =
+          (u.status === 'ACTIVE' && existing.status !== 'ACTIVE') ||
+          (u.status === existing.status &&
+            (Date.parse(u.updatedAt) || 0) > (Date.parse(existing.updatedAt) || 0));
+        if (keepIncoming) {
+          removedSet.add(existing.id);
+          seenByStudentId.set(u.studentRecordId, u);
+        } else {
+          removedSet.add(u.id);
+        }
+      }
+    }
+
+    const nextUsers =
+      removedSet.size > 0 ? users.filter((u) => !removedSet.has(u.id)) : users;
+
+    if (updatedCount > 0 || removedSet.size > 0) {
+      writeUsers(nextUsers);
+    }
+
+    return {
+      updatedCount,
+      removedAccountIds: Array.from(removedSet),
+    };
+  }
+
   return {
     needsInitialOperatorSetup,
     hasAnyOperator,
@@ -2265,6 +2321,7 @@ export function createAuthStore(storageDir: string) {
     deleteStudentAccount,
     deleteAllStudentAccounts,
     syncStudentAccountIdentity,
+    remapStudentIdsAndDedup,
     applyDapodikUserSyncBatch,
     findActiveUserByEmail,
     issueResetTokenForUser,

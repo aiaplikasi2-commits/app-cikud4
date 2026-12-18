@@ -19,6 +19,7 @@ import type {
 import {
   createExtracurricular,
   deleteExtracurricular,
+  downloadExtracurricularMonthlyExcel,
   getExtracurricularMonthlyAttendance,
   getExtracurricularOverview,
   saveExtracurricularMonthlyAttendance,
@@ -368,6 +369,18 @@ export const ExtracurricularAttendanceTab: React.FC<
             });
           }}
           onRefresh={loadSheet}
+          onDownloadExcel={async () => {
+            if (!selectedEkskulId) {
+              throw new Error('Pilih kegiatan ekstrakurikuler terlebih dahulu.');
+            }
+            await downloadExtracurricularMonthlyExcel({
+              ekskulId: selectedEkskulId,
+              ekskulName: selectedActivity?.name,
+              month,
+              schoolDays: schoolDaysMode,
+              includeRecap: true,
+            });
+          }}
         />
       )}
 

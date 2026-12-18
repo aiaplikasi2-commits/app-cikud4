@@ -6,6 +6,13 @@ import type {
   StudentInputPayload,
   StudentRecord,
 } from '../src/types/student.ts';
+import {
+  areSameStudentIdentity,
+  canonicalNisnCompareKey,
+  canonicalStudentNipdKey,
+  normalizeDobKey,
+  normalizePersonName,
+} from './studentStore.ts';
 
 export interface ParsedDapodikRowInternal {
   preview: DapodikPreviewRow;
@@ -534,24 +541,31 @@ export function parseDapodikExcelBuffer(
     );
   }
 
-  // Build existing lookup indexes
-  const existingByNisn = new Map<string, StudentRecord>();
+  // Build existing lookup indexes using canonical identity keys
+  const existingByNisn = new Map<string, StudentRecord[]>();
   const existingByNipd = new Map<string, StudentRecord[]>();
-  const existingByNameDob = new Map<string, StudentRecord>();
+  const existingByNameDob = new Map<string, StudentRecord[]>();
 
   for (const s of existingStudents) {
-    if (s.nisn.trim()) existingByNisn.set(s.nisn.trim(), s);
-    if (s.nipd.trim()) {
-      const key = s.nipd.trim();
-      const arr = existingByNipd.get(key) || [];
+    const nisnKey = canonicalNisnCompareKey(s.nisn);
+    if (nisnKey) {
+      const arr = existingByNisn.get(nisnKey) || [];
       arr.push(s);
-      existingByNipd.set(key, arr);
+      existingByNisn.set(nisnKey, arr);
     }
-    if (s.nama.trim() && s.tanggalLahir.trim()) {
-      existingByNameDob.set(
-        `${s.nama.trim().toLowerCase()}::${s.tanggalLahir.trim()}`,
-        s
-      );
+    const nipdKey = canonicalStudentNipdKey(s.nipd);
+    if (nipdKey) {
+      const arr = existingByNipd.get(nipdKey) || [];
+      arr.push(s);
+      existingByNipd.set(nipdKey, arr);
+    }
+    const normName = normalizePersonName(s.nama);
+    const normDob = normalizeDobKey(s.tanggalLahir);
+    if (normName && normDob) {
+      const key = `${normName}::${normDob}`;
+      const arr = existingByNameDob.get(key) || [];
+      arr.push(s);
+      existingByNameDob.set(key, arr);
     }
   }
 
@@ -713,9 +727,13 @@ export function parseDapodikExcelBuffer(
 
     // Check internal file duplicates
     let fileDuplicateOfRow: number | null = null;
-    const lowerPayloadName = payload.nama.trim().toLowerCase();
-    if (payload.nisn) {
-      const prev = seenFileNisn.get(payload.nisn);
+    const lowerPayloadName = normalizePersonName(payload.nama);
+    const nisnLookupKey = canonicalNisnCompareKey(payload.nisn);
+    const nipdLookupKey = canonicalStudentNipdKey(payload.nipd);
+    const dobLookupKey = normalizeDobKey(payload.tanggalLahir);
+
+    if (nisnLookupKey) {
+      const prev = seenFileNisn.get(nisnLookupKey);
       if (prev !== undefined) {
         if (prev.nama === lowerPayloadName) {
           fileDuplicateOfRow = prev.row;
@@ -725,20 +743,20 @@ export function parseDapodikExcelBuffer(
           issues.push(`NISN sama dengan baris ${prev.row} (${prev.nama || '-'}) — tetap diimpor untuk diperiksa`);
         }
       } else {
-        seenFileNisn.set(payload.nisn, { row: excelRowNum, nama: lowerPayloadName });
+        seenFileNisn.set(nisnLookupKey, { row: excelRowNum, nama: lowerPayloadName });
       }
     }
-    if (payload.nipd) {
-      const prev = seenFileNipd.get(payload.nipd);
+    if (nipdLookupKey) {
+      const prev = seenFileNipd.get(nipdLookupKey);
       if (prev !== undefined) {
         needsReview = true;
         issues.push(`NIPD ganda dengan baris ${prev} pada file ini (tetap diimpor untuk diperbaiki)`);
       } else {
-        seenFileNipd.set(payload.nipd, excelRowNum);
+        seenFileNipd.set(nipdLookupKey, excelRowNum);
       }
     }
-    if (!payload.nisn && !payload.nipd && payload.nama && payload.tanggalLahir) {
-      const key = `${lowerPayloadName}::${payload.tanggalLahir}`;
+    if (!nisnLookupKey && !nipdLookupKey && lowerPayloadName && dobLookupKey) {
+      const key = `${lowerPayloadName}::${dobLookupKey}`;
       const prev = seenFileNameDob.get(key);
       if (prev !== undefined) {
         fileDuplicateOfRow = prev;
@@ -748,14 +766,26 @@ export function parseDapodikExcelBuffer(
       }
     }
 
-    // Check match with existing database (NISN primary; NIPD fallback only when name matches)
+    // Check match with existing database (NISN primary; NIPD/Name+DOB when identity matches)
     let matchedStudent: StudentRecord | null = null;
     let matchedBy: DapodikPreviewRow['matchedBy'] = null;
 
-    const matchNisn = payload.nisn ? existingByNisn.get(payload.nisn) || null : null;
-    const nipdCandidates = payload.nipd ? existingByNipd.get(payload.nipd) || [] : [];
+    const nisnCandidates = nisnLookupKey ? existingByNisn.get(nisnLookupKey) || [] : [];
+    const matchNisn =
+      nisnCandidates.find((s) => areSameStudentIdentity(s, payload)) || null;
+    const nipdCandidates = nipdLookupKey ? existingByNipd.get(nipdLookupKey) || [] : [];
     const matchNipd =
-      nipdCandidates.find((s) => s.nama.trim().toLowerCase() === lowerPayloadName) || null;
+      nipdCandidates.find(
+        (s) =>
+          normalizePersonName(s.nama) === lowerPayloadName &&
+          areSameStudentIdentity(s, payload)
+      ) || null;
+    const nameDobCandidates =
+      lowerPayloadName && dobLookupKey
+        ? existingByNameDob.get(`${lowerPayloadName}::${dobLookupKey}`) || []
+        : [];
+    const nameDobMatch =
+      nameDobCandidates.find((s) => areSameStudentIdentity(s, payload)) || null;
 
     if (matchNisn) {
       matchedStudent = matchNisn;
@@ -770,24 +800,18 @@ export function parseDapodikExcelBuffer(
     } else if (matchNipd) {
       matchedStudent = matchNipd;
       matchedBy = 'NIPD';
+    } else if (nameDobMatch) {
+      matchedStudent = nameDobMatch;
+      matchedBy = 'NAMA_TGL_LAHIR';
+      needsReview = true;
+      issues.push(
+        `Nama & tanggal lahir cocok dengan siswa terdaftar "${nameDobMatch.nama}"`
+      );
     } else if (nipdCandidates.length > 0) {
       needsReview = true;
       issues.push(
         `NIPD sama dengan siswa terdaftar "${nipdCandidates[0].nama}" — tetap diimpor sebagai data baru`
       );
-    } else if (payload.nama && payload.tanggalLahir) {
-      const nameDobMatch =
-        existingByNameDob.get(
-          `${lowerPayloadName}::${payload.tanggalLahir}`
-        ) || null;
-      if (nameDobMatch) {
-        matchedStudent = nameDobMatch;
-        matchedBy = 'NAMA_TGL_LAHIR';
-        needsReview = true;
-        issues.push(
-          `Nama & tanggal lahir mirip dengan siswa terdaftar "${nameDobMatch.nama}"`
-        );
-      }
     }
 
     let status: PreviewRowStatus;

@@ -2,11 +2,21 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   CalendarDays,
+  CheckCheck,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardCheck,
+  FileSpreadsheet,
+  FileText,
   History,
+  LayoutGrid,
+  ListChecks,
   Loader2,
+  MessageCircle,
+  MessageSquarePlus,
   Pencil,
+  Printer,
   Search,
   Sparkles,
   Upload,
@@ -17,6 +27,7 @@ import {
 import type {
   AttendanceAuditLogEntry,
   AttendanceImportPreviewResponse,
+  AttendancePaperSize,
   AttendanceStatus,
   AttendanceStudentEntry,
   ClassHomeroomAssignment,
@@ -31,7 +42,14 @@ import {
   previewAttendanceExcelImport,
   saveBulkAttendance,
 } from '../../lib/attendanceApi';
+import { generateMonthlyAttendancePdf } from '../../lib/attendancePdf';
+import {
+  buildDailyAttendanceShareText,
+  buildMonthlyAttendanceShareText,
+  formatIndonesianDateFull,
+} from '../../lib/attendanceShare';
 import { ModalShell } from '../ModalShell';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from '../WhatsAppShareModal';
 
 const INDONESIAN_MONTHS = [
   'Januari',
@@ -137,6 +155,7 @@ interface DapodikAttendanceGridProps {
     changes: Array<{ date: string; entries: Record<string, AttendanceStudentEntry> }>
   ) => Promise<void>;
   onRefresh: () => Promise<void>;
+  onDownloadExcel?: () => Promise<void>;
   extraControls?: React.ReactNode;
 }
 
@@ -157,16 +176,25 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
   onSaveHomeroom,
   onSaveChanges,
   onRefresh,
+  onDownloadExcel,
   extraControls,
 }) => {
   const todayIso = useMemo(() => getTodayJakartaIso(), []);
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'HARIAN' | 'BULANAN'>('HARIAN');
+  const [activeDate, setActiveDate] = useState<string>('');
   const [showRecapCols, setShowRecapCols] = useState(true);
-  const [inputMode, setInputMode] = useState<'DROPDOWN' | 'CYCLE'>('DROPDOWN');
+  const [inputMode, setInputMode] = useState<'DROPDOWN' | 'CYCLE'>('CYCLE');
+  const [paperSize, setPaperSize] = useState<AttendancePaperSize>(
+    data?.context.paperSize || 'F4'
+  );
   const [localData, setLocalData] = useState<MonthlyAttendanceResponse | null>(null);
   const [savingAuto, setSavingAuto] = useState(false);
+  const [markingAllPresent, setMarkingAllPresent] = useState(false);
+  const [downloadingExcel, setDownloadingExcel] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   // Pending debounced cell changes keyed by `${date}::${studentId}`
   const pendingMapRef = useRef<
@@ -211,13 +239,39 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
   const [committingImport, setCommittingImport] = useState(false);
 
   useEffect(() => {
-    setLocalData(data);
+    if (data && Array.isArray(data.students)) {
+      const seenIds = new Set<string>();
+      const uniqueStudents = data.students.filter((st) => {
+        if (!st?.id || seenIds.has(st.id)) return false;
+        seenIds.add(st.id);
+        return true;
+      });
+      setLocalData(
+        uniqueStudents.length === data.students.length
+          ? data
+          : { ...data, students: uniqueStudents }
+      );
+    } else {
+      setLocalData(data);
+    }
     pendingMapRef.current.clear();
     if (debounceTimerRef.current) {
       window.clearTimeout(debounceTimerRef.current);
       debounceTimerRef.current = null;
     }
-  }, [data]);
+    if (data?.context?.paperSize) {
+      setPaperSize(data.context.paperSize);
+    }
+    if (data?.days?.length) {
+      setActiveDate((prev) => {
+        if (prev && data.days.some((d) => d.date === prev)) return prev;
+        const todayMatch = data.days.find((d) => d.date === todayIso);
+        if (todayMatch) return todayMatch.date;
+        const firstSchoolDay = data.days.find((d) => !d.isHoliday);
+        return firstSchoolDay?.date || data.days[0].date;
+      });
+    }
+  }, [data, todayIso]);
 
   useEffect(() => {
     return () => {
@@ -529,6 +583,102 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
     }
   };
 
+  const handleDownloadExcel = async () => {
+    if (!onDownloadExcel) return;
+    setDownloadingExcel(true);
+    setActionError(null);
+    try {
+      await onDownloadExcel();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Gagal mengunduh Excel absensi.'
+      );
+    } finally {
+      setDownloadingExcel(false);
+    }
+  };
+
+  const handleDownloadPdf = () => {
+    if (!localData || localData.students.length === 0) return;
+    setActionError(null);
+    try {
+      generateMonthlyAttendancePdf(localData, {
+        includeRecapCols: showRecapCols,
+        paperSize,
+      });
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Gagal mengunduh PDF absensi.'
+      );
+    }
+  };
+
+  const handleMarkAllPresentOnActiveDate = async (overwrite: boolean) => {
+    if (!localData || !activeDate || localData.students.length === 0) return;
+    const targetStudents = overwrite
+      ? localData.students
+      : localData.students.filter((st) => {
+          const cur = st.statuses[activeDate] ?? '';
+          return cur === '' || cur === 'LIBUR';
+        });
+
+    if (targetStudents.length === 0) {
+      setSavedNotice('Semua siswa pada tanggal ini sudah memiliki status kehadiran.');
+      window.setTimeout(() => setSavedNotice(null), 2400);
+      return;
+    }
+
+    setMarkingAllPresent(true);
+    setActionError(null);
+    try {
+      await saveBulkAttendance({
+        targetType: mode,
+        rombel: mode === 'CLASS' ? localData.selectedRombel : undefined,
+        ekskulId: mode === 'EXTRACURRICULAR' ? localData.ekskul?.id : undefined,
+        dates: [activeDate],
+        studentIds: targetStudents.map((s) => s.id),
+        status: 'H',
+        note: '',
+        overwriteExisting: overwrite,
+      });
+      setSavedNotice(
+        `${targetStudents.length} siswa ditandai Hadir (H) pada ${formatIndonesianDateFull(activeDate)}.`
+      );
+      window.setTimeout(() => setSavedNotice(null), 3000);
+      await onRefresh();
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Gagal menandai semua siswa hadir.'
+      );
+    } finally {
+      setMarkingAllPresent(false);
+    }
+  };
+
+  const handleShareWhatsApp = (scope: 'DAILY' | 'MONTHLY') => {
+    if (!localData || localData.students.length === 0) return;
+    const targetName = localData.ekskul?.name || localData.selectedRombel || 'kelas';
+    const safeSlug = targetName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    if (scope === 'DAILY' && activeDate) {
+      setSharePayload({
+        title: `Absensi Harian ${targetName} (${activeDate})`,
+        subtitle: formatIndonesianDateFull(activeDate),
+        downloadFilename: `absensi-harian-${safeSlug}-${activeDate}`,
+        message: buildDailyAttendanceShareText(localData, activeDate),
+      });
+      return;
+    }
+    setSharePayload({
+      title: `Rekap Absensi Bulanan ${targetName}`,
+      subtitle: formatIndonesianMonth(localData.month),
+      downloadFilename: `rekap-absensi-${safeSlug}-${localData.month}`,
+      message: buildMonthlyAttendanceShareText(localData),
+    });
+  };
+
   const filteredStudents = useMemo(() => {
     if (!localData) return [];
     const q = searchQuery.trim().toLowerCase();
@@ -541,13 +691,54 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
     );
   }, [localData, searchQuery]);
 
+  const activeDayInfo = useMemo(
+    () => localData?.days.find((d) => d.date === activeDate) || null,
+    [localData, activeDate]
+  );
+
+  const activeDayStats = useMemo(() => {
+    if (!localData || !activeDate) {
+      return { H: 0, S: 0, I: 0, A: 0, belum: 0, total: 0 };
+    }
+    let H = 0;
+    let S = 0;
+    let I = 0;
+    let A = 0;
+    let belum = 0;
+    for (const st of localData.students) {
+      const v = st.statuses[activeDate] ?? '';
+      if (v === 'H') H++;
+      else if (v === 'S') S++;
+      else if (v === 'I') I++;
+      else if (v === 'A') A++;
+      else if (v !== 'LIBUR') belum++;
+    }
+    return { H, S, I, A, belum, total: localData.students.length };
+  }, [localData, activeDate]);
+
+  const stepActiveDate = (delta: number) => {
+    if (!localData?.days.length) return;
+    const idx = localData.days.findIndex((d) => d.date === activeDate);
+    const nextIdx =
+      idx === -1
+        ? 0
+        : Math.max(0, Math.min(localData.days.length - 1, idx + delta));
+    setActiveDate(localData.days[nextIdx].date);
+  };
+
   const monthLabel = formatIndonesianMonth(localData?.month || month);
   const isEkskul = mode === 'EXTRACURRICULAR';
+  const printPageCss =
+    paperSize === 'F4'
+      ? '@media print { @page { size: 330mm 215mm; margin: 8mm; } }'
+      : '@media print { @page { size: A4 landscape; margin: 8mm; } }';
 
   return (
     <div className="space-y-4">
+      <style>{printPageCss}</style>
+
       {/* Control Toolbar */}
-      <div className="rounded-2xl bg-white border border-slate-200/90 shadow-xs p-3.5 sm:p-4 space-y-3">
+      <div className="print-hidden rounded-2xl bg-white border border-slate-200/90 shadow-xs p-3.5 sm:p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-500 mb-1">
@@ -621,53 +812,82 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
 
         {extraControls}
 
-        {/* Action Bar */}
+        {/* Simple View Switch + Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-2">
+            {/* View Mode Toggle: Input Cepat Harian vs Tabel Bulanan */}
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('HARIAN')}
+                className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                  viewMode === 'HARIAN'
+                    ? 'bg-white text-[#1D63D8] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ListChecks className="w-3.5 h-3.5" />
+                Input Harian (Simpel)
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('BULANAN')}
+                className={`min-h-[34px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                  viewMode === 'BULANAN'
+                    ? 'bg-white text-[#1D63D8] shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                Tabel 1 Bulan
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={openBulkModal}
               disabled={!localData || localData.students.length === 0}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-[#1D63D8] cursor-pointer"
             >
               <ClipboardCheck className="w-3.5 h-3.5" />
               Input Massal
             </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                setInputMode((m) => (m === 'DROPDOWN' ? 'CYCLE' : 'DROPDOWN'))
-              }
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-600" />
-              {inputMode === 'DROPDOWN'
-                ? 'Mode: Pilih Dropdown'
-                : 'Mode: Klik Cepat H/S/I/A'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowRecapCols((v) => !v)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
-            >
-              <Users className="w-3.5 h-3.5 text-[#1D63D8]" />
-              {showRecapCols ? 'Sembunyikan Kolom Rekap' : 'Tampilkan Kolom Rekap'}
-            </button>
+            {viewMode === 'BULANAN' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setInputMode((m) => (m === 'DROPDOWN' ? 'CYCLE' : 'DROPDOWN'))
+                  }
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                  {inputMode === 'DROPDOWN' ? 'Klik: Dropdown' : 'Klik: Cepat H/S/I/A'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRecapCols((v) => !v)}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  <Users className="w-3.5 h-3.5 text-[#1D63D8]" />
+                  {showRecapCols ? 'Sembunyikan Rekap' : 'Tampilkan Rekap'}
+                </button>
+              </>
+            )}
 
             {mode === 'CLASS' && canManageAllTargets && onSaveHomeroom && localData && (
               <button
                 type="button"
                 onClick={openHomeroomModal}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 text-xs font-bold text-[#1D63D8] cursor-pointer"
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
               >
-                <UserCheck className="w-3.5 h-3.5" />
-                Atur Wali Kelas
+                <UserCheck className="w-3.5 h-3.5 text-[#1D63D8]" />
+                Wali Kelas
               </button>
             )}
 
-            <label className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+            <label className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer">
               {importLoading ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
@@ -685,10 +905,68 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
             <button
               type="button"
               onClick={() => void openAuditModal()}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
             >
               <History className="w-3.5 h-3.5 text-slate-600" />
               Riwayat
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Ukuran Kertas Cetak"
+              value={paperSize}
+              onChange={(e) => setPaperSize(e.target.value as AttendancePaperSize)}
+              className="min-h-[36px] rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700"
+            >
+              <option value="A4">Kertas A4</option>
+              <option value="F4">Kertas F4</option>
+            </select>
+
+            <button
+              type="button"
+              disabled={!localData || localData.students.length === 0}
+              onClick={() => window.print()}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5 text-[#1D63D8]" />
+              Cetak
+            </button>
+
+            {onDownloadExcel && (
+              <button
+                type="button"
+                disabled={downloadingExcel || !localData || localData.students.length === 0}
+                onClick={() => void handleDownloadExcel()}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+              >
+                {downloadingExcel ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                )}
+                {downloadingExcel ? 'Mengunduh...' : 'Excel'}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!localData || localData.students.length === 0}
+              onClick={handleDownloadPdf}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-white cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              PDF
+            </button>
+            <button
+              type="button"
+              disabled={!localData || localData.students.length === 0}
+              onClick={() =>
+                handleShareWhatsApp(viewMode === 'HARIAN' ? 'DAILY' : 'MONTHLY')
+              }
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#EAF3EC] hover:bg-[#DCEBDD] border border-[#BFD4C4] disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-[#17553B] cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {viewMode === 'HARIAN' ? 'WA Hari Ini' : 'WA Rekap'}
             </button>
           </div>
         </div>
@@ -698,7 +976,7 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
       {(errorMsg || actionError) && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-800 font-medium"
+          className="print-hidden flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs sm:text-sm text-rose-800 font-medium"
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -717,7 +995,7 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
       {(savingAuto || savedNotice) && (
         <div
           role="status"
-          className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800"
+          className="print-hidden flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-800"
         >
           {savingAuto ? (
             <>
@@ -733,9 +1011,9 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
         </div>
       )}
 
-      {/* Summary Stats */}
+      {/* Monthly Summary Stats */}
       {localData && (
-        <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+        <div className="print-hidden grid grid-cols-2 sm:grid-cols-6 gap-2.5">
           <div className="rounded-xl bg-white border border-slate-200 px-3 py-2">
             <div className="text-[11px] font-bold text-slate-500 uppercase">Peserta</div>
             <div className="text-base font-extrabold text-[#17325C] tabular-nums">
@@ -771,7 +1049,7 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
           </div>
           <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
             <div className="text-[11px] font-bold text-slate-600 uppercase">
-              Kehadiran · Belum Diisi
+              Kehadiran · Belum
             </div>
             <div className="text-base font-extrabold text-slate-900 tabular-nums">
               {localData.summary.attendanceRate}%{' '}
@@ -783,297 +1061,562 @@ export const DapodikAttendanceGrid: React.FC<DapodikAttendanceGridProps> = ({
         </div>
       )}
 
-      {/* Dapodik Reference Table Card */}
+      {/* Main Content */}
       {loading && !localData ? (
-        <div className="rounded-2xl bg-white border border-slate-200 p-10 flex flex-col items-center justify-center gap-2 text-slate-500">
+        <div className="print-hidden rounded-2xl bg-white border border-slate-200 p-10 flex flex-col items-center justify-center gap-2 text-slate-500">
           <Loader2 className="w-6 h-6 animate-spin text-[#1D63D8]" />
           <span className="text-sm font-medium">Memuat daftar hadir Dapodik...</span>
         </div>
       ) : localData ? (
-        <section className="rounded-2xl bg-white border border-slate-300 shadow-xs overflow-hidden">
-          {/* Exact Dapodik Identity Header */}
-          <div className="px-4 py-4 border-b border-slate-300 bg-white space-y-1 text-center font-serif">
-            <h2 className="text-sm sm:text-base font-bold tracking-wide text-slate-950 uppercase">
-              {isEkskul ? 'DAFTAR HADIR PESERTA EKSTRAKURIKULER' : 'DAFTAR HADIR SISWA'}
-            </h2>
-            <p className="text-sm sm:text-base font-bold text-slate-950 uppercase">
-              {(localData.context.schoolName || 'SEKOLAH').toUpperCase()}
-            </p>
-            <p className="text-xs sm:text-sm font-bold text-slate-900 uppercase">
-              TAHUN PELAJARAN {localData.context.academicYear || '2026/2027'}
-            </p>
-            <div className="pt-2 text-left text-xs sm:text-[13px] font-bold text-slate-900">
-              {isEkskul ? (
-                <>
-                  Jenis Kegiatan: Ekstrakurikuler - Nama Ekstrakurikuler:{' '}
-                  {localData.ekskul?.name || localData.selectedRombel || '-'} - Semester{' '}
-                  {localData.context.semester || 'Ganjil'} - Pembina:{' '}
-                  {localData.ekskul?.pembinaName || localData.waliKelas.teacherName || 'Belum ditentukan'}
-                </>
-              ) : (
-                <>
-                  Jenis Rombel: Kelas Utama - Nama Rombel:{' '}
-                  {localData.selectedRombel || '-'} - Semester{' '}
-                  {localData.context.semester || 'Ganjil'} - Wali Kelas:{' '}
-                  {localData.waliKelas.teacherName || 'Belum ditentukan'}
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Interactive Dapodik Matrix */}
-          {localData.students.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">
-              {isEkskul
-                ? 'Belum ada peserta terdaftar pada ekstrakurikuler ini.'
-                : 'Belum ada siswa aktif pada rombel ini.'}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs text-slate-900 tabular-nums">
-                <thead>
-                  {/* Row 1 */}
-                  <tr className="bg-[#D9D9D9] text-slate-950 font-bold">
-                    <th
-                      colSpan={2}
-                      className="border border-slate-500 px-2 py-1.5 text-center sticky left-0 z-20 bg-[#D9D9D9]"
-                    >
-                      NOMOR
-                    </th>
-                    <th
-                      rowSpan={3}
-                      className="border border-slate-500 px-2.5 py-1.5 text-center sticky left-[204px] z-20 bg-[#D9D9D9] min-w-[230px]"
-                    >
-                      NAMA SISWA
-                    </th>
-                    <th
-                      rowSpan={3}
-                      className="border border-slate-500 px-1.5 py-1.5 text-center sticky left-[434px] z-20 bg-[#D9D9D9] min-w-[38px]"
-                    >
-                      L/P
-                    </th>
-                    <th
-                      colSpan={localData.days.length}
-                      className="border border-slate-500 px-2 py-1.5 text-center"
-                    >
-                      Bulan {monthLabel}
-                    </th>
-                    {showRecapCols && (
-                      <th
-                        colSpan={6}
-                        className="border border-slate-500 px-2 py-1.5 text-center"
-                      >
-                        REKAPITULASI
-                      </th>
-                    )}
-                  </tr>
-
-                  {/* Row 2 */}
-                  <tr className="bg-[#D9D9D9] text-slate-950 font-bold">
-                    <th
-                      rowSpan={2}
-                      className="border border-slate-500 px-1.5 py-1 text-center sticky left-0 z-20 bg-[#D9D9D9] w-[44px] min-w-[44px]"
-                    >
-                      URUT
-                    </th>
-                    <th
-                      rowSpan={2}
-                      className="border border-slate-500 px-2 py-1 text-center sticky left-[44px] z-20 bg-[#D9D9D9] w-[160px] min-w-[160px]"
-                    >
-                      NISN / NIS
-                    </th>
-                    <th
-                      colSpan={localData.days.length}
-                      className="border border-slate-500 px-2 py-1 text-center"
-                    >
-                      Tanggal
-                    </th>
-                    {showRecapCols && (
-                      <>
-                        <th rowSpan={2} className="border border-slate-500 px-1.5 py-1 text-center min-w-[32px]">
-                          H
-                        </th>
-                        <th rowSpan={2} className="border border-slate-500 px-1.5 py-1 text-center min-w-[32px]">
-                          S
-                        </th>
-                        <th rowSpan={2} className="border border-slate-500 px-1.5 py-1 text-center min-w-[32px]">
-                          I
-                        </th>
-                        <th rowSpan={2} className="border border-slate-500 px-1.5 py-1 text-center min-w-[32px]">
-                          A
-                        </th>
-                        <th rowSpan={2} className="border border-slate-500 px-1.5 py-1 text-center min-w-[42px]">
-                          Blm
-                        </th>
-                        <th rowSpan={2} className="border border-slate-500 px-1.5 py-1 text-center min-w-[46px]">
-                          %
-                        </th>
-                      </>
-                    )}
-                  </tr>
-
-                  {/* Row 3: 1..daysInMonth */}
-                  <tr className="bg-[#D9D9D9] text-slate-950 font-bold">
+        <>
+          {/* QUICK DAILY INPUT VIEW (SIMPLIFIED, TOUCH-FRIENDLY) */}
+          {viewMode === 'HARIAN' && (
+            <section className="print-hidden rounded-2xl bg-white border border-slate-200/90 shadow-xs overflow-hidden">
+              {/* Quick Date & One-Click Present Bar */}
+              <div className="px-4 py-3.5 bg-slate-50/90 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => stepActiveDate(-1)}
+                    aria-label="Tanggal Sebelumnya"
+                    className="min-w-[36px] min-h-[36px] rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <select
+                    aria-label="Pilih Tanggal Absensi"
+                    value={activeDate}
+                    onChange={(e) => setActiveDate(e.target.value)}
+                    className="min-h-[36px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-[#17325C]"
+                  >
                     {localData.days.map((d) => (
-                      <th
-                        key={d.date}
-                        title={`${d.weekdayShort}, ${d.date}${d.isHoliday ? ' (Hari Libur)' : ''}`}
-                        className={`border border-slate-500 px-0.5 py-1 text-center min-w-[34px] ${
-                          d.isHoliday ? 'text-rose-700 bg-rose-100/70' : ''
-                        } ${d.date === todayIso ? 'ring-1 ring-inset ring-blue-600' : ''}`}
-                      >
-                        <div>{d.day}</div>
-                      </th>
+                      <option key={d.date} value={d.date}>
+                        Tgl {String(d.day).padStart(2, '0')} ({d.weekdayShort})
+                        {d.isHoliday ? ' · Libur' : ''}
+                        {d.date === todayIso ? ' · Hari Ini' : ''}
+                      </option>
                     ))}
-                  </tr>
-                </thead>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => stepActiveDate(1)}
+                    aria-label="Tanggal Berikutnya"
+                    className="min-w-[36px] min-h-[36px] rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 inline-flex items-center justify-center cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                  {localData.days.some((d) => d.date === todayIso) && activeDate !== todayIso && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveDate(todayIso)}
+                      className="min-h-[36px] rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3 py-1 text-xs font-bold text-[#1D63D8] cursor-pointer"
+                    >
+                      Ke Hari Ini
+                    </button>
+                  )}
+                  <span className="text-xs font-semibold text-slate-600 pl-1">
+                    {formatIndonesianDateFull(activeDate)}
+                    {activeDayInfo?.isHoliday ? (
+                      <span className="ml-1.5 text-rose-600 font-bold">(Hari Libur)</span>
+                    ) : null}
+                  </span>
+                </div>
 
-                <tbody>
-                  {filteredStudents.map((student, idx) => (
-                    <tr key={student.id} className="hover:bg-blue-50/40">
-                      <td className="border border-slate-400 px-1.5 py-1 text-center font-medium sticky left-0 z-10 bg-white w-[44px] min-w-[44px]">
-                        {student.noUrut || idx + 1}
-                      </td>
-                      <td className="border border-slate-400 px-2 py-1 text-center font-mono text-[11px] sticky left-[44px] z-10 bg-white w-[160px] min-w-[160px] whitespace-nowrap">
-                        {formatNisnNis(student.nisn, student.nipd)}
-                      </td>
-                      <td className="border border-slate-400 px-2.5 py-1 text-left font-semibold sticky left-[204px] z-10 bg-white min-w-[230px] whitespace-nowrap">
-                        {student.nama}
-                      </td>
-                      <td className="border border-slate-400 px-1.5 py-1 text-center sticky left-[434px] z-10 bg-white min-w-[38px]">
-                        {(student.jk || '').toUpperCase()}
-                      </td>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-[11px] font-bold text-slate-600 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 tabular-nums">
+                    H:{activeDayStats.H} · S:{activeDayStats.S} · I:{activeDayStats.I} · A:{activeDayStats.A}
+                    {activeDayStats.belum > 0 ? ` · Blm:${activeDayStats.belum}` : ''}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={markingAllPresent || localData.students.length === 0}
+                    onClick={() => void handleMarkAllPresentOnActiveDate(false)}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+                  >
+                    {markingAllPresent ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <CheckCheck className="w-3.5 h-3.5" />
+                    )}
+                    Hadir Semua (Isi Kosong)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleShareWhatsApp('MONTHLY')}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+                    WA Bulanan
+                  </button>
+                </div>
+              </div>
 
-                      {localData.days.map((d) => {
-                        const rawVal = student.statuses[d.date] ?? '';
-                        const selectVal: AttendanceStatus =
-                          rawVal === 'H' || rawVal === 'S' || rawVal === 'I' || rawVal === 'A'
-                            ? rawVal
-                            : '';
-                        const hasNote = Boolean((student.notes[d.date] || '').trim());
+              {/* Clean Student Checklist */}
+              {localData.students.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  {isEkskul
+                    ? 'Belum ada peserta terdaftar pada ekstrakurikuler ini.'
+                    : 'Belum ada siswa aktif pada rombel ini.'}
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {filteredStudents.map((student, idx) => {
+                    const rawVal = student.statuses[activeDate] ?? '';
+                    const curStatus: AttendanceStatus =
+                      rawVal === 'H' || rawVal === 'S' || rawVal === 'I' || rawVal === 'A'
+                        ? rawVal
+                        : '';
+                    const curNote = (student.notes[activeDate] || '').trim();
+                    const statusButtons: Array<{
+                      code: Exclude<AttendanceStatus, ''>;
+                      label: string;
+                      activeCls: string;
+                    }> = [
+                      {
+                        code: 'H',
+                        label: 'Hadir',
+                        activeCls: 'bg-emerald-600 text-white border-emerald-600 shadow-xs',
+                      },
+                      {
+                        code: 'S',
+                        label: 'Sakit',
+                        activeCls: 'bg-amber-500 text-white border-amber-500 shadow-xs',
+                      },
+                      {
+                        code: 'I',
+                        label: 'Izin',
+                        activeCls: 'bg-blue-600 text-white border-blue-600 shadow-xs',
+                      },
+                      {
+                        code: 'A',
+                        label: 'Alpa',
+                        activeCls: 'bg-rose-600 text-white border-rose-600 shadow-xs',
+                      },
+                    ];
 
-                        return (
-                          <td
-                            key={d.date}
-                            onContextMenu={(e) => {
-                              e.preventDefault();
+                    return (
+                      <div
+                        key={student.id}
+                        className="px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 hover:bg-slate-50/70"
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center justify-center shrink-0 tabular-nums">
+                            {student.noUrut || idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-slate-900 truncate">
+                              {student.nama}{' '}
+                              <span className="text-xs font-semibold text-slate-500">
+                                ({student.jk || '-'})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2">
+                              <span className="font-mono">
+                                {formatNisnNis(student.nisn, student.nipd)}
+                              </span>
+                              <span>·</span>
+                              <span className="tabular-nums">
+                                Bulan ini: H {student.totals.hadir} / S {student.totals.sakit} / I{' '}
+                                {student.totals.izin} / A {student.totals.alpa} ({student.totals.percentage}%)
+                              </span>
+                            </div>
+                            {curNote && (
+                              <div className="mt-0.5 text-[11px] font-medium text-indigo-700">
+                                Catatan: {curNote}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          {statusButtons.map((btn) => {
+                            const isSelected = curStatus === btn.code;
+                            return (
+                              <button
+                                key={btn.code}
+                                type="button"
+                                onClick={() =>
+                                  handleCellUpdate(
+                                    student.id,
+                                    activeDate,
+                                    isSelected ? '' : btn.code
+                                  )
+                                }
+                                className={`min-h-[36px] min-w-[54px] rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? btn.activeCls
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                                }`}
+                              >
+                                {btn.label}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            title="Tambah atau ubah catatan"
+                            onClick={() =>
                               setNoteModal({
                                 studentId: student.id,
                                 studentName: student.nama,
-                                date: d.date,
-                                status: selectVal,
-                                note: student.notes[d.date] || '',
-                              });
-                            }}
-                            className={`border border-slate-400 p-0 text-center relative min-w-[34px] ${cellSelectStyle(
-                              rawVal,
-                              d.isHoliday
-                            )}`}
+                                date: activeDate,
+                                status: curStatus,
+                                note: student.notes[activeDate] || '',
+                              })
+                            }
+                            className={`min-h-[36px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-bold cursor-pointer ${
+                              curNote
+                                ? 'border-indigo-300 bg-indigo-50 text-indigo-800'
+                                : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                            }`}
                           >
-                            {inputMode === 'DROPDOWN' ? (
-                              <select
-                                aria-label={`Absensi ${student.nama} tanggal ${d.day}`}
-                                value={selectVal}
-                                onChange={(e) =>
-                                  handleCellUpdate(
-                                    student.id,
-                                    d.date,
-                                    e.target.value as AttendanceStatus
-                                  )
-                                }
-                                className="w-full h-7 bg-transparent text-center text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600 cursor-pointer appearance-none px-0.5"
-                              >
-                                <option value=""> </option>
-                                <option value="H">H</option>
-                                <option value="S">S</option>
-                                <option value="I">I</option>
-                                <option value="A">A</option>
-                              </select>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCycleCell(student.id, d.date, rawVal)
-                                }
-                                className="w-full h-7 text-[11px] font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600"
-                              >
-                                {rawVal === 'LIBUR' ? '-' : selectVal || ''}
-                              </button>
-                            )}
-                            {hasNote && (
-                              <button
-                                type="button"
-                                title={`Catatan: ${student.notes[d.date]}`}
-                                onClick={() =>
-                                  setNoteModal({
-                                    studentId: student.id,
-                                    studentName: student.nama,
-                                    date: d.date,
-                                    status: selectVal,
-                                    note: student.notes[d.date] || '',
-                                  })
-                                }
-                                className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-600 cursor-pointer"
-                              />
-                            )}
-                          </td>
-                        );
-                      })}
+                            <MessageSquarePlus className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">
+                              {curNote ? 'Edit Ket' : 'Ket'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
 
+          {/* MONTHLY DAPODIK MATRIX CARD (Screen when BULANAN, and always formatted cleanly when printing) */}
+          <section
+            className={`${
+              viewMode === 'BULANAN' ? 'block' : 'hidden print:block'
+            } print-sheet rounded-2xl bg-white border border-slate-300 shadow-xs overflow-hidden`}
+          >
+            {/* Exact Dapodik Identity Header */}
+            <div className="px-4 py-3 border-b border-slate-300 bg-white space-y-0.5 text-center font-serif">
+              <h2 className="text-sm sm:text-base font-bold tracking-wide text-slate-950 uppercase">
+                {isEkskul ? 'DAFTAR HADIR PESERTA EKSTRAKURIKULER' : 'DAFTAR HADIR SISWA'}
+              </h2>
+              <p className="text-sm sm:text-base font-bold text-slate-950 uppercase">
+                {(localData.context.schoolName || 'SEKOLAH').toUpperCase()}
+              </p>
+              <p className="text-xs sm:text-sm font-bold text-slate-900 uppercase">
+                TAHUN PELAJARAN {localData.context.academicYear || '2026/2027'}
+              </p>
+              <div className="pt-1.5 text-left text-xs font-bold text-slate-900">
+                {isEkskul ? (
+                  <>
+                    Jenis Kegiatan: Ekstrakurikuler - Nama Ekstrakurikuler:{' '}
+                    {localData.ekskul?.name || localData.selectedRombel || '-'} - Semester{' '}
+                    {localData.context.semester || 'Ganjil'} - Pembina:{' '}
+                    {localData.ekskul?.pembinaName || localData.waliKelas.teacherName || '-'}
+                  </>
+                ) : (
+                  <>
+                    Jenis Rombel: Kelas Utama - Nama Rombel:{' '}
+                    {localData.selectedRombel || '-'} - Semester{' '}
+                    {localData.context.semester || 'Ganjil'} - Wali Kelas:{' '}
+                    {localData.waliKelas.teacherName || '-'}
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Interactive Dapodik Matrix */}
+            {localData.students.length === 0 ? (
+              <div className="p-8 text-center text-sm text-slate-500">
+                {isEkskul
+                  ? 'Belum ada peserta terdaftar pada ekstrakurikuler ini.'
+                  : 'Belum ada siswa aktif pada rombel ini.'}
+              </div>
+            ) : (
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full border-collapse text-xs print:text-[8.5px] text-slate-900 tabular-nums">
+                  <thead className="print-repeat-thead">
+                    {/* Row 1 */}
+                    <tr className="bg-[#D9D9D9] text-slate-950 font-bold">
+                      <th
+                        colSpan={2}
+                        className="border border-slate-500 print:border-slate-800 px-2 py-1 text-center sticky print:static left-0 z-20 bg-[#D9D9D9]"
+                      >
+                        NOMOR
+                      </th>
+                      <th
+                        rowSpan={3}
+                        className="border border-slate-500 print:border-slate-800 px-2 py-1 text-center sticky print:static left-[194px] z-20 bg-[#D9D9D9] min-w-[210px] print:min-w-[120px]"
+                      >
+                        NAMA SISWA
+                      </th>
+                      <th
+                        rowSpan={3}
+                        className="border border-slate-500 print:border-slate-800 px-1 py-1 text-center sticky print:static left-[404px] z-20 bg-[#D9D9D9] min-w-[34px] print:min-w-0"
+                      >
+                        L/P
+                      </th>
+                      <th
+                        colSpan={localData.days.length}
+                        className="border border-slate-500 print:border-slate-800 px-2 py-1 text-center"
+                      >
+                        Bulan {monthLabel}
+                      </th>
+                      {showRecapCols && (
+                        <th
+                          colSpan={6}
+                          className="border border-slate-500 print:border-slate-800 px-1.5 py-1 text-center"
+                        >
+                          REKAPITULASI
+                        </th>
+                      )}
+                    </tr>
+
+                    {/* Row 2 */}
+                    <tr className="bg-[#D9D9D9] text-slate-950 font-bold">
+                      <th
+                        rowSpan={2}
+                        className="border border-slate-500 print:border-slate-800 px-1 py-1 text-center sticky print:static left-0 z-20 bg-[#D9D9D9] w-[42px] min-w-[42px] print:w-auto print:min-w-0"
+                      >
+                        URUT
+                      </th>
+                      <th
+                        rowSpan={2}
+                        className="border border-slate-500 print:border-slate-800 px-1.5 py-1 text-center sticky print:static left-[42px] z-20 bg-[#D9D9D9] w-[152px] min-w-[152px] print:w-auto print:min-w-0"
+                      >
+                        NISN / NIS
+                      </th>
+                      <th
+                        colSpan={localData.days.length}
+                        className="border border-slate-500 print:border-slate-800 px-2 py-0.5 text-center"
+                      >
+                        Tanggal
+                      </th>
                       {showRecapCols && (
                         <>
-                          <td className="border border-slate-400 px-1.5 py-1 text-center font-bold text-emerald-700">
-                            {student.totals.hadir}
-                          </td>
-                          <td className="border border-slate-400 px-1.5 py-1 text-center font-bold text-amber-800">
-                            {student.totals.sakit}
-                          </td>
-                          <td className="border border-slate-400 px-1.5 py-1 text-center font-bold text-blue-800">
-                            {student.totals.izin}
-                          </td>
-                          <td className="border border-slate-400 px-1.5 py-1 text-center font-bold text-rose-700">
-                            {student.totals.alpa}
-                          </td>
-                          <td className="border border-slate-400 px-1.5 py-1 text-center text-slate-600">
-                            {student.totals.belum}
-                          </td>
-                          <td className="border border-slate-400 px-1.5 py-1 text-center font-bold text-slate-900">
-                            {student.totals.percentage}%
-                          </td>
+                          <th rowSpan={2} className="border border-slate-500 print:border-slate-800 px-1 py-0.5 text-center min-w-[28px] print:min-w-0">H</th>
+                          <th rowSpan={2} className="border border-slate-500 print:border-slate-800 px-1 py-0.5 text-center min-w-[28px] print:min-w-0">S</th>
+                          <th rowSpan={2} className="border border-slate-500 print:border-slate-800 px-1 py-0.5 text-center min-w-[28px] print:min-w-0">I</th>
+                          <th rowSpan={2} className="border border-slate-500 print:border-slate-800 px-1 py-0.5 text-center min-w-[28px] print:min-w-0">A</th>
+                          <th rowSpan={2} className="border border-slate-500 print:border-slate-800 px-1 py-0.5 text-center min-w-[36px] print:min-w-0">Blm</th>
+                          <th rowSpan={2} className="border border-slate-500 print:border-slate-800 px-1 py-0.5 text-center min-w-[42px] print:min-w-0">%</th>
                         </>
                       )}
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
 
-          {/* Legend */}
-          <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>
-                <strong className="text-emerald-700">H</strong> = Hadir
-              </span>
-              <span>
-                <strong className="text-amber-800">S</strong> = Sakit
-              </span>
-              <span>
-                <strong className="text-blue-800">I</strong> = Izin
-              </span>
-              <span>
-                <strong className="text-rose-700">A</strong> = Alpa
-              </span>
-              <span>
-                <strong>Kosong</strong> = Belum diisi (tidak otomatis Hadir/Alpa)
+                    {/* Row 3: 1..daysInMonth */}
+                    <tr className="bg-[#D9D9D9] text-slate-950 font-bold">
+                      {localData.days.map((d) => (
+                        <th
+                          key={d.date}
+                          onClick={() => setActiveDate(d.date)}
+                          title={`${d.weekdayShort}, ${d.date}${d.isHoliday ? ' (Hari Libur)' : ''} — Klik untuk fokus tanggal`}
+                          className={`border border-slate-500 print:border-slate-800 px-0.5 py-0.5 text-center min-w-[32px] print:min-w-0 cursor-pointer ${
+                            d.isHoliday ? 'text-rose-700 bg-rose-100/70' : ''
+                          } ${d.date === activeDate ? 'ring-1 ring-inset ring-blue-600 print:ring-0' : ''}`}
+                        >
+                          <div>{d.day}</div>
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+
+                  <tbody>
+                    {filteredStudents.map((student, idx) => (
+                      <tr key={student.id} className="hover:bg-blue-50/40 break-inside-avoid">
+                        <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center font-medium sticky print:static left-0 z-10 bg-white w-[42px] min-w-[42px] print:w-auto print:min-w-0">
+                          {student.noUrut || idx + 1}
+                        </td>
+                        <td className="border border-slate-400 print:border-slate-700 px-1.5 py-1 text-center font-mono text-[11px] print:text-[8px] sticky print:static left-[42px] z-10 bg-white w-[152px] min-w-[152px] print:w-auto print:min-w-0 whitespace-nowrap">
+                          {formatNisnNis(student.nisn, student.nipd)}
+                        </td>
+                        <td className="border border-slate-400 print:border-slate-700 px-2 py-1 text-left font-semibold sticky print:static left-[194px] z-10 bg-white min-w-[210px] print:min-w-[120px] whitespace-nowrap print:whitespace-normal">
+                          {student.nama}
+                        </td>
+                        <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center sticky print:static left-[404px] z-10 bg-white min-w-[34px] print:min-w-0">
+                          {(student.jk || '').toUpperCase()}
+                        </td>
+
+                        {localData.days.map((d) => {
+                          const rawVal = student.statuses[d.date] ?? '';
+                          const selectVal: AttendanceStatus =
+                            rawVal === 'H' || rawVal === 'S' || rawVal === 'I' || rawVal === 'A'
+                              ? rawVal
+                              : '';
+                          const hasNote = Boolean((student.notes[d.date] || '').trim());
+
+                          return (
+                            <td
+                              key={d.date}
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                setNoteModal({
+                                  studentId: student.id,
+                                  studentName: student.nama,
+                                  date: d.date,
+                                  status: selectVal,
+                                  note: student.notes[d.date] || '',
+                                });
+                              }}
+                              className={`border border-slate-400 print:border-slate-700 p-0 text-center relative min-w-[32px] print:min-w-0 ${cellSelectStyle(
+                                rawVal,
+                                d.isHoliday
+                              )}`}
+                            >
+                              <div className="print:hidden">
+                                {inputMode === 'DROPDOWN' ? (
+                                  <select
+                                    aria-label={`Absensi ${student.nama} tanggal ${d.day}`}
+                                    value={selectVal}
+                                    onChange={(e) =>
+                                      handleCellUpdate(
+                                        student.id,
+                                        d.date,
+                                        e.target.value as AttendanceStatus
+                                      )
+                                    }
+                                    className="w-full h-7 bg-transparent text-center text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600 cursor-pointer appearance-none px-0.5"
+                                  >
+                                    <option value=""> </option>
+                                    <option value="H">H</option>
+                                    <option value="S">S</option>
+                                    <option value="I">I</option>
+                                    <option value="A">A</option>
+                                  </select>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleCycleCell(student.id, d.date, rawVal)
+                                    }
+                                    className="w-full h-7 text-[11px] font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-inset focus:ring-blue-600"
+                                  >
+                                    {rawVal === 'LIBUR' ? '-' : selectVal || ''}
+                                  </button>
+                                )}
+                                {hasNote && (
+                                  <button
+                                    type="button"
+                                    title={`Catatan: ${student.notes[d.date]}`}
+                                    onClick={() =>
+                                      setNoteModal({
+                                        studentId: student.id,
+                                        studentName: student.nama,
+                                        date: d.date,
+                                        status: selectVal,
+                                        note: student.notes[d.date] || '',
+                                      })
+                                    }
+                                    className="absolute top-0.5 right-0.5 w-1.5 h-1.5 rounded-full bg-indigo-600 cursor-pointer"
+                                  />
+                                )}
+                              </div>
+                              <span className="hidden print:inline font-semibold">
+                                {rawVal === 'LIBUR' ? '-' : selectVal}
+                              </span>
+                            </td>
+                          );
+                        })}
+
+                        {showRecapCols && (
+                          <>
+                            <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center font-bold text-emerald-700 print:text-black">
+                              {student.totals.hadir}
+                            </td>
+                            <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center font-bold text-amber-800 print:text-black">
+                              {student.totals.sakit}
+                            </td>
+                            <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center font-bold text-blue-800 print:text-black">
+                              {student.totals.izin}
+                            </td>
+                            <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center font-bold text-rose-700 print:text-black">
+                              {student.totals.alpa}
+                            </td>
+                            <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center text-slate-600 print:text-black">
+                              {student.totals.belum}
+                            </td>
+                            <td className="border border-slate-400 print:border-slate-700 px-1 py-1 text-center font-bold text-slate-900">
+                              {student.totals.percentage}%
+                            </td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Print-Only Signature Footer */}
+            <div className="hidden print:block px-4 py-4 font-serif text-[10px] text-black break-inside-avoid">
+              <div className="mb-3 font-semibold">
+                Jumlah Peserta: L = {localData.summary.male} | P = {localData.summary.female} | Total ={' '}
+                {localData.summary.totalStudents} · Rekap: H={localData.summary.totalHadir}, S=
+                {localData.summary.totalSakit}, I={localData.summary.totalIzin}, A=
+                {localData.summary.totalAlpa}, Blm={localData.summary.totalBelum} ({localData.summary.attendanceRate}%)
+              </div>
+              <div className="grid grid-cols-2 gap-8">
+                <div>
+                  <p>Mengetahui,</p>
+                  <p>{localData.context.principalPosition || 'Kepala Sekolah'}</p>
+                  <div className="h-12" />
+                  <p className="font-bold underline">
+                    {localData.context.principalName || '........................................'}
+                  </p>
+                  <p>NIP. {localData.context.principalNip || '-'}</p>
+                </div>
+                <div className="justify-self-end min-w-[210px]">
+                  <p>
+                    {localData.context.city || 'Bekasi'}, {monthLabel}
+                  </p>
+                  <p>
+                    {isEkskul
+                      ? `Pembina ${localData.ekskul?.name || ''}`
+                      : `Wali Kelas ${localData.selectedRombel}`}
+                  </p>
+                  <div className="h-12" />
+                  <p className="font-bold underline">
+                    {(isEkskul
+                      ? localData.ekskul?.pembinaName
+                      : localData.waliKelas.teacherName) || '........................................'}
+                  </p>
+                  <p>
+                    NIP.{' '}
+                    {(isEkskul
+                      ? localData.ekskul?.pembinaNip
+                      : localData.waliKelas.teacherNip) || '-'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Screen Legend */}
+            <div className="print-hidden px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  <strong className="text-emerald-700">H</strong> = Hadir
+                </span>
+                <span>
+                  <strong className="text-amber-800">S</strong> = Sakit
+                </span>
+                <span>
+                  <strong className="text-blue-800">I</strong> = Izin
+                </span>
+                <span>
+                  <strong className="text-rose-700">A</strong> = Alpa
+                </span>
+                <span>
+                  <strong>Kosong</strong> = Belum diisi
+                </span>
+              </div>
+              <span className="text-slate-500">
+                Klik kanan sel tanggal (atau pakai tab Input Harian) untuk menambah keterangan.
               </span>
             </div>
-            <span className="text-slate-500">
-              Klik kanan pada sel tanggal untuk menambahkan keterangan / koreksi.
-            </span>
-          </div>
-        </section>
+          </section>
+        </>
       ) : null}
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
 
       {/* Note & Correction Modal */}
       <ModalShell

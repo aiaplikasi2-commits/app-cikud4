@@ -273,9 +273,139 @@ function isStudentActive(record: Pick<StudentRecord, 'statusMutasi'>): boolean {
   return status === 'AKTIF';
 }
 
+export function normalizePersonName(name: unknown): string {
+  return cleanStr(name)
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeDobKey(dob: unknown): string {
+  const raw = cleanStr(dob);
+  if (!raw) return '';
+  const iso = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(raw);
+  if (iso) {
+    return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
+  }
+  const dmy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(raw);
+  if (dmy) {
+    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return raw.toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+export function canonicalNisnCompareKey(nisn: unknown): string {
+  const raw = cleanStr(nisn);
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length >= 6) {
+    if (/^0+$/.test(digits)) return '';
+    return digits.replace(/^0+/, '');
+  }
+  return raw.toLowerCase().replace(/[\s-]+/g, '');
+}
+
+export function canonicalStudentNipdKey(nipd: unknown): string {
+  return cleanStr(nipd).replace(/[\s-]+/g, '').toUpperCase();
+}
+
+function canonicalValidNikKey(nik: unknown): string {
+  const digits = cleanStr(nik).replace(/\D/g, '');
+  if (digits.length < 10 || /^0+$/.test(digits)) return '';
+  return digits;
+}
+
+function arePersonNamesCompatible(aRaw: string, bRaw: string): boolean {
+  const a = normalizePersonName(aRaw);
+  const b = normalizePersonName(bRaw);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const tokA = a.split(' ').filter(Boolean);
+  const tokB = b.split(' ').filter(Boolean);
+  if (tokA.length === 0 || tokB.length === 0) return false;
+  // Require first token exact match and all tokens of shorter name contained in longer
+  if (tokA[0] !== tokB[0]) return false;
+  const shorter = tokA.length <= tokB.length ? tokA : tokB;
+  const longerSet = new Set(tokA.length <= tokB.length ? tokB : tokA);
+  return shorter.every((t) => longerSet.has(t));
+}
+
+export function areSameStudentIdentity(
+  a: Pick<StudentRecord, 'nama' | 'nisn' | 'nipd' | 'tanggalLahir' | 'jk'> & {
+    nik?: string;
+    ibu?: { nama?: string };
+  },
+  b: Pick<StudentRecord, 'nama' | 'nisn' | 'nipd' | 'tanggalLahir' | 'jk'> & {
+    nik?: string;
+    ibu?: { nama?: string };
+  }
+): boolean {
+  const nameA = normalizePersonName(a.nama);
+  const nameB = normalizePersonName(b.nama);
+  if (!nameA || !nameB) return false;
+
+  const nisnA = canonicalNisnCompareKey(a.nisn);
+  const nisnB = canonicalNisnCompareKey(b.nisn);
+  const dobA = normalizeDobKey(a.tanggalLahir);
+  const dobB = normalizeDobKey(b.tanggalLahir);
+  const jkA = cleanStr(a.jk).toUpperCase();
+  const jkB = cleanStr(b.jk).toUpperCase();
+  const nipdA = canonicalStudentNipdKey(a.nipd);
+  const nipdB = canonicalStudentNipdKey(b.nipd);
+  const nikA = canonicalValidNikKey(a.nik);
+  const nikB = canonicalValidNikKey(b.nik);
+  const ibuA = normalizePersonName(a.ibu?.nama);
+  const ibuB = normalizePersonName(b.ibu?.nama);
+
+  const nisnCompatible = !nisnA || !nisnB || nisnA === nisnB;
+  const dobCompatible = !dobA || !dobB || dobA === dobB;
+  const jkCompatible = !jkA || !jkB || jkA === jkB;
+  const ibuCompatible = !ibuA || !ibuB || arePersonNamesCompatible(ibuA, ibuB);
+
+  // 1. Both have valid matching NISN AND compatible person name & gender
+  if (nisnA && nisnB && nisnA === nisnB && jkCompatible) {
+    if (arePersonNamesCompatible(nameA, nameB)) return true;
+    if (dobA && dobB && dobA === dobB && nikA && nikB && nikA === nikB) return true;
+  }
+
+  // 2. Same normalized name + same valid NIK
+  if (nameA === nameB && nikA && nikB && nikA === nikB && nisnCompatible && dobCompatible) {
+    return true;
+  }
+
+  // 3. Same normalized name + same DOB (+ compatible NISN, gender, and mother's name)
+  if (
+    nameA === nameB &&
+    dobA &&
+    dobB &&
+    dobA === dobB &&
+    nisnCompatible &&
+    jkCompatible &&
+    ibuCompatible
+  ) {
+    return true;
+  }
+
+  // 4. Same normalized name + same NIPD (+ compatible NISN, DOB, gender)
+  if (
+    nameA === nameB &&
+    nipdA &&
+    nipdB &&
+    nipdA === nipdB &&
+    nisnCompatible &&
+    dobCompatible &&
+    jkCompatible
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function normalizeNameAndBirthKey(nama: string, tanggalLahir: string): string {
-  const cleanName = cleanStr(nama).toLowerCase().replace(/\s+/g, ' ');
-  const cleanDob = cleanStr(tanggalLahir).toLowerCase();
+  const cleanName = normalizePersonName(nama);
+  const cleanDob = normalizeDobKey(tanggalLahir);
   return cleanName && cleanDob ? `${cleanName}|${cleanDob}` : '';
 }
 
@@ -919,19 +1049,28 @@ export function createStudentStore(storageDir: string) {
     const byId = new Map<string, number>();
     const byNisn = new Map<string, number>();
     const byNipd = new Map<string, number[]>();
+    const byNameDob = new Map<string, number[]>();
 
     const rebuildIndexes = () => {
       byId.clear();
       byNisn.clear();
       byNipd.clear();
+      byNameDob.clear();
       all.forEach((s, idx) => {
         byId.set(s.id, idx);
-        if (s.nisn.trim()) byNisn.set(s.nisn.trim(), idx);
-        if (s.nipd.trim()) {
-          const nipdKey = s.nipd.trim();
+        const nisnKey = canonicalNisnCompareKey(s.nisn);
+        if (nisnKey) byNisn.set(nisnKey, idx);
+        const nipdKey = canonicalNipdCompareKey(s.nipd);
+        if (nipdKey) {
           const list = byNipd.get(nipdKey) || [];
           list.push(idx);
           byNipd.set(nipdKey, list);
+        }
+        const nameDobKey = normalizeNameAndBirthKey(s.nama, s.tanggalLahir);
+        if (nameDobKey) {
+          const list = byNameDob.get(nameDobKey) || [];
+          list.push(idx);
+          byNameDob.set(nameDobKey, list);
         }
       });
     };
@@ -970,15 +1109,34 @@ export function createStudentStore(storageDir: string) {
         }
 
         // Determine live match in current working list (match NIPD only when student name also matches)
-        const normalizedName = payload.nama.trim().toLowerCase();
-        const nisnIdx = payload.nisn ? byNisn.get(payload.nisn) : undefined;
-        const nipdIndices = payload.nipd ? byNipd.get(payload.nipd) || [] : [];
+        const normalizedName = normalizePersonName(payload.nama);
+        const incomingNisnKey = canonicalNisnCompareKey(payload.nisn);
+        const incomingNipdKey = canonicalNipdCompareKey(payload.nipd);
+        const incomingNameDobKey = normalizeNameAndBirthKey(
+          payload.nama,
+          payload.tanggalLahir
+        );
+
+        const nisnIdx = incomingNisnKey ? byNisn.get(incomingNisnKey) : undefined;
+        const nipdIndices = incomingNipdKey ? byNipd.get(incomingNipdKey) || [] : [];
         const nipdIdx = nipdIndices.find(
-          (idx) => all[idx].nama.trim().toLowerCase() === normalizedName
+          (idx) =>
+            normalizePersonName(all[idx].nama) === normalizedName &&
+            areSameStudentIdentity(all[idx], payload)
+        );
+        const nameDobIndices = incomingNameDobKey
+          ? byNameDob.get(incomingNameDobKey) || []
+          : [];
+        const nameDobIdx = nameDobIndices.find((idx) =>
+          areSameStudentIdentity(all[idx], payload)
         );
 
         let targetIdx: number | undefined =
-          nisnIdx !== undefined ? nisnIdx : nipdIdx;
+          nisnIdx !== undefined && areSameStudentIdentity(all[nisnIdx], payload)
+            ? nisnIdx
+            : nipdIdx !== undefined
+              ? nipdIdx
+              : nameDobIdx;
 
         if (
           targetIdx === undefined &&
@@ -989,7 +1147,7 @@ export function createStudentStore(storageDir: string) {
           if (
             previewIdx !== undefined &&
             (preview.matchedBy !== 'NIPD' ||
-              all[previewIdx].nama.trim().toLowerCase() === normalizedName)
+              normalizePersonName(all[previewIdx].nama) === normalizedName)
           ) {
             targetIdx = previewIdx;
           }
@@ -1018,9 +1176,9 @@ export function createStudentStore(storageDir: string) {
           const existing = all[targetIdx];
           // Ensure updating does not collide with another student's NISN
           if (
-            payload.nisn &&
-            byNisn.has(payload.nisn) &&
-            byNisn.get(payload.nisn) !== targetIdx
+            incomingNisnKey &&
+            byNisn.has(incomingNisnKey) &&
+            byNisn.get(incomingNisnKey) !== targetIdx
           ) {
             failures.push({
               rowNumber: rowNum,
@@ -1083,12 +1241,231 @@ export function createStudentStore(storageDir: string) {
     };
   }
 
+  function mergeDuplicateStudentGroup(group: StudentRecord[]): {
+    canonical: StudentRecord;
+    removedIds: string[];
+  } {
+    if (group.length === 1) {
+      return { canonical: group[0], removedIds: [] };
+    }
+
+    const byIdentityRank = [...group].sort((a, b) => {
+      const nisnScoreA = canonicalNisnCompareKey(a.nisn) ? 1 : 0;
+      const nisnScoreB = canonicalNisnCompareKey(b.nisn) ? 1 : 0;
+      if (nisnScoreB !== nisnScoreA) return nisnScoreB - nisnScoreA;
+      const ca = Date.parse(a.createdAt || a.updatedAt) || Number.MAX_SAFE_INTEGER;
+      const cb = Date.parse(b.createdAt || b.updatedAt) || Number.MAX_SAFE_INTEGER;
+      if (ca !== cb) return ca - cb;
+      return a.id.localeCompare(b.id);
+    });
+    const canonicalOwner = byIdentityRank[0];
+
+    const chronological = [...group].sort((a, b) => {
+      const ta = Date.parse(a.updatedAt || a.createdAt) || 0;
+      const tb = Date.parse(b.updatedAt || b.createdAt) || 0;
+      if (ta !== tb) return ta - tb;
+      return a.id.localeCompare(b.id);
+    });
+
+    let mergedPayload = sanitizeStudentPayload(chronological[0]);
+    for (let i = 1; i < chronological.length; i++) {
+      mergedPayload = mergeNonEmptyStudentPayload(
+        {
+          ...chronological[0],
+          ...mergedPayload,
+        },
+        chronological[i]
+      );
+    }
+
+    const historyMap = new Map<string, NonNullable<StudentRecord['classHistory']>[number]>();
+    for (const item of chronological) {
+      if (!Array.isArray(item.classHistory)) continue;
+      for (const h of item.classHistory) {
+        if (!h || typeof h !== 'object') continue;
+        const hKey = `${cleanStr(h.fromRombel)}|${cleanStr(h.toRombel)}|${cleanStr(h.changedAt)}|${cleanStr(h.reason)}`;
+        if (!historyMap.has(hKey)) historyMap.set(hKey, h);
+      }
+    }
+    const classHistory =
+      historyMap.size > 0
+        ? Array.from(historyMap.values()).sort((a, b) =>
+            String(a.changedAt || '').localeCompare(String(b.changedAt || ''))
+          )
+        : undefined;
+
+    const latestRecord = chronological[chronological.length - 1];
+    const earliestCreatedAt =
+      chronological
+        .map((r) => cleanStr(r.createdAt))
+        .filter(Boolean)
+        .sort()[0] || canonicalOwner.createdAt;
+    const latestUpdatedAt =
+      cleanStr(latestRecord.updatedAt) || canonicalOwner.updatedAt || new Date().toISOString();
+
+    let statusMutasi = sanitizeStatusMutasi(latestRecord.statusMutasi);
+    let mutationInfo =
+      latestRecord.mutationInfo && typeof latestRecord.mutationInfo === 'object'
+        ? latestRecord.mutationInfo
+        : undefined;
+    if (statusMutasi === 'AKTIF' && !mutationInfo) {
+      const exited = [...chronological]
+        .reverse()
+        .find((r) => sanitizeStatusMutasi(r.statusMutasi) !== 'AKTIF');
+      if (
+        exited &&
+        Date.parse(exited.updatedAt || '') >= Date.parse(latestRecord.updatedAt || '')
+      ) {
+        statusMutasi = sanitizeStatusMutasi(exited.statusMutasi);
+        mutationInfo = exited.mutationInfo;
+      }
+    }
+
+    const canonical: StudentRecord = {
+      ...canonicalOwner,
+      ...mergedPayload,
+      id: canonicalOwner.id,
+      statusData: computeStatusData(mergedPayload),
+      statusMutasi,
+      mutationInfo,
+      classHistory,
+      createdAt: earliestCreatedAt || new Date().toISOString(),
+      updatedAt: latestUpdatedAt,
+    };
+
+    const removedIds = group
+      .map((r) => r.id)
+      .filter((id) => id !== canonical.id);
+
+    return { canonical, removedIds };
+  }
+
+  function compactDuplicateList(records: StudentRecord[]): {
+    deduplicated: StudentRecord[];
+    mergedGroups: number;
+    removedIds: string[];
+    idRemap: Record<string, string>;
+  } {
+    if (records.length <= 1) {
+      return {
+        deduplicated: records,
+        mergedGroups: 0,
+        removedIds: [],
+        idRemap: {},
+      };
+    }
+
+    const parent = records.map((_, idx) => idx);
+    const findRoot = (x: number): number => {
+      let cur = x;
+      while (parent[cur] !== cur) {
+        parent[cur] = parent[parent[cur]];
+        cur = parent[cur];
+      }
+      return cur;
+    };
+    const unionIdx = (a: number, b: number) => {
+      const ra = findRoot(a);
+      const rb = findRoot(b);
+      if (ra !== rb) parent[rb] = ra;
+    };
+
+    const buckets = new Map<string, number[]>();
+    const addToBucket = (key: string, idx: number) => {
+      if (!key) return;
+      const list = buckets.get(key);
+      if (list) list.push(idx);
+      else buckets.set(key, [idx]);
+    };
+
+    records.forEach((s, idx) => {
+      const nisnKey = canonicalNisnCompareKey(s.nisn);
+      const nameKey = normalizePersonName(s.nama);
+      const dobKey = normalizeDobKey(s.tanggalLahir);
+      const nipdKey = canonicalStudentNipdKey(s.nipd);
+      const nikKey = canonicalValidNikKey(s.nik);
+
+      if (nisnKey) addToBucket(`nisn:${nisnKey}`, idx);
+      if (nameKey && dobKey) addToBucket(`ndob:${nameKey}|${dobKey}`, idx);
+      if (nameKey && nipdKey) addToBucket(`nnipd:${nameKey}|${nipdKey}`, idx);
+      if (nameKey && nikKey) addToBucket(`nnik:${nameKey}|${nikKey}`, idx);
+    });
+
+    for (const idxs of buckets.values()) {
+      if (idxs.length < 2) continue;
+      for (let i = 0; i < idxs.length; i++) {
+        for (let j = i + 1; j < idxs.length; j++) {
+          const idxA = idxs[i];
+          const idxB = idxs[j];
+          if (findRoot(idxA) === findRoot(idxB)) continue;
+          if (areSameStudentIdentity(records[idxA], records[idxB])) {
+            unionIdx(idxA, idxB);
+          }
+        }
+      }
+    }
+
+    const groups = new Map<number, StudentRecord[]>();
+    records.forEach((s, idx) => {
+      const root = findRoot(idx);
+      const list = groups.get(root);
+      if (list) list.push(s);
+      else groups.set(root, [s]);
+    });
+
+    const deduplicated: StudentRecord[] = [];
+    const removedIds: string[] = [];
+    const idRemap: Record<string, string> = {};
+    let mergedGroups = 0;
+
+    for (const grp of groups.values()) {
+      if (grp.length === 1) {
+        deduplicated.push(grp[0]);
+      } else {
+        mergedGroups++;
+        const { canonical, removedIds: rem } = mergeDuplicateStudentGroup(grp);
+        deduplicated.push(canonical);
+        for (const oldId of rem) {
+          removedIds.push(oldId);
+          idRemap[oldId] = canonical.id;
+        }
+      }
+    }
+
+    return { deduplicated, mergedGroups, removedIds, idRemap };
+  }
+
+  function compactDuplicateStudents(): {
+    mergedGroups: number;
+    removedIds: string[];
+    idRemap: Record<string, string>;
+  } {
+    const all = readAll();
+    const res = compactDuplicateList(all);
+    if (res.removedIds.length > 0) {
+      writeAllAtomic(res.deduplicated);
+    }
+    return {
+      mergedGroups: res.mergedGroups,
+      removedIds: res.removedIds,
+      idRemap: res.idRemap,
+    };
+  }
+
   function restoreRawStudents(records: unknown[]): {
     restored: number;
     updated: number;
+    removedIds: string[];
+    idRemap: Record<string, string>;
   } {
     if (!Array.isArray(records) || records.length === 0) {
-      return { restored: 0, updated: 0 };
+      const compacted = compactDuplicateStudents();
+      return {
+        restored: 0,
+        updated: 0,
+        removedIds: compacted.removedIds,
+        idRemap: compacted.idRemap,
+      };
     }
     const all = readAll();
     const byId = new Map<string, number>();
@@ -1139,11 +1516,17 @@ export function createStudentStore(storageDir: string) {
       }
     }
 
-    if (restored > 0 || updated > 0) {
-      writeAllAtomic(all);
+    const compacted = compactDuplicateList(all);
+    if (restored > 0 || updated > 0 || compacted.removedIds.length > 0) {
+      writeAllAtomic(compacted.deduplicated);
     }
 
-    return { restored, updated };
+    return {
+      restored,
+      updated,
+      removedIds: compacted.removedIds,
+      idRemap: compacted.idRemap,
+    };
   }
 
   function promoteRombel(options: {
@@ -1460,19 +1843,28 @@ export function createStudentStore(storageDir: string) {
     const byId = new Map<string, number>();
     const byNisn = new Map<string, number>();
     const byNipd = new Map<string, number[]>();
+    const byNameDob = new Map<string, number[]>();
 
     const rebuildIndexes = () => {
       byId.clear();
       byNisn.clear();
       byNipd.clear();
+      byNameDob.clear();
       all.forEach((s, idx) => {
         byId.set(s.id, idx);
-        if (s.nisn.trim()) byNisn.set(s.nisn.trim(), idx);
-        if (s.nipd.trim()) {
-          const nipdKey = s.nipd.trim();
+        const nisnKey = canonicalNisnCompareKey(s.nisn);
+        if (nisnKey) byNisn.set(nisnKey, idx);
+        const nipdKey = canonicalNipdCompareKey(s.nipd);
+        if (nipdKey) {
           const list = byNipd.get(nipdKey) || [];
           list.push(idx);
           byNipd.set(nipdKey, list);
+        }
+        const nameDobKey = normalizeNameAndBirthKey(s.nama, s.tanggalLahir);
+        if (nameDobKey) {
+          const list = byNameDob.get(nameDobKey) || [];
+          list.push(idx);
+          byNameDob.set(nameDobKey, list);
         }
       });
     };
@@ -1495,28 +1887,46 @@ export function createStudentStore(storageDir: string) {
         continue;
       }
 
-      const normalizedName = incoming.nama.trim().toLowerCase();
+      const normalizedName = normalizePersonName(incoming.nama);
+      const incomingNisnKey = canonicalNisnCompareKey(incoming.nisn);
+      const incomingNipdKey = canonicalNipdCompareKey(incoming.nipd);
+      const incomingNameDobKey = normalizeNameAndBirthKey(
+        incoming.nama,
+        incoming.tanggalLahir
+      );
+
       let targetIdx: number | undefined =
         item.targetStudentId && byId.has(item.targetStudentId)
           ? byId.get(item.targetStudentId)
           : undefined;
 
-      if (targetIdx === undefined && incoming.nisn && byNisn.has(incoming.nisn)) {
-        targetIdx = byNisn.get(incoming.nisn);
+      if (targetIdx === undefined && incomingNisnKey && byNisn.has(incomingNisnKey)) {
+        const idx = byNisn.get(incomingNisnKey);
+        if (idx !== undefined && areSameStudentIdentity(all[idx], incoming)) {
+          targetIdx = idx;
+        }
       }
-      if (targetIdx === undefined && incoming.nipd) {
-        const nipdCandidates = byNipd.get(incoming.nipd) || [];
+      if (targetIdx === undefined && incomingNipdKey) {
+        const nipdCandidates = byNipd.get(incomingNipdKey) || [];
         targetIdx = nipdCandidates.find(
-          (idx) => all[idx].nama.trim().toLowerCase() === normalizedName
+          (idx) =>
+            normalizePersonName(all[idx].nama) === normalizedName &&
+            areSameStudentIdentity(all[idx], incoming)
+        );
+      }
+      if (targetIdx === undefined && incomingNameDobKey) {
+        const nameDobCandidates = byNameDob.get(incomingNameDobKey) || [];
+        targetIdx = nameDobCandidates.find((idx) =>
+          areSameStudentIdentity(all[idx], incoming)
         );
       }
 
       if (targetIdx !== undefined) {
         const existing = all[targetIdx];
         if (
-          incoming.nisn &&
-          byNisn.has(incoming.nisn) &&
-          byNisn.get(incoming.nisn) !== targetIdx
+          incomingNisnKey &&
+          byNisn.has(incomingNisnKey) &&
+          byNisn.get(incomingNisnKey) !== targetIdx
         ) {
           failures.push({
             name: label,
@@ -1653,6 +2063,7 @@ export function createStudentStore(storageDir: string) {
     getAllRaw,
     getActiveRaw,
     restoreRawStudents,
+    compactDuplicateStudents,
     replaceFromBackupSnapshot,
     listStudents,
     getStudentById,

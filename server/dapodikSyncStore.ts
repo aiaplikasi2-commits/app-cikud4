@@ -405,6 +405,9 @@ function sanitizeNpsnInput(rawNpsn: unknown): string {
 
 function buildDapodikOrigin(host: string, port: number): string {
   const protocol = port === 443 ? 'https' : 'http';
+  if ((protocol === 'https' && port === 443) || (protocol === 'http' && port === 80)) {
+    return `${protocol}://${host}`;
+  }
   return `${protocol}://${host}:${port}`;
 }
 
@@ -2884,6 +2887,26 @@ void runLoop();
     return historyEntry;
   }
 
+  function remapStudentIds(idMap: Record<string, string>): number {
+    const cleanEntries = Object.entries(idMap || {}).filter(
+      ([oldId, newId]) => Boolean(oldId && newId && oldId !== newId)
+    );
+    if (cleanEntries.length === 0) return 0;
+    const remap = new Map<string, string>(cleanEntries);
+    const state = readState();
+    let updatedCount = 0;
+    for (const [extId, internalId] of Object.entries(state.idMap.students || {})) {
+      if (internalId && remap.has(internalId)) {
+        state.idMap.students[extId] = remap.get(internalId)!;
+        updatedCount++;
+      }
+    }
+    if (updatedCount > 0) {
+      writeStateAtomic(state);
+    }
+    return updatedCount;
+  }
+
   return {
     getStatusPayload,
     saveConnectionConfig,
@@ -2897,5 +2920,6 @@ void runLoop();
     commitStagingSession,
     cancelStagingSession,
     restoreBackupSnapshot,
+    remapStudentIds,
   };
 }

@@ -233,6 +233,115 @@ export function createAttendanceStore(storageDir: string) {
     return savedHomeroom;
   }
 
+  function mergeEntryMaps(
+    olderEntries: Record<string, AttendanceStudentEntry> | undefined,
+    newerEntries: Record<string, AttendanceStudentEntry> | undefined
+  ): Record<string, AttendanceStudentEntry> {
+    const merged: Record<string, AttendanceStudentEntry> = {
+      ...(olderEntries || {}),
+    };
+    for (const [sid, rawEntry] of Object.entries(newerEntries || {})) {
+      const cleanId = sid.trim();
+      if (!cleanId || !rawEntry || typeof rawEntry !== 'object') continue;
+      const prev = merged[cleanId];
+      const nextStatus = normalizeStatus(rawEntry.status);
+      const nextNote = cleanStr(rawEntry.note, 200);
+      if (!nextStatus && !nextNote) continue;
+      if (!prev) {
+        merged[cleanId] = { status: nextStatus, note: nextNote };
+      } else {
+        merged[cleanId] = {
+          status: nextStatus || normalizeStatus(prev.status),
+          note: nextNote || cleanStr(prev.note, 200),
+        };
+      }
+    }
+    return merged;
+  }
+
+  function mergeClassSheetRecords(
+    existing: AttendanceSheetRecord | undefined,
+    incoming: AttendanceSheetRecord
+  ): AttendanceSheetRecord {
+    if (!existing) return incoming;
+    const isIncomingNewer = (incoming.updatedAt || '') >= (existing.updatedAt || '');
+    const older = isIncomingNewer ? existing : incoming;
+    const newer = isIncomingNewer ? incoming : existing;
+    return {
+      ...newer,
+      id: existing.id || newer.id,
+      waliKelasId: newer.waliKelasId || older.waliKelasId || null,
+      waliKelasName: cleanStr(newer.waliKelasName, 160) || cleanStr(older.waliKelasName, 160),
+      waliKelasNip: cleanStr(newer.waliKelasNip, 50) || cleanStr(older.waliKelasNip, 50),
+      entries: mergeEntryMaps(older.entries, newer.entries),
+    };
+  }
+
+  function mergeEkskulSheetRecords(
+    existing: ExtracurricularSheetRecord | undefined,
+    incoming: ExtracurricularSheetRecord
+  ): ExtracurricularSheetRecord {
+    if (!existing) return incoming;
+    const isIncomingNewer = (incoming.updatedAt || '') >= (existing.updatedAt || '');
+    const older = isIncomingNewer ? existing : incoming;
+    const newer = isIncomingNewer ? incoming : existing;
+    return {
+      ...newer,
+      id: existing.id || newer.id,
+      ekskulName: cleanStr(newer.ekskulName, 160) || cleanStr(older.ekskulName, 160),
+      pembinaTeacherId: newer.pembinaTeacherId || older.pembinaTeacherId || null,
+      pembinaName: cleanStr(newer.pembinaName, 160) || cleanStr(older.pembinaName, 160),
+      pembinaNip: cleanStr(newer.pembinaNip, 50) || cleanStr(older.pembinaNip, 50),
+      entries: mergeEntryMaps(older.entries, newer.entries),
+    };
+  }
+
+  function compactDuplicateSheetsInPayload(store: AttendanceStorePayload): {
+    removedSheetIds: string[];
+  } {
+    const removedSheetIds: string[] = [];
+
+    const classMap = new Map<string, AttendanceSheetRecord>();
+    for (const s of store.sheets) {
+      if (!s || !s.id || !s.date || !s.rombel) continue;
+      const key = `${s.date.trim()}::${normalizeRombelKey(s.rombel)}`;
+      const existing = classMap.get(key);
+      if (!existing) {
+        classMap.set(key, s);
+      } else {
+        const merged = mergeClassSheetRecords(existing, s);
+        if (merged.id !== existing.id) {
+          removedSheetIds.push(existing.id);
+        } else if (s.id !== merged.id) {
+          removedSheetIds.push(s.id);
+        }
+        classMap.set(key, merged);
+      }
+    }
+    store.sheets = Array.from(classMap.values());
+
+    const ekskulMap = new Map<string, ExtracurricularSheetRecord>();
+    for (const s of store.ekskulSheets || []) {
+      if (!s || !s.id || !s.date || !s.ekskulId) continue;
+      const key = `${s.date.trim()}::${s.ekskulId.trim()}`;
+      const existing = ekskulMap.get(key);
+      if (!existing) {
+        ekskulMap.set(key, s);
+      } else {
+        const merged = mergeEkskulSheetRecords(existing, s);
+        if (merged.id !== existing.id) {
+          removedSheetIds.push(existing.id);
+        } else if (s.id !== merged.id) {
+          removedSheetIds.push(s.id);
+        }
+        ekskulMap.set(key, merged);
+      }
+    }
+    store.ekskulSheets = Array.from(ekskulMap.values());
+
+    return { removedSheetIds };
+  }
+
   function getSheet(
     date: string,
     rombel: string
@@ -252,23 +361,31 @@ export function createAttendanceStore(storageDir: string) {
     const store = readAll();
 
     const savedHomeroom = resolveHomeroom(store, cleanRombel);
-    const sheet =
-      store.sheets.find(
-        (s) =>
-          s.date === cleanDate &&
-          normalizeRombelKey(s.rombel) === targetRombelKey
-      ) || null;
+    let sheet: AttendanceSheetRecord | null = null;
+    const savedByDate = new Map<
+      string,
+      { id: string; date: string; updatedAt: string; updatedBy: string }
+    >();
 
-    const savedDatesForRombel = store.sheets
-      .filter((s) => normalizeRombelKey(s.rombel) === targetRombelKey)
+    for (const s of store.sheets) {
+      if (normalizeRombelKey(s.rombel) !== targetRombelKey) continue;
+      if (s.date === cleanDate) {
+        sheet = mergeClassSheetRecords(sheet || undefined, s);
+      }
+      const prevMeta = savedByDate.get(s.date);
+      if (!prevMeta || (s.updatedAt || '') >= (prevMeta.updatedAt || '')) {
+        savedByDate.set(s.date, {
+          id: s.id,
+          date: s.date,
+          updatedAt: s.updatedAt,
+          updatedBy: s.updatedBy,
+        });
+      }
+    }
+
+    const savedDatesForRombel = Array.from(savedByDate.values())
       .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 60)
-      .map((s) => ({
-        id: s.id,
-        date: s.date,
-        updatedAt: s.updatedAt,
-        updatedBy: s.updatedBy,
-      }));
+      .slice(0, 60);
 
     return {
       sheet,
@@ -296,7 +413,7 @@ export function createAttendanceStore(storageDir: string) {
         s.date.startsWith(`${cleanMonth}-`) &&
         normalizeRombelKey(s.rombel) === targetRombelKey
       ) {
-        sheetsByDate[s.date] = s;
+        sheetsByDate[s.date] = mergeClassSheetRecords(sheetsByDate[s.date], s);
       }
     }
 
@@ -325,7 +442,10 @@ export function createAttendanceStore(storageDir: string) {
       if (normalizeRombelKey(s.rombel) !== targetRombelKey) continue;
       const ym = s.date.slice(0, 7);
       if (monthSet.has(ym)) {
-        sheetsByMonth[ym][s.date] = s;
+        sheetsByMonth[ym][s.date] = mergeClassSheetRecords(
+          sheetsByMonth[ym][s.date],
+          s
+        );
       }
     }
 
@@ -355,12 +475,15 @@ export function createAttendanceStore(storageDir: string) {
 
     const store = readAll();
     const targetRombelKey = normalizeRombelKey(cleanRombel);
-    const existingIdx = store.sheets.findIndex(
-      (s) =>
-        s.date === cleanDate &&
-        normalizeRombelKey(s.rombel) === targetRombelKey
-    );
-    const existing = existingIdx >= 0 ? store.sheets[existingIdx] : null;
+    let existing: AttendanceSheetRecord | null = null;
+    const remainingSheets: AttendanceSheetRecord[] = [];
+    for (const s of store.sheets) {
+      if (s.date === cleanDate && normalizeRombelKey(s.rombel) === targetRombelKey) {
+        existing = mergeClassSheetRecords(existing || undefined, s);
+      } else {
+        remainingSheets.push(s);
+      }
+    }
     const mergedEntries: Record<string, AttendanceStudentEntry> = {
       ...(existing?.entries || {}),
     };
@@ -419,11 +542,8 @@ export function createAttendanceStore(storageDir: string) {
       updatedAt: nowIso,
     };
 
-    if (existingIdx >= 0) {
-      store.sheets[existingIdx] = record;
-    } else {
-      store.sheets.push(record);
-    }
+    remainingSheets.push(record);
+    store.sheets = remainingSheets;
 
     if (!input.skipAudit && touchedCount > 0) {
       appendAuditInternal(store, {
@@ -468,14 +588,16 @@ export function createAttendanceStore(storageDir: string) {
     const store = readAll();
     const nowIso = new Date().toISOString();
     const targetRombelKey = normalizeRombelKey(cleanRombel);
-    const existingIdx = store.sheets.findIndex(
-      (s) =>
-        s.date === cleanDate && normalizeRombelKey(s.rombel) === targetRombelKey
-    );
-    const sheetId =
-      existingIdx >= 0
-        ? store.sheets[existingIdx].id
-        : buildAttendanceSheetId(cleanDate, cleanRombel);
+    let existingMerged: AttendanceSheetRecord | null = null;
+    const remainingSheets: AttendanceSheetRecord[] = [];
+    for (const s of store.sheets) {
+      if (s.date === cleanDate && normalizeRombelKey(s.rombel) === targetRombelKey) {
+        existingMerged = mergeClassSheetRecords(existingMerged || undefined, s);
+      } else {
+        remainingSheets.push(s);
+      }
+    }
+    const sheetId = existingMerged?.id || buildAttendanceSheetId(cleanDate, cleanRombel);
 
     const waliKelasId =
       typeof input.waliKelasId === 'string' && input.waliKelasId.trim()
@@ -503,16 +625,12 @@ export function createAttendanceStore(storageDir: string) {
       waliKelasNip,
       entries,
       updatedBy: cleanStr(input.updatedBy, 140) || 'Pengguna',
-      createdAt:
-        existingIdx >= 0 ? store.sheets[existingIdx].createdAt : nowIso,
+      createdAt: existingMerged?.createdAt || nowIso,
       updatedAt: nowIso,
     };
 
-    if (existingIdx >= 0) {
-      store.sheets[existingIdx] = record;
-    } else {
-      store.sheets.push(record);
-    }
+    remainingSheets.push(record);
+    store.sheets = remainingSheets;
 
     const recordedCount = Object.values(entries).filter((e) => Boolean(e.status)).length;
     appendAuditInternal(store, {
@@ -548,18 +666,31 @@ export function createAttendanceStore(storageDir: string) {
     const cleanId = ekskulId.trim();
     const store = readAll();
     const list = store.ekskulSheets || [];
-    const sheet =
-      list.find((s) => s.ekskulId === cleanId && s.date === cleanDate) || null;
-    const savedDates = list
-      .filter((s) => s.ekskulId === cleanId)
+    let sheet: ExtracurricularSheetRecord | null = null;
+    const savedByDate = new Map<
+      string,
+      { id: string; date: string; updatedAt: string; updatedBy: string }
+    >();
+
+    for (const s of list) {
+      if (s.ekskulId !== cleanId) continue;
+      if (s.date === cleanDate) {
+        sheet = mergeEkskulSheetRecords(sheet || undefined, s);
+      }
+      const prevMeta = savedByDate.get(s.date);
+      if (!prevMeta || (s.updatedAt || '') >= (prevMeta.updatedAt || '')) {
+        savedByDate.set(s.date, {
+          id: s.id,
+          date: s.date,
+          updatedAt: s.updatedAt,
+          updatedBy: s.updatedBy,
+        });
+      }
+    }
+
+    const savedDates = Array.from(savedByDate.values())
       .sort((a, b) => b.date.localeCompare(a.date))
-      .slice(0, 60)
-      .map((s) => ({
-        id: s.id,
-        date: s.date,
-        updatedAt: s.updatedAt,
-        updatedBy: s.updatedBy,
-      }));
+      .slice(0, 60);
     return { sheet, savedDates };
   }
 
@@ -573,7 +704,7 @@ export function createAttendanceStore(storageDir: string) {
     const byDate: Record<string, ExtracurricularSheetRecord> = {};
     for (const s of store.ekskulSheets || []) {
       if (s.ekskulId === cleanId && s.date.startsWith(`${cleanMonth}-`)) {
-        byDate[s.date] = s;
+        byDate[s.date] = mergeEkskulSheetRecords(byDate[s.date], s);
       }
     }
     return byDate;
@@ -592,7 +723,7 @@ export function createAttendanceStore(storageDir: string) {
       if (s.ekskulId !== cleanId) continue;
       const ym = s.date.slice(0, 7);
       if (monthSet.has(ym)) {
-        byMonth[ym][s.date] = s;
+        byMonth[ym][s.date] = mergeEkskulSheetRecords(byMonth[ym][s.date], s);
       }
     }
     return byMonth;
@@ -622,10 +753,15 @@ export function createAttendanceStore(storageDir: string) {
 
     const store = readAll();
     const list = store.ekskulSheets || [];
-    const existingIdx = list.findIndex(
-      (s) => s.ekskulId === cleanEkskulId && s.date === cleanDate
-    );
-    const existing = existingIdx >= 0 ? list[existingIdx] : null;
+    let existing: ExtracurricularSheetRecord | null = null;
+    const remainingEkskulSheets: ExtracurricularSheetRecord[] = [];
+    for (const s of list) {
+      if (s.ekskulId === cleanEkskulId && s.date === cleanDate) {
+        existing = mergeEkskulSheetRecords(existing || undefined, s);
+      } else {
+        remainingEkskulSheets.push(s);
+      }
+    }
     const mergedEntries: Record<string, AttendanceStudentEntry> = {
       ...(existing?.entries || {}),
     };
@@ -669,12 +805,8 @@ export function createAttendanceStore(storageDir: string) {
       updatedAt: nowIso,
     };
 
-    if (existingIdx >= 0) {
-      list[existingIdx] = record;
-    } else {
-      list.push(record);
-    }
-    store.ekskulSheets = list;
+    remainingEkskulSheets.push(record);
+    store.ekskulSheets = remainingEkskulSheets;
 
     if (!input.skipAudit && touchedCount > 0) {
       appendAuditInternal(store, {
@@ -805,7 +937,7 @@ export function createAttendanceStore(storageDir: string) {
     sheets?: unknown[];
     ekskulSheets?: unknown[];
     audits?: unknown[];
-  }): { homerooms: number; sheetsRestored: number; sheetsUpdated: number } {
+  }): { homerooms: number; sheetsRestored: number; sheetsUpdated: number; removedSheetIds: string[] } {
     const store = readAll();
     let homeroomsCount = 0;
     let sheetsRestored = 0;
@@ -955,11 +1087,105 @@ export function createAttendanceStore(storageDir: string) {
       store.audits = mergedAudits.slice(0, 800);
     }
 
-    if (homeroomsCount > 0 || sheetsRestored > 0 || sheetsUpdated > 0) {
+    const compacted = compactDuplicateSheetsInPayload(store);
+    if (
+      homeroomsCount > 0 ||
+      sheetsRestored > 0 ||
+      sheetsUpdated > 0 ||
+      compacted.removedSheetIds.length > 0
+    ) {
       writeAllAtomic(store);
     }
 
-    return { homerooms: homeroomsCount, sheetsRestored, sheetsUpdated };
+    return {
+      homerooms: homeroomsCount,
+      sheetsRestored,
+      sheetsUpdated,
+      removedSheetIds: compacted.removedSheetIds,
+    };
+  }
+
+  function compactDuplicateSheets(): { removedSheetIds: string[] } {
+    const store = readAll();
+    const compacted = compactDuplicateSheetsInPayload(store);
+    if (compacted.removedSheetIds.length > 0) {
+      writeAllAtomic(store);
+    }
+    return compacted;
+  }
+
+  function remapStudentIds(idMap: Record<string, string>): {
+    updatedSheets: number;
+    removedSheetIds: string[];
+  } {
+    const cleanMapEntries = Object.entries(idMap || {}).filter(
+      ([oldId, newId]) => Boolean(oldId && newId && oldId !== newId)
+    );
+    if (cleanMapEntries.length === 0) {
+      return { updatedSheets: 0, removedSheetIds: [] };
+    }
+    const remap = new Map<string, string>(cleanMapEntries);
+    const store = readAll();
+    let updatedSheets = 0;
+
+    for (const sheet of store.sheets) {
+      let sheetChanged = false;
+      const nextEntries: Record<string, AttendanceStudentEntry> = {};
+      for (const [sid, entry] of Object.entries(sheet.entries || {})) {
+        const targetId = remap.get(sid) || sid;
+        if (targetId !== sid) sheetChanged = true;
+        const prev = nextEntries[targetId];
+        const nextStatus = normalizeStatus(entry?.status);
+        const nextNote = cleanStr(entry?.note, 200);
+        if (!nextStatus && !nextNote) continue;
+        if (!prev) {
+          nextEntries[targetId] = { status: nextStatus, note: nextNote };
+        } else {
+          nextEntries[targetId] = {
+            status: nextStatus || prev.status,
+            note: nextNote || prev.note,
+          };
+        }
+      }
+      if (sheetChanged) {
+        sheet.entries = nextEntries;
+        updatedSheets++;
+      }
+    }
+
+    for (const sheet of store.ekskulSheets || []) {
+      let sheetChanged = false;
+      const nextEntries: Record<string, AttendanceStudentEntry> = {};
+      for (const [sid, entry] of Object.entries(sheet.entries || {})) {
+        const targetId = remap.get(sid) || sid;
+        if (targetId !== sid) sheetChanged = true;
+        const prev = nextEntries[targetId];
+        const nextStatus = normalizeStatus(entry?.status);
+        const nextNote = cleanStr(entry?.note, 200);
+        if (!nextStatus && !nextNote) continue;
+        if (!prev) {
+          nextEntries[targetId] = { status: nextStatus, note: nextNote };
+        } else {
+          nextEntries[targetId] = {
+            status: nextStatus || prev.status,
+            note: nextNote || prev.note,
+          };
+        }
+      }
+      if (sheetChanged) {
+        sheet.entries = nextEntries;
+        updatedSheets++;
+      }
+    }
+
+    const compacted = compactDuplicateSheetsInPayload(store);
+    if (updatedSheets > 0 || compacted.removedSheetIds.length > 0) {
+      writeAllAtomic(store);
+    }
+    return {
+      updatedSheets,
+      removedSheetIds: compacted.removedSheetIds,
+    };
   }
 
   function getStudentAttendanceSummary(
@@ -982,7 +1208,13 @@ export function createAttendanceStore(storageDir: string) {
     const store = readAll();
     const records: StudentAttendanceFullSummary['records'] = [];
 
+    const dedupClassSheets = new Map<string, AttendanceSheetRecord>();
     for (const sheet of store.sheets) {
+      const key = `${sheet.date}::${normalizeRombelKey(sheet.rombel)}`;
+      dedupClassSheets.set(key, mergeClassSheetRecords(dedupClassSheets.get(key), sheet));
+    }
+
+    for (const sheet of dedupClassSheets.values()) {
       const entry = sheet.entries?.[cleanId];
       if (!entry || !entry.status) continue;
       if (entry.status === 'H') totals.H++;
@@ -1015,7 +1247,13 @@ export function createAttendanceStore(storageDir: string) {
       ekskulStatsMap.set(act.id, { H: 0, S: 0, I: 0, A: 0, recorded: 0 });
     }
 
+    const dedupEkskulSheets = new Map<string, ExtracurricularSheetRecord>();
     for (const sheet of store.ekskulSheets || []) {
+      const key = `${sheet.date}::${sheet.ekskulId}`;
+      dedupEkskulSheets.set(key, mergeEkskulSheetRecords(dedupEkskulSheets.get(key), sheet));
+    }
+
+    for (const sheet of dedupEkskulSheets.values()) {
       const entry = sheet.entries?.[cleanId];
       if (!entry || !entry.status) continue;
       const bucket = ekskulStatsMap.get(sheet.ekskulId);
@@ -1191,6 +1429,8 @@ export function createAttendanceStore(storageDir: string) {
     clearHomeroomsForTeacher,
     deleteSheet,
     restoreRawAttendance,
+    compactDuplicateSheets,
+    remapStudentIds,
     replaceFromBackupSnapshot,
     appendAuditLog,
     listAuditLogs,

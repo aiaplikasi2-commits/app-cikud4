@@ -5,8 +5,10 @@ import {
   ArrowLeft,
   CheckCircle2,
   ClipboardList,
+  Download,
   FilePlus2,
   FileText,
+  Loader2,
   RefreshCw,
   Save,
   Search,
@@ -29,9 +31,11 @@ import { getTeacherDetail, listTeachers } from '../lib/teacherApi';
 import {
   createLetterWithIntegration,
   deleteLetter,
+  getLetterDetail,
   listLetters,
   updateLetterWithIntegration,
 } from '../lib/letterApi';
+import { downloadLetterPdf } from '../lib/letterPdf';
 import { previewNextNipd } from '../lib/mutationApi';
 import {
   applyStudentToLetterData,
@@ -154,6 +158,8 @@ export const LettersPage: React.FC<LettersPageProps> = ({
     createDefaultLetterData(settings, 1)
   );
   const [saving, setSaving] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [downloadingArchiveId, setDownloadingArchiveId] = useState<string | null>(null);
   const [generatingNipd, setGeneratingNipd] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<LetterRecord | null>(null);
@@ -749,6 +755,43 @@ export const LettersPage: React.FC<LettersPageProps> = ({
       );
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const handleDownloadCurrentLetter = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setDownloadingPdf(true);
+    try {
+      await downloadLetterPdf(selectedType, formData, settings);
+      setSuccessMsg('File PDF surat berhasil diunduh.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengunduh file PDF surat.'
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleDownloadArchivedLetter = async (record: LetterRecord) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setDownloadingArchiveId(record.id);
+    try {
+      const detail = await getLetterDetail(record.id).catch(() => record);
+      const hydrated: StudentAcceptedLetterData = {
+        ...createDefaultLetterData(settings, nextSeq),
+        ...detail.data,
+      };
+      await downloadLetterPdf(detail.type, hydrated, settings);
+      setSuccessMsg(`PDF surat ${detail.letterNumber} berhasil diunduh.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengunduh PDF surat.'
+      );
+    } finally {
+      setDownloadingArchiveId(null);
     }
   };
 
@@ -2649,14 +2692,29 @@ export const LettersPage: React.FC<LettersPageProps> = ({
               </label>
             </div>
 
-            {/* Tombol Simpan Arsip */}
+            {/* Tombol Simpan & Download Surat */}
             <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2.5">
               <div className="text-xs text-slate-500">
                 {editingId
-                  ? 'Mode Edit Arsip · Gunakan Menu Unduh untuk cetak, unduh PDF, atau bagikan WA.'
-                  : 'Draft Baru · Klik Simpan untuk mengarsipkan, lalu unduh/cetak melalui Menu Unduh.'}
+                  ? 'Mode Edit Arsip · Klik Simpan untuk memperbarui arsip atau Download Surat untuk unduh PDF.'
+                  : 'Draft Baru · Klik Simpan untuk mengarsipkan, atau langsung klik Download Surat (PDF).'}
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={downloadingPdf}
+                  onClick={() => {
+                    void handleDownloadCurrentLetter();
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[144px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-4 text-xs sm:text-sm font-bold text-white shadow-xs whitespace-nowrap cursor-pointer"
+                >
+                  {downloadingPdf ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  {downloadingPdf ? 'Mengunduh...' : 'Download Surat'}
+                </button>
                 <button
                   type="button"
                   disabled={saving || Boolean(duplicateLetterRecord)}
@@ -2674,10 +2732,25 @@ export const LettersPage: React.FC<LettersPageProps> = ({
 
           {/* Pratinjau Hasil */}
           <section className="space-y-2.5">
-            <div className="print-hidden flex items-center justify-between px-1">
+            <div className="print-hidden flex items-center justify-between gap-2 px-1">
               <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
                 Pratinjau ({paperLabel})
               </h2>
+              <button
+                type="button"
+                disabled={downloadingPdf}
+                onClick={() => {
+                  void handleDownloadCurrentLetter();
+                }}
+                className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 px-3 text-xs font-bold text-white shadow-xs whitespace-nowrap cursor-pointer"
+              >
+                {downloadingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                Download Surat (PDF)
+              </button>
             </div>
 
             <div className="overflow-x-auto pb-2 print:overflow-visible print:pb-0">
@@ -2804,6 +2877,21 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                             <div className="flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
+                                disabled={downloadingArchiveId === l.id}
+                                onClick={() => {
+                                  void handleDownloadArchivedLetter(l);
+                                }}
+                                className="inline-flex items-center justify-center gap-1 h-9 min-w-[96px] rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-2.5 text-xs font-semibold text-emerald-700 whitespace-nowrap cursor-pointer"
+                              >
+                                {downloadingArchiveId === l.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
+                                Download
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => handleOpenArchivedLetter(l)}
                                 className="inline-flex items-center justify-center gap-1 h-9 min-w-[74px] rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 text-xs font-semibold text-blue-700 whitespace-nowrap cursor-pointer"
                               >
@@ -2882,6 +2970,21 @@ export const LettersPage: React.FC<LettersPageProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={downloadingArchiveId === l.id}
+                        onClick={() => {
+                          void handleDownloadArchivedLetter(l);
+                        }}
+                        className="flex-1 h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 px-3 text-xs font-semibold text-emerald-700 cursor-pointer"
+                      >
+                        {downloadingArchiveId === l.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        Download
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleOpenArchivedLetter(l)}

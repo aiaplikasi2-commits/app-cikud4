@@ -5995,6 +5995,9 @@ async function executeFullCloudSync(
       };
       rolePermissions?: number;
       officialEduInfo?: number;
+      compactedDeletedStudentIds?: string[];
+      compactedDeletedAttendanceIds?: string[];
+      compactedDeletedAccountIds?: string[];
     };
     summary.restoredFromCloud.settingsUpdated = Boolean(
       restoreData.settingsUpdated
@@ -6068,6 +6071,18 @@ async function executeFullCloudSync(
       (restoreData.eduCalendar?.updated || 0);
     summary.restoredFromCloud.rolePermissions = Number(restoreData.rolePermissions || 0);
     summary.restoredFromCloud.officialEduInfo = Number(restoreData.officialEduInfo || 0);
+
+    if (isOperatorSession) {
+      if (restoreData.compactedDeletedStudentIds?.length) {
+        await deleteStudentsFromCloud(restoreData.compactedDeletedStudentIds);
+      }
+      if (restoreData.compactedDeletedAttendanceIds?.length) {
+        await deleteAttendanceSheetsFromCloud(restoreData.compactedDeletedAttendanceIds);
+      }
+      if (restoreData.compactedDeletedAccountIds?.length) {
+        await deleteAccountsFromCloud(restoreData.compactedDeletedAccountIds);
+      }
+    }
   }
 
   if (isOperatorSession) {
@@ -6620,6 +6635,25 @@ export async function deleteAccountsFromCloud(accountIds: string[]): Promise<voi
       await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, ACCOUNTS_COL_PATH);
+    }
+  }
+}
+
+export async function deleteAttendanceSheetsFromCloud(sheetIds: string[]): Promise<void> {
+  const uid = getAuthenticatedCloudUid();
+  if (!uid || sheetIds.length === 0) return;
+  const CHUNK_SIZE = 200;
+  for (let i = 0; i < sheetIds.length; i += CHUNK_SIZE) {
+    const chunk = sheetIds.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    for (const id of chunk) {
+      if (!id) continue;
+      batch.delete(doc(db, 'schools', SCHOOL_ID, 'attendance', id));
+    }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, ATTENDANCE_COL_PATH);
     }
   }
 }

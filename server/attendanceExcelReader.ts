@@ -138,10 +138,36 @@ function extractSheetTargetFallback(sheetName: string): string {
 function resolveStudentFromRow(
   nisnNisText: string,
   nameText: string,
-  studentsByNisn: Map<string, StudentRecord>,
-  studentsByNipd: Map<string, StudentRecord>,
+  targetRombelKey: string,
+  studentsByNisn: Map<string, StudentRecord[]>,
+  studentsByNipd: Map<string, StudentRecord[]>,
   studentsByName: Map<string, StudentRecord[]>
 ): StudentRecord | null {
+  const nameKey = normalizeNameKey(nameText);
+  const pickBestCandidate = (candidates: StudentRecord[], allowDifferentName: boolean): StudentRecord | null => {
+    if (!candidates || candidates.length === 0) return null;
+    const byName = nameKey
+      ? candidates.filter((s) => normalizeNameKey(s.nama || '') === nameKey)
+      : [];
+    if (byName.length > 0) {
+      if (targetRombelKey) {
+        const byNameAndClass = byName.find(
+          (s) => normalizeClassMatchKey(s.rombelSaatIni || '') === targetRombelKey
+        );
+        if (byNameAndClass) return byNameAndClass;
+      }
+      return byName[0];
+    }
+    if (!allowDifferentName) return null;
+    if (targetRombelKey) {
+      const byClass = candidates.filter(
+        (s) => normalizeClassMatchKey(s.rombelSaatIni || '') === targetRombelKey
+      );
+      if (byClass.length === 1) return byClass[0];
+    }
+    return candidates.length === 1 ? candidates[0] : null;
+  };
+
   const tokens = nisnNisText
     .split(/[\/|,;\s]+/)
     .map((t) => t.replace(/[^0-9A-Za-z]/g, '').trim())
@@ -149,18 +175,24 @@ function resolveStudentFromRow(
 
   for (const tok of tokens) {
     const byNisn = studentsByNisn.get(tok);
-    if (byNisn) return byNisn;
+    const nisnMatch = byNisn ? pickBestCandidate(byNisn, true) : null;
+    if (nisnMatch) return nisnMatch;
+
     const byNipd = studentsByNipd.get(tok);
-    if (byNipd) return byNipd;
+    // For NIPD, require compatible name if multiple students share a typo NIPD
+    const nipdMatch = byNipd ? pickBestCandidate(byNipd, byNipd.length === 1 && !nameKey) : null;
+    if (nipdMatch) return nipdMatch;
   }
 
-  const nameKey = normalizeNameKey(nameText);
   if (!nameKey) return null;
   const candidates = studentsByName.get(nameKey);
-  if (candidates && candidates.length === 1) {
-    return candidates[0];
-  }
-  if (candidates && candidates.length > 1) {
+  if (candidates && candidates.length > 0) {
+    if (targetRombelKey) {
+      const inClass = candidates.find(
+        (s) => normalizeClassMatchKey(s.rombelSaatIni || '') === targetRombelKey
+      );
+      if (inClass) return inClass;
+    }
     return candidates[0];
   }
   return null;
@@ -189,16 +221,24 @@ export function previewMultiSheetAttendanceExcel(params: {
     throw new AttendanceExcelImportError(400, 'File Excel tidak memiliki sheet sama sekali.');
   }
 
-  const studentsByNisn = new Map<string, StudentRecord>();
-  const studentsByNipd = new Map<string, StudentRecord>();
+  const studentsByNisn = new Map<string, StudentRecord[]>();
+  const studentsByNipd = new Map<string, StudentRecord[]>();
   const studentsByName = new Map<string, StudentRecord[]>();
 
   for (const st of params.students) {
     const nisn = String(st.nisn ?? '').replace(/\s+/g, '').trim();
     const nipd = String(st.nipd ?? '').replace(/\s+/g, '').trim();
     const nameKey = normalizeNameKey(st.nama || '');
-    if (nisn) studentsByNisn.set(nisn, st);
-    if (nipd) studentsByNipd.set(nipd, st);
+    if (nisn) {
+      const arr = studentsByNisn.get(nisn) || [];
+      arr.push(st);
+      studentsByNisn.set(nisn, arr);
+    }
+    if (nipd) {
+      const arr = studentsByNipd.get(nipd) || [];
+      arr.push(st);
+      studentsByNipd.set(nipd, arr);
+    }
     if (nameKey) {
       const arr = studentsByName.get(nameKey) || [];
       arr.push(st);
@@ -352,9 +392,11 @@ export function previewMultiSheetAttendanceExcel(params: {
         }
       }
 
-      const entries: ParsedSheetAttendanceCommit['entries'] = [];
+      const entriesByKey = new Map<string, ParsedSheetAttendanceCommit['entries'][number]>();
       const unmatchedNames: string[] = [];
       const matchedStudentIds = new Set<string>();
+      const targetRombelKey =
+        detectedType === 'CLASS' ? normalizeClassMatchKey(targetName) : '';
       let totalRows = 0;
 
       for (let r = dayRowIdx + 1; r < matrix.length; r++) {
@@ -379,6 +421,7 @@ export function previewMultiSheetAttendanceExcel(params: {
         const student = resolveStudentFromRow(
           rawNis,
           rawName,
+          targetRombelKey,
           studentsByNisn,
           studentsByNipd,
           studentsByName
@@ -394,7 +437,7 @@ export function previewMultiSheetAttendanceExcel(params: {
           const st = parseStatusToken(row[dc.colIdx]);
           if (!st) continue;
           const dateIso = `${resolvedMonth}-${String(dc.day).padStart(2, '0')}`;
-          entries.push({
+          entriesByKey.set(`${student.id}::${dateIso}`, {
             studentId: student.id,
             studentName: student.nama,
             date: dateIso,
@@ -404,6 +447,7 @@ export function previewMultiSheetAttendanceExcel(params: {
         }
       }
 
+      const entries = Array.from(entriesByKey.values());
       totalMatchedRecords += entries.length;
       parsedSheets.push({
         sheetName,

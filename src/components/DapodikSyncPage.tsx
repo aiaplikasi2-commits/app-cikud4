@@ -2,10 +2,14 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   Database,
+  Download,
   Edit3,
   History,
+  KeyRound,
   Link2,
   Loader2,
   Play,
@@ -14,11 +18,15 @@ import {
   RotateCcw,
   Save,
   Search,
+  Terminal,
   Trash2,
+  Wifi,
+  WifiOff,
   XCircle,
 } from 'lucide-react';
 import type {
   DapodikBackupMeta,
+  DapodikBridgeCredentials,
   DapodikCommitResult,
   DapodikConnectionStatus,
   DapodikDatasetType,
@@ -31,7 +39,9 @@ import {
   cancelDapodikPreview,
   commitDapodikPreview,
   disconnectDapodikConnection,
+  downloadDapodikBridgeScriptTemplate,
   fetchDapodikStatus,
+  generateDapodikBridgeKey,
   pullDapodikPreview,
   restoreDapodikBackup,
   saveDapodikConfig,
@@ -110,11 +120,14 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
   const [port, setPort] = useState('5774');
   const [npsn, setNpsn] = useState('');
   const [tokenInput, setTokenInput] = useState('');
+  const [useBridgeRelay, setUseBridgeRelay] = useState(true);
 
   // Action busy states
   const [savingConfig, setSavingConfig] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
+  const [generatingBridgeKey, setGeneratingBridgeKey] = useState(false);
+  const [downloadingScript, setDownloadingScript] = useState(false);
   const [pullingDataset, setPullingDataset] = useState<string | null>(null);
   const [committing, setCommitting] = useState(false);
   const [canceling, setCanceling] = useState(false);
@@ -127,6 +140,9 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
   const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
   const [confirmRestoreTarget, setConfirmRestoreTarget] =
     useState<DapodikBackupMeta | null>(null);
+  const [bridgeCredentials, setBridgeCredentials] =
+    useState<DapodikBridgeCredentials | null>(null);
+  const [copiedBridgeCmd, setCopiedBridgeCmd] = useState(false);
 
   // Staging preview & commit result
   const [previewSession, setPreviewSession] =
@@ -151,6 +167,12 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
         setHost(data.connection.host || 'localhost');
         setPort(String(data.connection.port || 5774));
         setNpsn(data.connection.npsn || '');
+        setUseBridgeRelay(
+          Boolean(
+            data.connection.useBridgeRelay ||
+              data.connection.connectionMode === 'LOCAL_BRIDGE'
+          )
+        );
       }
     } catch (err) {
       if (!quiet) {
@@ -171,6 +193,18 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
     );
   }, [loadStatus]);
 
+  const isBridgeModeActive = Boolean(
+    connection?.useBridgeRelay || connection?.connectionMode === 'LOCAL_BRIDGE'
+  );
+
+  useEffect(() => {
+    if (!isBridgeModeActive || activeTab !== 'SYNC') return;
+    const timer = window.setInterval(() => {
+      void loadStatus(true);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [isBridgeModeActive, activeTab, loadStatus]);
+
   const hasSavedConnection = Boolean(connection?.hasToken || connection?.npsn);
 
   const openConfigModal = () => {
@@ -179,6 +213,14 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
     setHost(connection?.host || 'localhost');
     setPort(String(connection?.port || 5774));
     setNpsn(connection?.npsn || '');
+    setUseBridgeRelay(
+      hasSavedConnection
+        ? Boolean(
+            connection?.useBridgeRelay ||
+              connection?.connectionMode === 'LOCAL_BRIDGE'
+          )
+        : true
+    );
     setTokenInput('');
     setError(null);
     setConfigModalOpen(true);
@@ -192,14 +234,19 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
     setNotice(null);
     try {
       const cleanHost = host.trim() || 'localhost';
-      const derivedMode = /^26\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(cleanHost)
-        ? 'RADMIN_VPN'
-        : 'DIRECT';
+      const isRadminIp = /^26\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(cleanHost);
+      const derivedMode = useBridgeRelay
+        ? isRadminIp
+          ? 'RADMIN_VPN'
+          : 'LOCAL_BRIDGE'
+        : isRadminIp
+          ? 'RADMIN_VPN'
+          : 'DIRECT';
       const updated = await saveDapodikConfig({
         connectionName: connectionName.trim() || 'Koneksi Dapodik',
         appServerIp: appServerIp.trim() || 'localhost',
         connectionMode: derivedMode,
-        useBridgeRelay: false,
+        useBridgeRelay,
         host: cleanHost,
         port: Number(port) || 5774,
         npsn: npsn.trim(),
@@ -208,11 +255,80 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
       setConnection(updated);
       setTokenInput('');
       setConfigModalOpen(false);
-      setNotice('Pengaturan koneksi Web Service Dapodik berhasil disimpan.');
+      setNotice(
+        useBridgeRelay
+          ? 'Konfigurasi Cara 2 (Agen Bridge PC) berhasil disimpan. Unduh & jalankan dapodik-bridge.mjs di PC Anda lalu klik Tes Koneksi.'
+          : 'Pengaturan koneksi Web Service Dapodik berhasil disimpan.'
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan pengaturan.');
     } finally {
       setSavingConfig(false);
+    }
+  };
+
+  const triggerScriptDownload = (scriptContent: string) => {
+    const blob = new Blob([scriptContent], {
+      type: 'application/javascript;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'dapodik-bridge.mjs';
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleGenerateAndDownloadBridge = async () => {
+    if (!canManage) return;
+    setGeneratingBridgeKey(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await generateDapodikBridgeKey();
+      setBridgeCredentials(res.credentials);
+      setConnection(res.connection);
+      triggerScriptDownload(res.scriptContent);
+      setNotice(
+        'Kunci Agen Bridge baru dibuat dan file dapodik-bridge.mjs berhasil diunduh. Jalankan "node dapodik-bridge.mjs" di PC yang terhubung ke Radmin VPN / Dapodik.'
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal membuat kunci & mengunduh dapodik-bridge.mjs.'
+      );
+    } finally {
+      setGeneratingBridgeKey(false);
+    }
+  };
+
+  const handleDownloadTemplateOnly = async () => {
+    if (!canManage) return;
+    setDownloadingScript(true);
+    setError(null);
+    try {
+      await downloadDapodikBridgeScriptTemplate();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunduh template dapodik-bridge.mjs.'
+      );
+    } finally {
+      setDownloadingScript(false);
+    }
+  };
+
+  const handleCopyBridgeCommand = async () => {
+    try {
+      await navigator.clipboard.writeText('node dapodik-bridge.mjs');
+      setCopiedBridgeCmd(true);
+      window.setTimeout(() => setCopiedBridgeCmd(false), 2000);
+    } catch {
+      // Ignore clipboard failures
     }
   };
 
@@ -408,6 +524,24 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isBridgeModeActive && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                connection?.bridgeOnline
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}
+            >
+              {connection?.bridgeOnline ? (
+                <Wifi className="w-3.5 h-3.5" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5" />
+              )}
+              {connection?.bridgeOnline
+                ? 'Cara 2: Agen Bridge Online'
+                : 'Cara 2: Agen Bridge Offline'}
+            </span>
+          )}
           <span
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
               connection?.connected
@@ -589,6 +723,92 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
                   </button>
                 )}
               </div>
+
+              {/* Cara 2: Agen Bridge PC Radmin VPN / Lokal */}
+              {isBridgeModeActive && (
+                <div className="rounded-xl border border-sky-200 bg-sky-50/60 p-3.5 sm:p-4 space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xs sm:text-sm font-extrabold text-slate-900 flex items-center gap-1.5">
+                          <Terminal className="w-4 h-4 text-sky-700" />
+                          Cara 2: Agen Bridge PC (Radmin VPN / Lokal)
+                        </h3>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold ${
+                            connection?.bridgeOnline
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {connection?.bridgeOnline ? 'Agen Online' : 'Agen Offline'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-slate-600">
+                        Kunci aktif:{' '}
+                        <span className="font-mono font-bold text-slate-800">
+                          {connection?.bridgeKeyPreview || 'Belum dibuat'}
+                        </span>
+                        {connection?.bridgeLastSeenAt
+                          ? ` · Terakhir terlihat: ${formatDateTimeId(connection.bridgeLastSeenAt)}`
+                          : ''}
+                      </p>
+                    </div>
+
+                    {canManage && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={generatingBridgeKey}
+                          onClick={() => void handleGenerateAndDownloadBridge()}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-white cursor-pointer shadow-xs"
+                        >
+                          {generatingBridgeKey ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <KeyRound className="w-3.5 h-3.5" />
+                          )}
+                          Buat Kunci &amp; Unduh dapodik-bridge.mjs
+                        </button>
+                        {connection?.bridgeKeyConfigured && !bridgeCredentials && (
+                          <button
+                            type="button"
+                            disabled={downloadingScript}
+                            onClick={() => void handleDownloadTemplateOnly()}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Template Script
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-white border border-sky-200/80 p-3 text-xs text-slate-700 space-y-1.5">
+                    <p className="font-bold text-slate-900">Langkah menjalankan di PC (Radmin VPN / Komputer Dapodik):</p>
+                    <ol className="list-decimal pl-4 space-y-1 text-[11px] sm:text-xs">
+                      <li>Pastikan <strong>Node.js v18+</strong> dan <strong>Radmin VPN</strong> (jika lewat Radmin) aktif di PC tersebut.</li>
+                      <li>Klik <strong>Buat Kunci &amp; Unduh dapodik-bridge.mjs</strong> di atas lalu simpan filenya.</li>
+                      <li className="flex flex-wrap items-center gap-2">
+                        <span>Buka CMD / PowerShell di folder file tersebut dan jalankan:</span>
+                        <code className="px-2 py-0.5 rounded bg-slate-900 text-emerald-300 font-mono text-[11px]">
+                          node dapodik-bridge.mjs
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyBridgeCommand()}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer"
+                        >
+                          {copiedBridgeCmd ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                          {copiedBridgeCmd ? 'Disalin' : 'Salin'}
+                        </button>
+                      </li>
+                      <li>Setelah status di atas berubah menjadi <strong>Agen Online</strong>, klik <strong>Tes Koneksi</strong> lalu <strong>Tarik Semua Data</strong>.</li>
+                    </ol>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1190,6 +1410,25 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-sky-500"
                 required
               />
+            </div>
+
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 space-y-1.5">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={useBridgeRelay}
+                  onChange={(e) => setUseBridgeRelay(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                />
+                <span className="text-xs leading-relaxed text-slate-800">
+                  <strong className="block text-slate-900">
+                    Cara 2: Teruskan lewat PC yang login Radmin VPN / Lokal (Agen Bridge)
+                  </strong>
+                  <span className="text-[11px] text-slate-600">
+                    Aktifkan jika aplikasi diakses lewat cloud dan Dapodik berada di jaringan Radmin VPN (26.x.x.x) atau localhost PC sekolah.
+                  </span>
+                </span>
+              </label>
             </div>
           </form>
         </ModalShell>

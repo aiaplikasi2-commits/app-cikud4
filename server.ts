@@ -13,7 +13,11 @@ import type {
   TeacherRowImportDecision,
 } from './src/types/teacher.ts';
 import { AuthError, createAuthStore } from './server/authStore.ts';
-import { createStudentStore, StudentStoreError } from './server/studentStore.ts';
+import {
+  areSameStudentIdentity,
+  createStudentStore,
+  StudentStoreError,
+} from './server/studentStore.ts';
 import {
   DapodikParseError,
   parseDapodikExcelBuffer,
@@ -508,6 +512,90 @@ async function startServer() {
     return status !== 'KELUAR' && status !== 'LULUS';
   }
 
+  function applyCompactedIdRemaps(idRemap: Record<string, string>): {
+    removedSheetIds: string[];
+    removedAccountIds: string[];
+  } {
+    if (!idRemap || Object.keys(idRemap).length === 0) {
+      return { removedSheetIds: [], removedAccountIds: [] };
+    }
+    const attRes = attendanceStore.remapStudentIds(idRemap);
+    extracurricularStore.remapStudentIds(idRemap);
+    dapodikSyncStore.remapStudentIds(idRemap);
+    const authRes = authStore.remapStudentIdsAndDedup(idRemap);
+    return {
+      removedSheetIds: attRes.removedSheetIds,
+      removedAccountIds: authRes.removedAccountIds,
+    };
+  }
+
+  function runDuplicateStudentAndAttendanceCompaction(): {
+    removedStudentIds: string[];
+    removedSheetIds: string[];
+    removedAccountIds: string[];
+  } {
+    const studentCompact = studentStore.compactDuplicateStudents();
+    const remapRes = applyCompactedIdRemaps(studentCompact.idRemap);
+    const sheetCompact = attendanceStore.compactDuplicateSheets();
+    return {
+      removedStudentIds: studentCompact.removedIds,
+      removedSheetIds: Array.from(
+        new Set([...remapRes.removedSheetIds, ...sheetCompact.removedSheetIds])
+      ),
+      removedAccountIds: remapRes.removedAccountIds,
+    };
+  }
+
+  function buildDeduplicatedStudentPool<
+    T extends {
+      id: string;
+      nama: string;
+      nisn: string;
+      nipd: string;
+      tanggalLahir: string;
+      jk: string;
+      nik?: string;
+      ibu?: { nama?: string };
+      updatedAt?: string;
+      createdAt?: string;
+    },
+  >(items: T[]): Array<{ student: T; aliasIds: string[] }> {
+    const result: Array<{ student: T; aliasIds: string[] }> = [];
+    const seenIds = new Set<string>();
+    for (const s of items) {
+      if (!s || !s.id || seenIds.has(s.id)) continue;
+      seenIds.add(s.id);
+      const existing = result.find((entry) => areSameStudentIdentity(entry.student, s));
+      if (!existing) {
+        result.push({ student: s, aliasIds: [s.id] });
+      } else {
+        existing.aliasIds.push(s.id);
+      }
+    }
+    return result;
+  }
+
+  function resolveMergedSheetEntry(
+    entries: Record<string, AttendanceStudentEntry> | undefined,
+    aliasIds: string[]
+  ): AttendanceStudentEntry | undefined {
+    if (!entries) return undefined;
+    let best: AttendanceStudentEntry | undefined;
+    for (const sid of aliasIds) {
+      const e = entries[sid];
+      if (!e) continue;
+      if (!best) {
+        best = { status: e.status || '', note: e.note || '' };
+      } else {
+        best = {
+          status: e.status || best.status,
+          note: e.note || best.note,
+        };
+      }
+    }
+    return best;
+  }
+
   function buildBridgeSnapshot(): BridgeSnapshotPayload {
     const settings = readSettings();
     const assets: BridgeAssetPayload[] = [];
@@ -807,6 +895,25 @@ async function startServer() {
     const extracurricularsRes = Array.isArray(body.extracurriculars)
       ? extracurricularStore.mergeSnapshot(body.extracurriculars as any[])
       : { restored: 0, updated: 0 };
+
+    const postRestoreRemap = applyCompactedIdRemaps(students.idRemap || {});
+    const extraCompact = runDuplicateStudentAndAttendanceCompaction();
+    const compactedDeletedStudentIds = Array.from(
+      new Set([...(students.removedIds || []), ...extraCompact.removedStudentIds])
+    );
+    const compactedDeletedAttendanceIds = Array.from(
+      new Set([
+        ...(attendance.removedSheetIds || []),
+        ...postRestoreRemap.removedSheetIds,
+        ...extraCompact.removedSheetIds,
+      ])
+    );
+    const compactedDeletedAccountIds = Array.from(
+      new Set([
+        ...postRestoreRemap.removedAccountIds,
+        ...extraCompact.removedAccountIds,
+      ])
+    );
     const agendas = agendaStore.restoreRawAgendas(body.agendas || {});
     const notifications = notificationStore.restoreRawNotifications(
       body.notifications
@@ -956,15 +1063,50 @@ async function startServer() {
       eduCalendar: eduCalendarRes,
       rolePermissions: rolePermissionsUpdated,
       officialEduInfo: officialEduInfoUpdated,
+      compactedDeletedStudentIds,
+      compactedDeletedAttendanceIds,
+      compactedDeletedAccountIds,
       totalRestoredCount,
     };
   }
 
   const firestoreBridge = createFirestoreBridge({
     getSnapshot: buildBridgeSnapshot,
-    applyIncomingRestore: (incoming) =>
-      applyBridgeRestore(incoming).totalRestoredCount,
+    applyIncomingRestore: (incoming) => {
+      const restored = applyBridgeRestore(incoming);
+      if (restored.compactedDeletedStudentIds.length > 0) {
+        void firestoreBridge.deleteStudentsBulk(restored.compactedDeletedStudentIds);
+      }
+      if (restored.compactedDeletedAccountIds.length > 0) {
+        void firestoreBridge.deleteAccountsBulk(restored.compactedDeletedAccountIds);
+      }
+      if (restored.compactedDeletedAttendanceIds.length > 0) {
+        for (const sid of restored.compactedDeletedAttendanceIds) {
+          void firestoreBridge.deleteAttendance(sid);
+        }
+      }
+      return restored.totalRestoredCount;
+    },
   });
+
+  // Compact any pre-existing duplicate student records or duplicate attendance sheets on boot
+  const bootCompaction = runDuplicateStudentAndAttendanceCompaction();
+  if (
+    bootCompaction.removedStudentIds.length > 0 ||
+    bootCompaction.removedSheetIds.length > 0 ||
+    bootCompaction.removedAccountIds.length > 0
+  ) {
+    if (bootCompaction.removedStudentIds.length > 0) {
+      void firestoreBridge.deleteStudentsBulk(bootCompaction.removedStudentIds);
+    }
+    if (bootCompaction.removedAccountIds.length > 0) {
+      void firestoreBridge.deleteAccountsBulk(bootCompaction.removedAccountIds);
+    }
+    for (const sid of bootCompaction.removedSheetIds) {
+      void firestoreBridge.deleteAttendance(sid);
+    }
+    firestoreBridge.schedulePush();
+  }
 
   const officialEduInfoService = createOfficialEduInfoService({
     store: officialEduInfoStore,
@@ -4035,7 +4177,7 @@ async function startServer() {
     );
 
     const selectedKey = normalizeClassKey(selectedRombel);
-    const classStudents = allRawStudents
+    const filteredClassRaw = allRawStudents
       .filter((s) => {
         const matchesClass = selectedKey
           ? normalizeClassKey(s.rombelSaatIni) === selectedKey
@@ -4044,6 +4186,7 @@ async function startServer() {
         return isStudentActive(s) || Boolean(sheet?.entries?.[s.id]);
       })
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+    const classPool = buildDeduplicatedStudentPool(filteredClassRaw);
 
     let male = 0;
     let female = 0;
@@ -4053,12 +4196,12 @@ async function startServer() {
     let alpa = 0;
     let unmarked = 0;
 
-    const rows: AttendanceStudentRow[] = classStudents.map((s, idx) => {
+    const rows: AttendanceStudentRow[] = classPool.map(({ student: s, aliasIds }, idx) => {
       const jkClean = (s.jk || '').trim().toUpperCase();
       if (jkClean === 'L') male++;
       if (jkClean === 'P') female++;
 
-      const entry = sheet?.entries?.[s.id];
+      const entry = resolveMergedSheetEntry(sheet?.entries, aliasIds);
       const status = entry?.status ?? '';
       if (status === 'H') hadir++;
       else if (status === 'S') sakit++;
@@ -4328,8 +4471,8 @@ async function startServer() {
     forcedRombel?: string
   ): MonthlyAttendanceResponse {
     const context = buildAttendanceContext();
-    const now = new Date();
-    const fallbackMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const todayIso = getTodayJakartaIso();
+    const fallbackMonth = todayIso.slice(0, 7);
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(reqMonth.trim())
       ? reqMonth.trim()
       : fallbackMonth;
@@ -4395,7 +4538,7 @@ async function startServer() {
         recordedMonthlyIds.add(sid);
       }
     }
-    const classStudents = allRawStudents
+    const filteredMonthlyRaw = allRawStudents
       .filter((s) => {
         const matchesClass = selectedKey
           ? normalizeClassKey(s.rombelSaatIni) === selectedKey
@@ -4404,6 +4547,7 @@ async function startServer() {
         return isStudentActive(s) || recordedMonthlyIds.has(s.id);
       })
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+    const classPool = buildDeduplicatedStudentPool(filteredMonthlyRaw);
 
     let male = 0;
     let female = 0;
@@ -4413,7 +4557,7 @@ async function startServer() {
     let totalAlpa = 0;
     let totalBelum = 0;
 
-    const rows: MonthlyAttendanceStudentRow[] = classStudents.map((s, idx) => {
+    const rows: MonthlyAttendanceStudentRow[] = classPool.map(({ student: s, aliasIds }, idx) => {
       const jkClean = (s.jk || '').trim().toUpperCase();
       if (jkClean === 'L') male++;
       if (jkClean === 'P') female++;
@@ -4427,7 +4571,7 @@ async function startServer() {
       let belum = 0;
 
       for (const d of days) {
-        const entry = sheetsByDate[d.date]?.entries?.[s.id];
+        const entry = resolveMergedSheetEntry(sheetsByDate[d.date]?.entries, aliasIds);
         const rawStatus = entry?.status ?? '';
         let cellStatus: MonthlyCellStatus;
         if (rawStatus === 'H' || rawStatus === 'S' || rawStatus === 'I' || rawStatus === 'A') {
@@ -4456,7 +4600,7 @@ async function startServer() {
         } else if (cellStatus === 'A') {
           alpa++;
           totalAlpa++;
-        } else if (cellStatus === '' && !d.isHoliday) {
+        } else if (cellStatus === '' && !d.isHoliday && d.date <= todayIso) {
           belum++;
           totalBelum++;
         }
@@ -4531,8 +4675,8 @@ async function startServer() {
     }
 
     const context = buildAttendanceContext();
-    const now = new Date();
-    const fallbackMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const todayIso = getTodayJakartaIso();
+    const fallbackMonth = todayIso.slice(0, 7);
     const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(reqMonth.trim())
       ? reqMonth.trim()
       : fallbackMonth;
@@ -4552,9 +4696,10 @@ async function startServer() {
     }
 
     const allStudents = studentStore.getAllRaw();
-    const participants = allStudents
-      .filter((s) => memberSet.has(s.id))
+    const filteredParticipants = allStudents
+      .filter((s) => Boolean(s.id && memberSet.has(s.id)))
       .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+    const participantPool = buildDeduplicatedStudentPool(filteredParticipants);
 
     let male = 0;
     let female = 0;
@@ -4564,7 +4709,7 @@ async function startServer() {
     let totalAlpa = 0;
     let totalBelum = 0;
 
-    const rows: MonthlyAttendanceStudentRow[] = participants.map((s, idx) => {
+    const rows: MonthlyAttendanceStudentRow[] = participantPool.map(({ student: s, aliasIds }, idx) => {
       const jkClean = (s.jk || '').trim().toUpperCase();
       if (jkClean === 'L') male++;
       if (jkClean === 'P') female++;
@@ -4578,7 +4723,7 @@ async function startServer() {
       let belum = 0;
 
       for (const d of days) {
-        const entry = sheetsByDate[d.date]?.entries?.[s.id];
+        const entry = resolveMergedSheetEntry(sheetsByDate[d.date]?.entries, aliasIds);
         const rawStatus = entry?.status ?? '';
         let cellStatus: MonthlyCellStatus;
         if (rawStatus === 'H' || rawStatus === 'S' || rawStatus === 'I' || rawStatus === 'A') {
@@ -4604,7 +4749,7 @@ async function startServer() {
         } else if (cellStatus === 'A') {
           alpa++;
           totalAlpa++;
-        } else if (cellStatus === '' && !d.isHoliday) {
+        } else if (cellStatus === '' && !d.isHoliday && d.date <= todayIso) {
           belum++;
           totalBelum++;
         }
@@ -5448,9 +5593,10 @@ async function startServer() {
                 jabatan: t.jabatan || '',
               }))
           : [];
-        const students = studentStore
-          .getAllRaw()
-          .filter(isStudentActive)
+        const students = buildDeduplicatedStudentPool(
+          studentStore.getAllRaw().filter(isStudentActive)
+        )
+          .map(({ student: s }) => s)
           .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
           .map((s) => ({
             id: s.id,
@@ -5938,7 +6084,7 @@ async function startServer() {
     const monthStrings = months.map((m) => m.month);
     const todayIso = getTodayJakartaIso();
     const allStudents = studentStore.getAllRaw();
-    let participants: typeof allStudents = [];
+    let participantPool: Array<{ student: (typeof allStudents)[number]; aliasIds: string[] }> = [];
     let sheetsByMonth: Record<string, Record<string, { entries: Record<string, AttendanceStudentEntry> }>> = {};
 
     if (params.targetType === 'EXTRACURRICULAR') {
@@ -5952,9 +6098,10 @@ async function startServer() {
           }
         }
       }
-      participants = allStudents
-        .filter((s) => memberSet.has(s.id))
+      const filteredParticipants = allStudents
+        .filter((s) => Boolean(s.id && memberSet.has(s.id)))
         .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+      participantPool = buildDeduplicatedStudentPool(filteredParticipants);
     } else {
       const classRes = attendanceStore.getClassSheetsInMonths(monthStrings, matchedTarget.id);
       sheetsByMonth = classRes.sheetsByMonth;
@@ -5967,13 +6114,15 @@ async function startServer() {
         }
       }
       const key = normalizeClassKey(matchedTarget.id);
-      participants = allStudents
+      const filteredParticipants = allStudents
         .filter(
           (s) =>
+            Boolean(s.id) &&
             normalizeClassKey(s.rombelSaatIni) === key &&
             (isStudentActive(s) || recordedIds.has(s.id))
         )
         .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+      participantPool = buildDeduplicatedStudentPool(filteredParticipants);
     }
 
     let male = 0;
@@ -5984,7 +6133,7 @@ async function startServer() {
     let grandA = 0;
     let grandBelum = 0;
 
-    const studentRows: RecapStudentRow[] = participants.map((s, idx) => {
+    const studentRows: RecapStudentRow[] = participantPool.map(({ student: s, aliasIds }, idx) => {
       const jkClean = (s.jk || '').trim().toUpperCase();
       if (jkClean === 'L') male++;
       if (jkClean === 'P') female++;
@@ -6007,7 +6156,7 @@ async function startServer() {
         const recordedDaysInMonth = new Set<string>();
 
         for (const [dateIso, sh] of Object.entries(monthSheets)) {
-          const entry = sh.entries?.[s.id];
+          const entry = resolveMergedSheetEntry(sh.entries, aliasIds);
           if (!entry || !entry.status) continue;
           recordedDaysInMonth.add(dateIso);
           if (entry.status === 'H') mh++;
@@ -6787,6 +6936,17 @@ async function startServer() {
       }
 
       const restored = applyBridgeRestore(req.body || {});
+      if (restored.compactedDeletedStudentIds.length > 0) {
+        void firestoreBridge.deleteStudentsBulk(restored.compactedDeletedStudentIds);
+      }
+      if (restored.compactedDeletedAccountIds.length > 0) {
+        void firestoreBridge.deleteAccountsBulk(restored.compactedDeletedAccountIds);
+      }
+      if (restored.compactedDeletedAttendanceIds.length > 0) {
+        for (const sid of restored.compactedDeletedAttendanceIds) {
+          void firestoreBridge.deleteAttendance(sid);
+        }
+      }
       firestoreBridge.schedulePush();
 
       res.json({
@@ -6817,6 +6977,9 @@ async function startServer() {
         eduCalendar: restored.eduCalendar,
         rolePermissions: restored.rolePermissions,
         officialEduInfo: restored.officialEduInfo,
+        compactedDeletedStudentIds: restored.compactedDeletedStudentIds,
+        compactedDeletedAttendanceIds: restored.compactedDeletedAttendanceIds,
+        compactedDeletedAccountIds: restored.compactedDeletedAccountIds,
       });
     } catch {
       res.status(500).json({ error: 'Gagal memulihkan data sekolah dari database online.' });
@@ -10548,7 +10711,9 @@ async function startServer() {
                 ? 'Genap'
                 : 'Ganjil';
 
-        const activeStudents = studentStore.getActiveRaw();
+        const activeStudents = buildDeduplicatedStudentPool(
+          studentStore.getActiveRaw()
+        ).map(({ student }) => student);
         const allRombels = Array.from(
           new Set(
             activeStudents.map((s) => s.rombelSaatIni.trim()).filter(Boolean)
@@ -10710,16 +10875,19 @@ async function startServer() {
           return;
         }
         const result = attendanceStore.getSheet(date, rombel);
-        const activeStudents = studentStore
-          .getActiveRaw()
-          .filter((s) => normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(rombel));
+        const dedupedPool = buildDeduplicatedStudentPool(
+          studentStore
+            .getActiveRaw()
+            .filter((s) => normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(rombel))
+        );
 
         let hadir = 0;
         let sakit = 0;
         let izin = 0;
         let alpa = 0;
         if (result.sheet?.entries) {
-          for (const entry of Object.values(result.sheet.entries)) {
+          for (const { aliasIds } of dedupedPool) {
+            const entry = resolveMergedSheetEntry(result.sheet.entries, aliasIds);
             if (entry?.status === 'H') hadir++;
             else if (entry?.status === 'S') sakit++;
             else if (entry?.status === 'I') izin++;
@@ -10728,7 +10896,7 @@ async function startServer() {
         }
         res.json({
           found: Boolean(result.sheet),
-          totalStudents: activeStudents.length,
+          totalStudents: dedupedPool.length,
           hadir,
           sakit,
           izin,

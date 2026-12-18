@@ -63,6 +63,58 @@ function getLandscapePdfFormat(paperSize?: AttendancePaperSize): 'a4' | [number,
   return paperSize === 'F4' ? [330, 215] : 'a4';
 }
 
+function getTodayJakartaIso(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(new Date());
+    const y = parts.find((p) => p.type === 'year')?.value;
+    const m = parts.find((p) => p.type === 'month')?.value;
+    const d = parts.find((p) => p.type === 'day')?.value;
+    if (y && m && d) return `${y}-${m}-${d}`;
+  } catch {
+    // Fallback below
+  }
+  return new Date().toISOString().slice(0, 10);
+}
+
+function drawSignatureWithLine(
+  doc: jsPDF,
+  name: string,
+  x: number,
+  y: number
+): void {
+  const displayName = name.trim() || '........................................';
+  doc.setFont('times', 'bold');
+  doc.text(displayName, x, y);
+  const w = Math.max(36, doc.getTextWidth(displayName));
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(0.25);
+  doc.line(x, y + 0.8, x + w, y + 0.8);
+}
+
+function appendPageNumbersIfMultiPage(doc: jsPDF, marginX: number): void {
+  const totalPages = doc.getNumberOfPages();
+  if (totalPages <= 1) return;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setFont('times', 'italic');
+    doc.setFontSize(7.2);
+    doc.setTextColor(100, 116, 139);
+    doc.text(
+      `Halaman ${p} dari ${totalPages}`,
+      pageWidth - marginX,
+      pageHeight - 4.2,
+      { align: 'right' }
+    );
+  }
+}
+
 function formatKetPdfValue(
   row: AttendanceStudentRow,
   mode: AttendanceKetColumnMode
@@ -289,12 +341,13 @@ function drawDapodikMonthlyPageHeader(
   y += 5;
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(8.6);
+  doc.setFontSize(8.5);
   const metaLine = isEkskul
     ? `Jenis Kegiatan: Ekstrakurikuler - Nama Ekstrakurikuler: ${ekskul?.name || selectedRombel || '-'} - Semester ${semesterLabel} - Pembina: ${ekskul?.pembinaName?.trim() || waliKelas.teacherName?.trim() || '-'}`
     : `Jenis Rombel: Kelas Utama - Nama Rombel: ${selectedRombel || '-'} - Semester ${semesterLabel} - Wali Kelas: ${waliKelas.teacherName?.trim() || '-'}`;
-  doc.text(metaLine, marginX, y);
-  return y + 2.5;
+  const wrappedMeta = doc.splitTextToSize(metaLine, pageWidth - marginX * 2) as string[];
+  doc.text(wrappedMeta, marginX, y);
+  return y + wrappedMeta.length * 3.8 + 1.2;
 }
 
 export function generateMonthlyAttendancePdf(
@@ -333,12 +386,12 @@ export function generateMonthlyAttendancePdf(
   const topContentY = drawDapodikMonthlyPageHeader(doc, data, marginX);
   const monthLabel = formatIndonesianMonth(month);
 
-  // Proportional column layout sized cleanly so names never truncate awkwardly
+  // Proportional column layout sized cleanly so names and percentages never wrap awkwardly
   const urutW = 8;
-  const nisnW = 33;
-  const namaW = paperSize === 'F4' ? 54 : 46;
+  const nisnW = paperSize === 'F4' ? 37 : 34;
+  const namaW = paperSize === 'F4' ? 56 : 46;
   const lpW = 7;
-  const recapW = includeRecapCols ? 36 : 0; // 6 columns x 6mm (or 5.5/8)
+  const recapW = includeRecapCols ? 38.5 : 0; // 5.5*4 + 7 + 9.5 = 38.5
   const dayAreaW = Math.max(90, usableWidth - (urutW + nisnW + namaW + lpW + recapW));
   const dayColWidth = dayAreaW / Math.max(1, days.length);
 
@@ -358,7 +411,7 @@ export function generateMonthlyAttendancePdf(
     { content: 'Tanggal', colSpan: Math.max(1, days.length) },
   ];
   if (includeRecapCols) {
-    ['H', 'S', 'I', 'A', 'Belum', '%'].forEach((label) => {
+    ['H', 'S', 'I', 'A', 'Blm', '%'].forEach((label) => {
       headRow2.push({ content: label, rowSpan: 2 });
     });
   }
@@ -367,6 +420,7 @@ export function generateMonthlyAttendancePdf(
     content: String(d.day),
     styles: d.isHoliday
       ? {
+          fillColor: [254, 226, 226] as [number, number, number],
           textColor: [159, 18, 57] as [number, number, number],
         }
       : undefined,
@@ -412,21 +466,21 @@ export function generateMonthlyAttendancePdf(
     columnStyles[recapStartIdx + 1] = { cellWidth: 5.5, halign: 'center' };
     columnStyles[recapStartIdx + 2] = { cellWidth: 5.5, halign: 'center' };
     columnStyles[recapStartIdx + 3] = { cellWidth: 5.5, halign: 'center' };
-    columnStyles[recapStartIdx + 4] = { cellWidth: 6.5, halign: 'center' };
-    columnStyles[recapStartIdx + 5] = { cellWidth: 7.5, halign: 'center' };
+    columnStyles[recapStartIdx + 4] = { cellWidth: 7, halign: 'center' };
+    columnStyles[recapStartIdx + 5] = { cellWidth: 9.5, halign: 'center' };
   }
 
   autoTable(doc, {
     startY: topContentY,
-    margin: { left: marginX, right: marginX, top: topContentY, bottom: 10 },
+    margin: { left: marginX, right: marginX, top: topContentY, bottom: 11 },
     head: [headRow1, headRow2, headRow3],
     body: bodyRows,
     showHead: 'everyPage',
     theme: 'grid',
     styles: {
       font: 'times',
-      fontSize: 6.6,
-      cellPadding: { top: 1.1, right: 0.6, bottom: 1.1, left: 0.6 },
+      fontSize: 6.5,
+      cellPadding: { top: 1.05, right: 0.6, bottom: 1.05, left: 0.6 },
       textColor: [15, 23, 42],
       lineColor: [30, 41, 59],
       lineWidth: 0.2,
@@ -451,7 +505,12 @@ export function generateMonthlyAttendancePdf(
     didParseCell: (hookData) => {
       if (hookData.section !== 'body') return;
       const col = hookData.column.index;
+      const isOddRow = hookData.row.index % 2 === 1;
+      if (isOddRow) {
+        hookData.cell.styles.fillColor = [248, 250, 252];
+      }
       if (col >= 4 && col < recapStartIdx) {
+        const dayMeta = days[col - 4];
         const val = String(hookData.cell.raw ?? '');
         if (val === 'S') {
           hookData.cell.styles.fillColor = [254, 243, 199];
@@ -467,7 +526,8 @@ export function generateMonthlyAttendancePdf(
           hookData.cell.styles.fontStyle = 'bold';
         } else if (val === 'H') {
           hookData.cell.styles.textColor = [6, 95, 70];
-        } else if (val === '-') {
+          hookData.cell.styles.fontStyle = 'bold';
+        } else if (val === '-' || dayMeta?.isHoliday) {
           hookData.cell.styles.fillColor = [241, 245, 249];
           hookData.cell.styles.textColor = [148, 163, 184];
         }
@@ -482,7 +542,7 @@ export function generateMonthlyAttendancePdf(
     topContentY + 20;
 
   let footerY = finalY + 5;
-  if (footerY + 34 > pageHeight - 8) {
+  if (footerY + 38 > pageHeight - 9) {
     doc.addPage();
     footerY = drawDapodikMonthlyPageHeader(doc, data, marginX) + 4;
   }
@@ -523,11 +583,9 @@ export function generateMonthlyAttendancePdf(
 
   doc.text('Mengetahui,', leftSignX, footerY + 13);
   doc.text(context.principalPosition || 'Kepala Sekolah', leftSignX, footerY + 17);
-  const ksName = context.principalName?.trim() || '........................................';
-  doc.setFont('times', 'bold');
-  doc.text(ksName, leftSignX, footerY + 30);
+  drawSignatureWithLine(doc, context.principalName || '', leftSignX, footerY + 30);
   doc.setFont('times', 'normal');
-  doc.text(`NIP. ${context.principalNip?.trim() || '-'}`, leftSignX, footerY + 34);
+  doc.text(`NIP. ${context.principalNip?.trim() || '-'}`, leftSignX, footerY + 34.5);
 
   doc.text(`${cityFormatted}, ${footerDateLabel}`, rightSignX, footerY + 13);
   const leaderRoleText = isEkskul
@@ -536,16 +594,17 @@ export function generateMonthlyAttendancePdf(
   doc.text(leaderRoleText, rightSignX, footerY + 17);
 
   const leaderName = isEkskul
-    ? ekskul?.pembinaName?.trim() || waliKelas.teacherName?.trim() || '........................................'
-    : waliKelas.teacherName?.trim() || '........................................';
+    ? ekskul?.pembinaName?.trim() || waliKelas.teacherName?.trim() || ''
+    : waliKelas.teacherName?.trim() || '';
   const leaderNip = isEkskul
     ? ekskul?.pembinaNip?.trim() || waliKelas.teacherNip?.trim() || '-'
     : waliKelas.teacherNip?.trim() || '-';
 
-  doc.setFont('times', 'bold');
-  doc.text(leaderName, rightSignX, footerY + 30);
+  drawSignatureWithLine(doc, leaderName, rightSignX, footerY + 30);
   doc.setFont('times', 'normal');
-  doc.text(`NIP. ${leaderNip}`, rightSignX, footerY + 34);
+  doc.text(`NIP. ${leaderNip}`, rightSignX, footerY + 34.5);
+
+  appendPageNumbersIfMultiPage(doc, marginX);
 
   const safeTarget = (ekskul?.name || selectedRombel || 'kelas')
     .toLowerCase()
@@ -593,12 +652,13 @@ function drawPeriodRecapHeader(
   });
   y += 5;
 
-  doc.setFontSize(8.6);
+  doc.setFontSize(8.5);
   const meta = isEkskul
     ? `Jenis Kegiatan: Ekstrakurikuler - Nama Ekstrakurikuler: ${recap.selectedTargetLabel || '-'} - Pembina: ${recap.leaderName || '-'}`
     : `Jenis Rombel: Kelas Utama - Nama Rombel: ${recap.selectedTargetLabel || '-'} - ${recap.leaderLabel}: ${recap.leaderName || '-'}`;
-  doc.text(meta, marginX, y);
-  return y + 2.5;
+  const wrappedMeta = doc.splitTextToSize(meta, pageWidth - marginX * 2) as string[];
+  doc.text(wrappedMeta, marginX, y);
+  return y + wrappedMeta.length * 3.8 + 1.2;
 }
 
 export function generatePeriodRecapPdf(
@@ -619,11 +679,12 @@ export function generatePeriodRecapPdf(
   const topY = drawPeriodRecapHeader(doc, recap, marginX);
 
   const monthColsCount = recap.months.length;
+  const compactTwoLineMonths = monthColsCount > 6;
   const urutW = 8;
-  const nisnW = 33;
-  const namaW = 46;
+  const nisnW = paperSize === 'F4' ? 37 : 34;
+  const namaW = paperSize === 'F4' ? 54 : 45;
   const lpW = 7;
-  const totalColsW = 38; // H, S, I, A, Belum, %
+  const totalColsW = 41; // 6*4 + 7.5 + 9.5 = 41
   const monthAreaW = Math.max(80, usableWidth - (urutW + nisnW + namaW + lpW + totalColsW));
   const monthColW = monthAreaW / Math.max(1, monthColsCount);
 
@@ -642,7 +703,7 @@ export function generatePeriodRecapPdf(
     { content: 'S' },
     { content: 'I' },
     { content: 'A' },
-    { content: 'Belum' },
+    { content: 'Blm' },
     { content: '%' },
   ];
 
@@ -654,7 +715,9 @@ export function generatePeriodRecapPdf(
     ...recap.months.map((m) => {
       const cell = st.monthlyBreakdown[m.month];
       if (!cell || cell.recorded === 0) return '-';
-      return `${cell.hadir} (${cell.percentage}%)`;
+      return compactTwoLineMonths
+        ? `${cell.hadir}\n(${cell.percentage}%)`
+        : `${cell.hadir} (${cell.percentage}%)`;
     }),
     String(st.totals.hadir),
     String(st.totals.sakit),
@@ -678,20 +741,20 @@ export function generatePeriodRecapPdf(
   columnStyles[baseSum + 1] = { cellWidth: 6, halign: 'center' };
   columnStyles[baseSum + 2] = { cellWidth: 6, halign: 'center' };
   columnStyles[baseSum + 3] = { cellWidth: 6, halign: 'center' };
-  columnStyles[baseSum + 4] = { cellWidth: 6.5, halign: 'center' };
-  columnStyles[baseSum + 5] = { cellWidth: 7.5, halign: 'center' };
+  columnStyles[baseSum + 4] = { cellWidth: 7.5, halign: 'center' };
+  columnStyles[baseSum + 5] = { cellWidth: 9.5, halign: 'center' };
 
   autoTable(doc, {
     startY: topY,
-    margin: { left: marginX, right: marginX, top: topY, bottom: 10 },
+    margin: { left: marginX, right: marginX, top: topY, bottom: 11 },
     head: [headRow1, headRow2],
     body: bodyRows,
     showHead: 'everyPage',
     theme: 'grid',
     styles: {
       font: 'times',
-      fontSize: 6.8,
-      cellPadding: { top: 1.2, right: 0.7, bottom: 1.2, left: 0.7 },
+      fontSize: compactTwoLineMonths ? 6.2 : 6.8,
+      cellPadding: { top: 1.15, right: 0.65, bottom: 1.15, left: 0.65 },
       textColor: [15, 23, 42],
       lineColor: [30, 41, 59],
       lineWidth: 0.2,
@@ -703,7 +766,7 @@ export function generatePeriodRecapPdf(
       textColor: [15, 23, 42],
       fontStyle: 'bold',
       halign: 'center',
-      fontSize: 7,
+      fontSize: 6.9,
       lineColor: [30, 41, 59],
       lineWidth: 0.2,
     },
@@ -713,19 +776,29 @@ export function generatePeriodRecapPdf(
         drawPeriodRecapHeader(doc, recap, marginX);
       }
     },
+    didParseCell: (hookData) => {
+      if (hookData.section !== 'body') return;
+      if (hookData.row.index % 2 === 1) {
+        hookData.cell.styles.fillColor = [248, 250, 252];
+      }
+      if (hookData.column.index >= baseSum) {
+        hookData.cell.styles.fontStyle = 'bold';
+      }
+    },
   });
 
   const finalY =
     (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? topY + 20;
 
   let footerY = finalY + 5;
-  if (footerY + 32 > pageHeight - 8) {
+  if (footerY + 35 > pageHeight - 9) {
     doc.addPage();
     footerY = drawPeriodRecapHeader(doc, recap, marginX) + 4;
   }
 
   doc.setFont('times', 'bold');
   doc.setFontSize(8.2);
+  doc.setTextColor(15, 23, 42);
   doc.text(
     `Total Siswa: ${recap.summary.totalStudents} (L: ${recap.summary.male}, P: ${recap.summary.female})  |  H: ${recap.summary.totalHadir}  |  S: ${recap.summary.totalSakit}  |  I: ${recap.summary.totalIzin}  |  A: ${recap.summary.totalAlpa}  |  Belum diisi: ${recap.summary.totalBelum}  |  Kehadiran: ${recap.summary.attendanceRate}%`,
     marginX,
@@ -740,17 +813,17 @@ export function generatePeriodRecapPdf(
   doc.setFontSize(8.4);
   doc.text('Mengetahui,', leftSignX, footerY + 10);
   doc.text(recap.context.principalPosition || 'Kepala Sekolah', leftSignX, footerY + 14);
-  doc.setFont('times', 'bold');
-  doc.text(recap.context.principalName?.trim() || '........................................', leftSignX, footerY + 27);
+  drawSignatureWithLine(doc, recap.context.principalName || '', leftSignX, footerY + 27);
   doc.setFont('times', 'normal');
-  doc.text(`NIP. ${recap.context.principalNip?.trim() || '-'}`, leftSignX, footerY + 31);
+  doc.text(`NIP. ${recap.context.principalNip?.trim() || '-'}`, leftSignX, footerY + 31.5);
 
-  doc.text(`${cityFormatted}, ${formatIndonesianDate(new Date().toISOString().slice(0, 10))}`, rightSignX, footerY + 10);
+  doc.text(`${cityFormatted}, ${formatIndonesianDate(getTodayJakartaIso())}`, rightSignX, footerY + 10);
   doc.text(`${recap.leaderLabel} ${recap.selectedTargetLabel || ''}`.trim(), rightSignX, footerY + 14);
-  doc.setFont('times', 'bold');
-  doc.text(recap.leaderName?.trim() || '........................................', rightSignX, footerY + 27);
+  drawSignatureWithLine(doc, recap.leaderName || '', rightSignX, footerY + 27);
   doc.setFont('times', 'normal');
-  doc.text(`NIP. ${recap.leaderNip?.trim() || '-'}`, rightSignX, footerY + 31);
+  doc.text(`NIP. ${recap.leaderNip?.trim() || '-'}`, rightSignX, footerY + 31.5);
+
+  appendPageNumbersIfMultiPage(doc, marginX);
 
   const safeTarget = (recap.selectedTargetLabel || 'semua')
     .toLowerCase()

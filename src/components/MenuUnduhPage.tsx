@@ -194,6 +194,26 @@ function printHtmlViaIframe(html: string): void {
   window.setTimeout(triggerPrint, 280);
 }
 
+function deduplicateByKey<T>(items: T[], getKey: (item: T) => string): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const item of items || []) {
+    const key = (getKey(item) || '').trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+const STAFF_ATTENDANCE_LABELS: Record<string, string> = {
+  HADIR: 'Hadir',
+  DINAS_LUAR: 'Dinas Luar',
+  SAKIT: 'Sakit',
+  IZIN: 'Izin',
+  CUTI: 'Cuti',
+};
+
 type PrintTarget =
   | { kind: 'LETTER'; record: LetterRecord }
   | { kind: 'SPPD'; record: SppdRecord }
@@ -427,23 +447,54 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
   const handleShareStudentsWa = () =>
     runAction('siswa-wa', async () => {
       const res = await listStudents();
-      const byRombel = new Map<string, number>();
-      res.students.forEach((s) => {
-        const r = s.rombelSaatIni || 'Belum Diatur';
-        byRombel.set(r, (byRombel.get(r) || 0) + 1);
-      });
-      const lines = Array.from(byRombel.entries())
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([r, c]) => `• ${r}: ${c} siswa`);
+      const students = deduplicateByKey(res.students, (s) => s.id);
+      let totalMale = 0;
+      let totalFemale = 0;
+      const byRombel = new Map<
+        string,
+        { label: string; total: number; male: number; female: number }
+      >();
+
+      for (const s of students) {
+        const jk = (s.jk || '').trim().toUpperCase();
+        if (jk === 'L') totalMale++;
+        else if (jk === 'P') totalFemale++;
+
+        const cleanLabel = (s.rombelSaatIni || '').trim().replace(/\s+/g, ' ') || 'Belum Diatur';
+        const key = cleanLabel.toLowerCase();
+        const entry = byRombel.get(key) || {
+          label: cleanLabel,
+          total: 0,
+          male: 0,
+          female: 0,
+        };
+        entry.total++;
+        if (jk === 'L') entry.male++;
+        else if (jk === 'P') entry.female++;
+        byRombel.set(key, entry);
+      }
+
+      const rombelLines = Array.from(byRombel.values())
+        .sort((a, b) => a.label.localeCompare(b.label, 'id', { numeric: true }))
+        .map((r) => `• ${r.label}: ${r.total} siswa (L:${r.male} | P:${r.female})`);
+
+      const lines: string[] = [
+        `Total Peserta Didik Aktif: *${students.length} siswa* (L: ${totalMale} | P: ${totalFemale})`,
+        `Jumlah Rombel: ${byRombel.size}`,
+        '',
+        '*Rincian Per Rombel:*',
+        ...(rombelLines.length > 0 ? rombelLines : ['Belum ada data siswa.']),
+      ];
+
       setSharePayload({
         title: 'Rekap Data Peserta Didik',
-        subtitle: `${res.students.length} siswa tercatat`,
+        subtitle: `${students.length} siswa tercatat`,
         downloadFilename: `rekap-siswa-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'REKAP DATA PESERTA DIDIK',
           schoolName,
-          subtitle: `Total: ${res.students.length} siswa`,
-          lines: lines.length > 0 ? lines : ['Belum ada data siswa.'],
+          subtitle: `TA ${academicYear} · Total: ${students.length} siswa`,
+          lines,
         }),
       });
     });
@@ -544,19 +595,62 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
   const handleShareNipdWa = () =>
     runAction('nipd-wa', async () => {
       const report = await fetchValidationReport();
+      const rows = deduplicateByKey(report.rows || [], (r) => r.studentId || r.nama);
+      let validCount = 0;
+      let invalidCount = 0;
+      let warningCount = 0;
+      let emptyNipdCount = 0;
+      let dupNipdCount = 0;
+      let dupNisnCount = 0;
+
+      for (const r of rows) {
+        if (r.status === 'VALID') validCount++;
+        else if (r.status === 'INVALID') invalidCount++;
+        else warningCount++;
+
+        if (!r.nipd?.trim()) emptyNipdCount++;
+        if (r.issues.some((is) => is.category === 'NIPD_GANDA')) dupNipdCount++;
+        if (r.issues.some((is) => is.category === 'NISN_GANDA')) dupNisnCount++;
+      }
+
+      const flagged = rows.filter((r) => r.status !== 'VALID');
+      const lines: string[] = [
+        `Total Siswa Diperiksa: *${rows.length}*`,
+        '',
+        '*Status Validasi (Saling Eksklusif):*',
+        `• Data Valid: ${validCount}`,
+        `• Status Invalid: ${invalidCount}`,
+        `• Status Peringatan: ${warningCount}`,
+        '',
+        '*Rincian Jenis Temuan:*',
+        `• Siswa Tanpa NIPD: ${emptyNipdCount}`,
+        `• NIPD Ganda: ${dupNipdCount}`,
+        `• NISN Ganda: ${dupNisnCount}`,
+      ];
+
+      if (flagged.length > 0) {
+        lines.push('');
+        lines.push(`*Contoh Siswa Perlu Perbaikan (${flagged.length} total):*`);
+        const maxShow = 15;
+        flagged.slice(0, maxShow).forEach((r, idx) => {
+          const reason = r.issues[0]?.title || r.status;
+          lines.push(
+            `${idx + 1}. ${r.nama} (${r.rombelSaatIni || '-'}) — ${reason}`
+          );
+        });
+        if (flagged.length > maxShow) {
+          lines.push(`... dan ${flagged.length - maxShow} siswa lainnya.`);
+        }
+      }
+
       setSharePayload({
         title: 'Ringkasan Validasi NIPD & NISN',
-        subtitle: `${report.totalStudents} siswa diperiksa`,
+        subtitle: `${rows.length} siswa diperiksa`,
         downloadFilename: `validasi-nipd-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'LAPORAN VALIDASI NIPD & NISN',
           schoolName,
-          lines: [
-            `Total Siswa Diperiksa: ${report.totalStudents}`,
-            `Data Valid: ${report.summary.validCount}`,
-            `Perlu Perhatian/Ganda: ${report.summary.invalidCount + report.summary.warningCount}`,
-            `Siswa Tanpa NIPD: ${report.summary.emptyNipdCount}`,
-          ],
+          lines,
         }),
       });
     });
@@ -589,17 +683,41 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
   const handleShareMutationsWa = () =>
     runAction('mutasi-wa', async () => {
       const res = await fetchMutations();
-      const lines = res.items.slice(0, 15).map((m: StudentMutationRecord, i: number) => {
-        return `${i + 1}. [${m.mutationType}] ${m.studentName} (${m.targetClass || '-'}) · ${m.mutationDate}`;
-      });
+      const items = deduplicateByKey(res.items || [], (m) => m.id);
+      let masukCount = 0;
+      let keluarCount = 0;
+      for (const m of items) {
+        if (m.mutationType === 'MASUK') masukCount++;
+        else if (m.mutationType === 'KELUAR') keluarCount++;
+      }
+
+      const maxShow = 15;
+      const lines: string[] = [
+        `Total Riwayat Mutasi: *${items.length}* (Masuk: ${masukCount} | Keluar: ${keluarCount})`,
+        '',
+      ];
+      if (items.length > 0) {
+        items.slice(0, maxShow).forEach((m: StudentMutationRecord, i: number) => {
+          const typeLabel = m.mutationType === 'MASUK' ? 'Masuk' : m.mutationType === 'KELUAR' ? 'Keluar' : m.mutationType;
+          lines.push(
+            `${i + 1}. [${typeLabel}] ${m.studentName} (${m.targetClass || '-'}) · ${m.mutationDate}`
+          );
+        });
+        if (items.length > maxShow) {
+          lines.push(`... dan ${items.length - maxShow} riwayat mutasi lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada catatan mutasi siswa.');
+      }
+
       setSharePayload({
         title: 'Rekap Mutasi Siswa',
-        subtitle: `${res.items.length} riwayat mutasi`,
+        subtitle: `${items.length} riwayat mutasi`,
         downloadFilename: `rekap-mutasi-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'REKAP MUTASI SISWA',
           schoolName,
-          lines: lines.length > 0 ? lines : ['Belum ada catatan mutasi siswa.'],
+          lines,
         }),
       });
     });
@@ -651,7 +769,28 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
 
   const handleShareAchievementsWa = () =>
     runAction('prestasi-wa', async () => {
-      const records = await listStudentAchievements();
+      const raw = await listStudentAchievements();
+      const records = deduplicateByKey(raw || [], (r) => r.id);
+      const prestasiCount = records.filter((r) => r.type === 'PRESTASI').length;
+      const pembinaanCount = records.length - prestasiCount;
+      const maxShow = 20;
+      const lines: string[] = [
+        `Total Catatan: *${records.length}* (Prestasi: ${prestasiCount} | Pembinaan: ${pembinaanCount})`,
+        '',
+      ];
+      if (records.length > 0) {
+        records.slice(0, maxShow).forEach((r, i) => {
+          const jenis = r.type === 'PRESTASI' ? 'Prestasi' : 'Pembinaan';
+          lines.push(
+            `${i + 1}. [${jenis}] ${r.studentNameSnapshot} (${r.rombelSnapshot || '-'}) — ${r.title}`
+          );
+        });
+        if (records.length > maxShow) {
+          lines.push(`... dan ${records.length - maxShow} catatan lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada catatan prestasi atau pembinaan.');
+      }
       setSharePayload({
         title: 'Rekap Prestasi & Pembinaan Siswa',
         subtitle: `${records.length} catatan tercatat`,
@@ -659,13 +798,7 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
         message: formatWhatsAppReport({
           title: 'REKAP PRESTASI & PEMBINAAN SISWA',
           schoolName,
-          lines:
-            records.length > 0
-              ? records.slice(0, 20).map(
-                  (r, i) =>
-                    `${i + 1}. [${r.type}] ${r.studentNameSnapshot} (${r.rombelSnapshot}) — ${r.title}`
-                )
-              : ['Belum ada catatan prestasi atau pembinaan.'],
+          lines,
         }),
       });
     });
@@ -723,20 +856,39 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
   const handleShareAlumniWa = () =>
     runAction('alumni-wa', async () => {
       const res = await listAlumni();
+      const alumni = deduplicateByKey(res.alumni || [], (a) => a.studentId || a.nama);
+      let male = 0;
+      let female = 0;
+      for (const a of alumni) {
+        const jk = (a.jk || '').trim().toUpperCase();
+        if (jk === 'L') male++;
+        else if (jk === 'P') female++;
+      }
+      const maxShow = 20;
+      const lines: string[] = [
+        `Total Alumni Tercatat: *${alumni.length}* (L: ${male} | P: ${female})`,
+        '',
+      ];
+      if (alumni.length > 0) {
+        alumni.slice(0, maxShow).forEach((a, i) => {
+          lines.push(
+            `${i + 1}. ${a.nama} (${a.graduationYear || '-'}) — ${a.destinationSchool || a.continuationStatus || '-'}`
+          );
+        });
+        if (alumni.length > maxShow) {
+          lines.push(`... dan ${alumni.length - maxShow} alumni lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada data alumni.');
+      }
       setSharePayload({
         title: 'Rekap Alumni & Kelulusan',
-        subtitle: `${res.alumni.length} alumni tercatat`,
+        subtitle: `${alumni.length} alumni tercatat`,
         downloadFilename: `rekap-alumni-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'DATA ALUMNI & TRACER STUDY',
           schoolName,
-          lines:
-            res.alumni.length > 0
-              ? res.alumni.slice(0, 20).map(
-                  (a, i) =>
-                    `${i + 1}. ${a.nama} (${a.graduationYear || '-'}) — ${a.destinationSchool || a.continuationStatus}`
-                )
-              : ['Belum ada data alumni.'],
+          lines,
         }),
       });
     });
@@ -757,19 +909,37 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
   const handleShareTeachersWa = () =>
     runAction('guru-wa', async () => {
       const res = await listTeachers();
+      const list = deduplicateByKey(res.teachers || [], (t) => t.id);
+      let male = 0;
+      let female = 0;
+      for (const t of list) {
+        const jk = (t.jk || '').trim().toUpperCase();
+        if (jk === 'L') male++;
+        else if (jk === 'P') female++;
+      }
+      const maxShow = 25;
+      const lines: string[] = [
+        `Total PTK Aktif: *${list.length}* (L: ${male} | P: ${female})`,
+        '',
+      ];
+      if (list.length > 0) {
+        list.slice(0, maxShow).forEach((t, i) => {
+          lines.push(`${i + 1}. ${t.nama} — ${t.jabatan || t.jenisPtk || '-'}`);
+        });
+        if (list.length > maxShow) {
+          lines.push(`... dan ${list.length - maxShow} PTK lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada data guru/tendik.');
+      }
       setSharePayload({
         title: 'Rekap Data Guru & Tendik',
-        subtitle: `${res.teachers.length} PTK tercatat`,
+        subtitle: `${list.length} PTK tercatat`,
         downloadFilename: `rekap-guru-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'REKAP DATA GURU & TENAGA KEPENDIDIKAN',
           schoolName,
-          lines:
-            res.teachers.length > 0
-              ? res.teachers.slice(0, 25).map(
-                  (t, i) => `${i + 1}. ${t.nama} — ${t.jabatan || t.jenisPtk || '-'}`
-                )
-              : ['Belum ada data guru/tendik.'],
+          lines,
         }),
       });
     });
@@ -1578,7 +1748,40 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
   const handleShareStaffAttendanceWa = () =>
     runAction('ops-piket-wa', async () => {
       const res = await getStaffAttendanceSheet(todayIso);
-      const entries: StaffAttendanceEntry[] = Object.values(res.sheet?.entries || {});
+      const rawEntries: StaffAttendanceEntry[] = Object.values(res.sheet?.entries || {});
+      const entries = deduplicateByKey(rawEntries, (e) => e.teacherId || e.teacherName);
+
+      const counts: Record<string, number> = {
+        HADIR: 0,
+        DINAS_LUAR: 0,
+        SAKIT: 0,
+        IZIN: 0,
+        CUTI: 0,
+      };
+      for (const e of entries) {
+        counts[e.status] = (counts[e.status] || 0) + 1;
+      }
+
+      const maxShow = 30;
+      const lines: string[] = [
+        `Tanggal Piket: *${todayIso}*`,
+        `Total PTK Tercatat: *${entries.length}*`,
+        `• Hadir: ${counts.HADIR} | Dinas Luar: ${counts.DINAS_LUAR} | Sakit: ${counts.SAKIT} | Izin: ${counts.IZIN} | Cuti: ${counts.CUTI}`,
+        '',
+      ];
+      if (entries.length > 0) {
+        entries.slice(0, maxShow).forEach((e, i) => {
+          const label = STAFF_ATTENDANCE_LABELS[e.status] || e.status;
+          const noteText = e.note?.trim() ? ` (${e.note.trim()})` : '';
+          lines.push(`${i + 1}. ${e.teacherName} — *${label}*${noteText}`);
+        });
+        if (entries.length > maxShow) {
+          lines.push(`... dan ${entries.length - maxShow} PTK lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada catatan piket PTK hari ini.');
+      }
+
       setSharePayload({
         title: `Piket & Kehadiran PTK (${todayIso})`,
         subtitle: `${entries.length} PTK`,
@@ -1586,10 +1789,7 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
         message: formatWhatsAppReport({
           title: `LAPORAN PIKET & KEHADIRAN PTK (${todayIso})`,
           schoolName,
-          lines:
-            entries.length > 0
-              ? entries.slice(0, 25).map((e, i) => `${i + 1}. ${e.teacherName} — ${e.status}`)
-              : ['Belum ada catatan piket PTK hari ini.'],
+          lines,
         }),
       });
     });
@@ -1691,7 +1891,27 @@ th { background: #f1f5f9; }
 
   const handleShareDinasWa = () =>
     runAction('dinas-wa', async () => {
-      const list = await listDinasReports();
+      const raw = await listDinasReports();
+      const list = deduplicateByKey(raw || [], (r) => r.id);
+      const sentCount = list.filter((r) => String(r.status).toUpperCase().includes('KIRIM') || String(r.status).toUpperCase() === 'SELESAI').length;
+      const pendingCount = list.length - sentCount;
+      const maxShow = 15;
+      const lines: string[] = [
+        `Total Laporan Dinas: *${list.length}* (Selesai/Terkirim: ${sentCount} | Belum/Proses: ${pendingCount})`,
+        '',
+      ];
+      if (list.length > 0) {
+        list.slice(0, maxShow).forEach((r, i) => {
+          lines.push(
+            `${i + 1}. *${r.documentName}* (${r.status}) — Tujuan: ${r.recipient || '-'} · Deadline: ${r.deadlineDate || '-'}`
+          );
+        });
+        if (list.length > maxShow) {
+          lines.push(`... dan ${list.length - maxShow} laporan dinas lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada data laporan dinas.');
+      }
       setSharePayload({
         title: 'Daftar Laporan & Deadline Dinas',
         subtitle: `${list.length} laporan tercatat`,
@@ -1699,13 +1919,7 @@ th { background: #f1f5f9; }
         message: formatWhatsAppReport({
           title: 'LAPORAN & DEADLINE PENGIRIMAN DINAS',
           schoolName,
-          lines:
-            list.length > 0
-              ? list.slice(0, 15).map(
-                  (r, i) =>
-                    `${i + 1}. *${r.documentName}* (${r.status}) — Tujuan: ${r.recipient || '-'} · Deadline: ${r.deadlineDate || '-'}`
-                )
-              : ['Belum ada data laporan dinas.'],
+          lines,
         }),
       });
     });
@@ -1744,20 +1958,29 @@ th { background: #f1f5f9; }
   const handleShareAgendaWa = () =>
     runAction('agenda-wa', async () => {
       const res = await listAgendas();
+      const items = deduplicateByKey(res.items || [], (a) => a.id);
+      const maxShow = 15;
+      const lines: string[] = [`Total Agenda Tercatat: *${items.length}*`, ''];
+      if (items.length > 0) {
+        items.slice(0, maxShow).forEach((a, i) => {
+          lines.push(
+            `${i + 1}. ${a.date} — *${a.title}* (${a.location || 'Sekolah'}, PIC: ${a.picName || '-'})`
+          );
+        });
+        if (items.length > maxShow) {
+          lines.push(`... dan ${items.length - maxShow} agenda lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada agenda tercatat.');
+      }
       setSharePayload({
         title: 'Rekap Agenda Harian',
-        subtitle: `${res.items.length} agenda tercatat`,
+        subtitle: `${items.length} agenda tercatat`,
         downloadFilename: `agenda-harian-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'AGENDA HARIAN SEKOLAH',
           schoolName,
-          lines:
-            res.items.length > 0
-              ? res.items.slice(0, 15).map(
-                  (a, i) =>
-                    `${i + 1}. ${a.date} — *${a.title}* (${a.location || 'Sekolah'}, PIC: ${a.picName || '-'})`
-                )
-              : ['Belum ada agenda tercatat.'],
+          lines,
         }),
       });
     });
@@ -1824,17 +2047,27 @@ th { background: #f1f5f9; }
   const handleShareAnnouncementsWa = () =>
     runAction('pengumuman-wa', async () => {
       const res = await fetchAnnouncements();
+      const items = deduplicateByKey(res.items || [], (a) => a.id);
+      const maxShow = 12;
+      const lines: string[] = [`Total Pengumuman: *${items.length}*`, ''];
+      if (items.length > 0) {
+        items.slice(0, maxShow).forEach((a, i) => {
+          lines.push(`${i + 1}. *${a.title}* [${a.category}]\n   ${a.content.slice(0, 120)}`);
+        });
+        if (items.length > maxShow) {
+          lines.push(`... dan ${items.length - maxShow} pengumuman lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada pengumuman aktif.');
+      }
       setSharePayload({
         title: 'Pengumuman Sekolah',
-        subtitle: `${res.items.length} pengumuman`,
+        subtitle: `${items.length} pengumuman`,
         downloadFilename: `pengumuman-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'PENGUMUMAN SEKOLAH',
           schoolName,
-          lines:
-            res.items.length > 0
-              ? res.items.slice(0, 12).map((a, i) => `${i + 1}. *${a.title}* [${a.category}]\n   ${a.content.slice(0, 120)}`)
-              : ['Belum ada pengumuman aktif.'],
+          lines,
         }),
       });
     });
@@ -1864,17 +2097,27 @@ th { background: #f1f5f9; }
   const handleShareWorkLinksWa = () =>
     runAction('links-wa', async () => {
       const res = await fetchWorkLinks();
+      const items = deduplicateByKey(res.items || [], (l) => l.id || l.url);
+      const maxShow = 20;
+      const lines: string[] = [`Total Tautan Resmi: *${items.length}*`, ''];
+      if (items.length > 0) {
+        items.slice(0, maxShow).forEach((l, i) => {
+          lines.push(`${i + 1}. ${l.title}: ${l.url}`);
+        });
+        if (items.length > maxShow) {
+          lines.push(`... dan ${items.length - maxShow} tautan lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada link terkait tersimpan.');
+      }
       setSharePayload({
         title: 'Daftar Link Terkait Sekolah',
-        subtitle: `${res.items.length} tautan`,
+        subtitle: `${items.length} tautan`,
         downloadFilename: `link-terkait-${todayIso}`,
         message: formatWhatsAppReport({
           title: 'DAFTAR LINK TERKAIT & PORTAL RESMI',
           schoolName,
-          lines:
-            res.items.length > 0
-              ? res.items.slice(0, 20).map((l, i) => `${i + 1}. ${l.title}: ${l.url}`)
-              : ['Belum ada link terkait tersimpan.'],
+          lines,
         }),
       });
     });
@@ -1882,7 +2125,24 @@ th { background: #f1f5f9; }
   const handleShareOfficialEduInfoWa = () =>
     runAction('official-info-wa', async () => {
       const state = await fetchOfficialEduInfoState();
-      const items: OfficialEduInfoItem[] = state.items || [];
+      const items: OfficialEduInfoItem[] = deduplicateByKey(
+        state.items || [],
+        (it) => it.id || it.officialUrl
+      );
+      const maxShow = 12;
+      const lines: string[] = [`Total Informasi Resmi: *${items.length}*`, ''];
+      if (items.length > 0) {
+        items.slice(0, maxShow).forEach((it, i) => {
+          lines.push(
+            `${i + 1}. *${it.title}*\n   ${it.agency} (${it.publishedDate || '-'})\n   ${it.officialUrl}`
+          );
+        });
+        if (items.length > maxShow) {
+          lines.push(`... dan ${items.length - maxShow} informasi lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada informasi pendidikan resmi tersimpan.');
+      }
       setSharePayload({
         title: 'Informasi Pendidikan Resmi Terbaru',
         subtitle: `${items.length} informasi resmi tersimpan`,
@@ -1890,13 +2150,7 @@ th { background: #f1f5f9; }
         message: formatWhatsAppReport({
           title: 'PUSAT INFORMASI PENDIDIKAN RESMI',
           schoolName,
-          lines:
-            items.length > 0
-              ? items.slice(0, 12).map(
-                  (it, i) =>
-                    `${i + 1}. *${it.title}*\n   ${it.agency} (${it.publishedDate || '-'})\n   ${it.officialUrl}`
-                )
-              : ['Belum ada informasi pendidikan resmi tersimpan.'],
+          lines,
         }),
       });
     });
@@ -1933,7 +2187,26 @@ th { background: #f1f5f9; }
 
   const handleShareStaffAccountsWa = () =>
     runAction('accounts-wa', async () => {
-      const accounts = await listStaffAccounts();
+      const raw = await listStaffAccounts();
+      const accounts = deduplicateByKey(raw || [], (acc) => acc.id || acc.username);
+      const activeCount = accounts.filter((acc) => acc.status === 'ACTIVE').length;
+      const maxShow = 20;
+      const lines: string[] = [
+        `Total Akun: *${accounts.length}* (Aktif: ${activeCount} | Nonaktif: ${accounts.length - activeCount})`,
+        '',
+      ];
+      if (accounts.length > 0) {
+        accounts.slice(0, maxShow).forEach((acc, idx) => {
+          lines.push(
+            `${idx + 1}. ${acc.fullName} [${STAFF_ROLE_LABELS[acc.role] || acc.role}] — Username: ${acc.username}`
+          );
+        });
+        if (accounts.length > maxShow) {
+          lines.push(`... dan ${accounts.length - maxShow} akun lainnya.`);
+        }
+      } else {
+        lines.push('Belum ada akun pengguna terdaftar.');
+      }
       setSharePayload({
         title: 'Daftar Akun Login Pengguna (Tanpa Sandi)',
         subtitle: `${accounts.length} akun`,
@@ -1941,13 +2214,7 @@ th { background: #f1f5f9; }
         message: formatWhatsAppReport({
           title: 'DAFTAR AKUN LOGIN PENGGUNA SEKOLAH',
           schoolName,
-          lines:
-            accounts.length > 0
-              ? accounts.slice(0, 20).map(
-                  (acc, idx) =>
-                    `${idx + 1}. ${acc.fullName} [${STAFF_ROLE_LABELS[acc.role] || acc.role}] — Username: ${acc.username}`
-                )
-              : ['Belum ada akun pengguna terdaftar.'],
+          lines,
         }),
       });
     });

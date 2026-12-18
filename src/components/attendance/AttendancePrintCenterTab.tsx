@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   FileText,
   Loader2,
+  MessageCircle,
   Printer,
 } from 'lucide-react';
 import type {
@@ -30,6 +31,11 @@ import {
   generateMonthlyAttendancePdf,
   generatePeriodRecapPdf,
 } from '../../lib/attendancePdf';
+import {
+  buildMonthlyAttendanceShareText,
+  buildPeriodRecapShareText,
+} from '../../lib/attendanceShare';
+import { WhatsAppShareModal, type WhatsAppSharePayload } from '../WhatsAppShareModal';
 
 const INDONESIAN_MONTHS = [
   'Januari',
@@ -105,6 +111,7 @@ export const AttendancePrintCenterTab: React.FC<
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [sharePayload, setSharePayload] = useState<WhatsAppSharePayload | null>(null);
 
   const loadPreview = useCallback(async () => {
     setLoading(true);
@@ -241,6 +248,30 @@ export const AttendancePrintCenterTab: React.FC<
       });
     } else if (periodData) {
       generatePeriodRecapPdf(periodData, { paperSize });
+    }
+  };
+
+  const handleShareWa = () => {
+    if (periodKind === 'MONTHLY' && monthlyData) {
+      const targetName =
+        monthlyData.ekskul?.name || monthlyData.selectedRombel || 'Kelas';
+      setSharePayload({
+        title: `Rekap Absensi ${formatIndonesianMonth(monthlyData.month)} (${targetName})`,
+        subtitle: `${monthlyData.students.length} siswa · Kehadiran ${monthlyData.summary.attendanceRate}%`,
+        downloadFilename: `rekap-absensi-${targetName.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${monthlyData.month}`,
+        message: buildMonthlyAttendanceShareText(monthlyData),
+      });
+    } else if (periodData) {
+      const periodTitle =
+        periodData.periodKind === 'ANNUAL'
+          ? `Tahunan TA ${periodData.academicYear}`
+          : `Semester ${periodData.semester} TA ${periodData.academicYear}`;
+      setSharePayload({
+        title: `Rekap Absensi ${periodTitle} (${periodData.selectedTargetLabel})`,
+        subtitle: `${periodData.students.length} siswa · Kehadiran ${periodData.summary.attendanceRate}%`,
+        downloadFilename: `rekap-${periodData.periodKind === 'ANNUAL' ? 'tahunan' : `semester-${periodData.semester.toLowerCase()}`}-${periodData.selectedTargetLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        message: buildPeriodRecapShareText(periodData),
+      });
     }
   };
 
@@ -392,6 +423,15 @@ export const AttendancePrintCenterTab: React.FC<
             <button
               type="button"
               disabled={loading || (!monthlyData && !periodData)}
+              onClick={handleShareWa}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Bagikan WA
+            </button>
+            <button
+              type="button"
+              disabled={loading || (!monthlyData && !periodData)}
               onClick={handlePrint}
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
             >
@@ -455,7 +495,7 @@ export const AttendancePrintCenterTab: React.FC<
         </div>
       ) : periodKind === 'MONTHLY' && monthlyData ? (
         <div className="print-sheet rounded-2xl bg-white border border-slate-300 p-4 sm:p-6 shadow-xs overflow-x-auto font-serif text-slate-950">
-          <table className="w-full border-collapse text-[10px] tabular-nums">
+          <table className="w-full border-collapse text-[10px] print:text-[8.5px] tabular-nums">
             <thead className="print-repeat-thead">
               <tr>
                 <td
@@ -487,7 +527,7 @@ export const AttendancePrintCenterTab: React.FC<
                 <th colSpan={2} className="border border-slate-800 px-1 py-1 text-center">
                   NOMOR
                 </th>
-                <th rowSpan={3} className="border border-slate-800 px-2 py-1 text-center min-w-[190px]">
+                <th rowSpan={3} className="border border-slate-800 px-2 py-1 text-center min-w-[190px] print:min-w-[115px]">
                   NAMA SISWA
                 </th>
                 <th rowSpan={3} className="border border-slate-800 px-1 py-1 text-center">
@@ -531,7 +571,12 @@ export const AttendancePrintCenterTab: React.FC<
               </tr>
               <tr className="bg-[#D9D9D9] font-bold">
                 {monthlyData.days.map((d) => (
-                  <th key={d.date} className="border border-slate-800 px-0.5 py-0.5 text-center">
+                  <th
+                    key={d.date}
+                    className={`border border-slate-800 px-0.5 py-0.5 text-center ${
+                      d.isHoliday ? 'bg-rose-100 text-rose-800' : ''
+                    }`}
+                  >
                     {d.day}
                   </th>
                 ))}
@@ -540,14 +585,17 @@ export const AttendancePrintCenterTab: React.FC<
 
             <tbody>
               {monthlyData.students.map((st, idx) => (
-                <tr key={st.id} className="break-inside-avoid">
+                <tr
+                  key={st.id}
+                  className={`break-inside-avoid ${idx % 2 === 1 ? 'bg-slate-50/70' : ''}`}
+                >
                   <td className="border border-slate-700 px-1 py-1 text-center">
                     {st.noUrut || idx + 1}
                   </td>
                   <td className="border border-slate-700 px-1.5 py-1 text-center whitespace-nowrap">
                     {formatNisnNis(st.nisn, st.nipd)}
                   </td>
-                  <td className="border border-slate-700 px-2 py-1 text-left whitespace-nowrap">
+                  <td className="border border-slate-700 px-2 py-1 text-left whitespace-nowrap print:whitespace-normal">
                     {st.nama}
                   </td>
                   <td className="border border-slate-700 px-1 py-1 text-center">
@@ -558,7 +606,9 @@ export const AttendancePrintCenterTab: React.FC<
                     return (
                       <td
                         key={d.date}
-                        className="border border-slate-700 px-0.5 py-1 text-center font-semibold"
+                        className={`border border-slate-700 px-0.5 py-1 text-center font-semibold ${
+                          d.isHoliday ? 'bg-slate-100 text-slate-400' : ''
+                        }`}
                       >
                         {v === 'LIBUR' ? '-' : v}
                       </td>
@@ -618,7 +668,7 @@ export const AttendancePrintCenterTab: React.FC<
         </div>
       ) : periodData ? (
         <div className="print-sheet rounded-2xl bg-white border border-slate-300 p-4 sm:p-6 shadow-xs overflow-x-auto font-serif text-slate-950">
-          <table className="w-full border-collapse text-[10px] tabular-nums">
+          <table className="w-full border-collapse text-[10px] print:text-[8.5px] tabular-nums">
             <thead className="print-repeat-thead">
               <tr>
                 <td
@@ -646,7 +696,7 @@ export const AttendancePrintCenterTab: React.FC<
               <tr className="bg-[#D9D9D9] font-bold">
                 <th rowSpan={2} className="border border-slate-800 px-1 py-1 text-center">URUT</th>
                 <th rowSpan={2} className="border border-slate-800 px-1.5 py-1 text-center whitespace-nowrap">NISN / NIS</th>
-                <th rowSpan={2} className="border border-slate-800 px-2 py-1 text-center min-w-[190px]">NAMA SISWA</th>
+                <th rowSpan={2} className="border border-slate-800 px-2 py-1 text-center min-w-[190px] print:min-w-[115px]">NAMA SISWA</th>
                 <th rowSpan={2} className="border border-slate-800 px-1 py-1 text-center">L/P</th>
                 <th colSpan={periodData.months.length} className="border border-slate-800 px-1 py-1 text-center">
                   RINGKASAN BULAN (H / %)
@@ -671,10 +721,13 @@ export const AttendancePrintCenterTab: React.FC<
             </thead>
             <tbody>
               {periodData.students.map((st, idx) => (
-                <tr key={st.id} className="break-inside-avoid">
+                <tr
+                  key={st.id}
+                  className={`break-inside-avoid ${idx % 2 === 1 ? 'bg-slate-50/70' : ''}`}
+                >
                   <td className="border border-slate-700 px-1 py-1 text-center">{st.noUrut || idx + 1}</td>
                   <td className="border border-slate-700 px-1.5 py-1 text-center whitespace-nowrap">{formatNisnNis(st.nisn, st.nipd)}</td>
-                  <td className="border border-slate-700 px-2 py-1 text-left whitespace-nowrap">{st.nama}</td>
+                  <td className="border border-slate-700 px-2 py-1 text-left whitespace-nowrap print:whitespace-normal">{st.nama}</td>
                   <td className="border border-slate-700 px-1 py-1 text-center">{st.jk}</td>
                   {periodData.months.map((m) => {
                     const c = st.monthlyBreakdown[m.month];
@@ -709,6 +762,7 @@ export const AttendancePrintCenterTab: React.FC<
               <p>
                 {periodData.context.city || 'Bekasi'},{' '}
                 {new Date().toLocaleDateString('id-ID', {
+                  timeZone: 'Asia/Jakarta',
                   day: '2-digit',
                   month: 'long',
                   year: 'numeric',
@@ -730,6 +784,12 @@ export const AttendancePrintCenterTab: React.FC<
           Belum ada lembar absensi yang dapat dicetak.
         </div>
       )}
+
+      <WhatsAppShareModal
+        isOpen={Boolean(sharePayload)}
+        onClose={() => setSharePayload(null)}
+        payload={sharePayload}
+      />
     </div>
   );
 };

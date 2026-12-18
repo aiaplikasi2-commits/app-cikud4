@@ -17,6 +17,7 @@ import type {
 } from '../types/attendance';
 import type { TeacherListItem } from '../types/teacher';
 import {
+  downloadMonthlyAttendanceExcel,
   getExtracurricularOverview,
   getMonthlyAttendance,
   saveHomeroomAssignment,
@@ -318,6 +319,21 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
                 });
               }}
               onRefresh={loadClassMonthly}
+              onDownloadExcel={async () => {
+                const targetRombel =
+                  classMonthlyData?.selectedRombel ||
+                  selectedRombel ||
+                  assignedClass;
+                if (!targetRombel) {
+                  throw new Error('Pilih kelas/rombel terlebih dahulu.');
+                }
+                await downloadMonthlyAttendanceExcel({
+                  rombel: targetRombel,
+                  month,
+                  schoolDays: schoolDaysMode,
+                  includeRecap: true,
+                });
+              }}
             />
           )}
         </>

@@ -138,10 +138,21 @@ export function formatWhatsAppReport(params: {
   }
   parts.push(`Tanggal: ${formatTodayId()}`);
   parts.push('----------------------------------');
+  let prevBlank = false;
   for (const line of params.lines) {
-    if (typeof line === 'string' && line.trim()) {
-      parts.push(line);
+    if (typeof line !== 'string') continue;
+    if (!line.trim()) {
+      if (!prevBlank && parts.length > 0) {
+        parts.push('');
+        prevBlank = true;
+      }
+      continue;
     }
+    parts.push(line);
+    prevBlank = false;
+  }
+  while (parts.length > 0 && parts[parts.length - 1] === '') {
+    parts.pop();
   }
   if (params.footer?.trim()) {
     parts.push('----------------------------------');

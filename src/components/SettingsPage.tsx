@@ -632,24 +632,25 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
     <div className="space-y-3.5 sm:space-y-4">
       {/* 1. Header Hero Pengaturan */}
       <header>
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#8CF4FC] via-[#41D8EA] to-[#1EBED4] border border-[#5BE7F5]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(30,190,212,0.38)] flex flex-wrap items-center justify-between gap-3">
-          <div className="relative z-10 flex items-center gap-3 min-w-0">
+        <div className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
               aria-label="Kembali ke Beranda"
-              className="min-w-[42px] min-h-[42px] inline-flex items-center justify-center rounded-xl bg-white/90 hover:bg-white text-[#072636] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+              className="w-11 h-11 inline-flex items-center justify-center rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
+            <PengaturanIcon className="w-11 h-11 shrink-0 hidden sm:block" />
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#072636] truncate">
-                Pengaturan
+              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
+                Pengaturan Sekolah
               </h1>
+              <p className="text-xs text-[#52635A] mt-0.5 truncate">
+                Identitas satuan pendidikan, tahun ajaran, kop surat, dan cadangan data
+              </p>
             </div>
-          </div>
-          <div className="relative z-10 flex items-center gap-2">
-            <PengaturanIcon className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 drop-shadow-xs hidden sm:block" />
           </div>
         </div>
       </header>

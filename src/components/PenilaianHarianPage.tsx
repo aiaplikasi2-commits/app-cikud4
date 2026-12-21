@@ -37,6 +37,8 @@ import {
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { ModalShell } from './ModalShell';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { PenilaianHarianIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface PenilaianHarianPageProps {
   onBack: () => void;
@@ -429,67 +431,59 @@ export const PenilaianHarianPage: React.FC<PenilaianHarianPageProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="print:hidden relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[#FB7185] via-[#E11D48] to-[#9F1239] border-[#FECDD3]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(225,29,72,0.44)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <header className="print:hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
-            aria-label="Kembali"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-colors cursor-pointer shrink-0"
+            aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
-            <ClipboardCheck className="w-5 h-5" />
-          </div>
+          <PenilaianHarianIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight truncate">
-              Nilai Harian & Bank Soal
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] leading-tight truncate">
+              Nilai Harian &amp; Bank Soal
             </h1>
+            <p className="text-xs text-[#52635A] truncate">
+              Kelola daftar nilai formatif/sumatif harian serta bank soal dan kisi-kisi pembelajaran.
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {activeTab === 'BANK_SOAL' && canEdit && (
             <button
               type="button"
               onClick={openCreateQuestion}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#174D37] px-3.5 text-xs sm:text-sm font-bold text-white cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Tambah Soal
             </button>
           )}
         </div>
-      </div>
+      </header>
 
-      {/* Tab Switcher */}
-      <div className="print:hidden flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('NILAI')}
-          className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs sm:text-sm font-bold border transition-colors cursor-pointer ${
-            activeTab === 'NILAI'
-              ? 'bg-[#17325C] border-[#17325C] text-white'
-              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          <ClipboardCheck className="w-4 h-4" />
-          Daftar Nilai Harian
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('BANK_SOAL')}
-          className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs sm:text-sm font-bold border transition-colors cursor-pointer ${
-            activeTab === 'BANK_SOAL'
-              ? 'bg-[#17325C] border-[#17325C] text-white'
-              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-          }`}
-        >
-          <FileQuestion className="w-4 h-4" />
-          Bank Soal & Kisi-Kisi ({questions.length})
-        </button>
-      </div>
+      <SubmenuTabs
+        ariaLabel="Submenu Penilaian Harian dan Bank Soal"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            id: 'NILAI',
+            label: 'Daftar Nilai Harian',
+            icon: <ClipboardCheck className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'BANK_SOAL',
+            label: 'Bank Soal & Kisi-Kisi',
+            count: questions.length,
+            icon: <FileQuestion className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {error && (
         <div className="print:hidden flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs sm:text-sm text-rose-700">

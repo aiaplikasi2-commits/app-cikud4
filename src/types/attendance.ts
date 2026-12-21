@@ -75,7 +75,11 @@ export type AttendanceAuditAction =
   | 'IMPORT_EXCEL'
   | 'ASSIGN_HOMEROOM'
   | 'MANAGE_EKSKUL'
-  | 'DELETE_SHEET';
+  | 'DELETE_SHEET'
+  | 'UPDATE_LEGER_CONFIG'
+  | 'IMPORT_NILAI_RAPOR'
+  | 'ROLLBACK_IMPORT_RAPOR'
+  | 'HAPUS_LEGER_RAPOR';
 
 export interface AttendanceAuditLogEntry {
   id: string;

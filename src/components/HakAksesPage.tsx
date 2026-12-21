@@ -23,6 +23,8 @@ import {
   updateRolePermissionProfile,
 } from '../lib/rolePermissionApi';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { HakAksesIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface HakAksesPageProps {
   onBack: () => void;
@@ -267,20 +269,24 @@ export const HakAksesPage: React.FC<HakAksesPageProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            aria-label="Kembali ke Beranda"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white text-[#1B3429] hover:bg-[#F3F5EF] active:scale-95 transition-all cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Kembali</span>
           </button>
+          <HakAksesIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
-              Hak Akses & Otorisasi Peran
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
+              Hak Akses &amp; Otorisasi Peran
             </h1>
+            <p className="text-xs text-[#52635A] mt-0.5 truncate">
+              Atur akses menu dan kapabilitas sistem untuk tiap peran staf sekolah
+            </p>
           </div>
         </div>
 
@@ -290,7 +296,7 @@ export const HakAksesPage: React.FC<HakAksesPageProps> = ({
               type="button"
               disabled={loading || resetting || saving}
               onClick={handleResetDefault}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D4DCD0] bg-white text-xs font-bold text-[#1B3429] hover:bg-[#F3F5EF] disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               {resetting ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -303,7 +309,7 @@ export const HakAksesPage: React.FC<HakAksesPageProps> = ({
               type="button"
               disabled={loading || saving || resetting}
               onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D63D8] hover:bg-[#1751B5] text-white text-xs font-extrabold disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1F6347] hover:bg-[#184E38] text-white text-xs font-extrabold shadow-xs disabled:opacity-50 cursor-pointer whitespace-nowrap"
             >
               {saving ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -331,33 +337,21 @@ export const HakAksesPage: React.FC<HakAksesPageProps> = ({
       )}
 
       {/* Role Selector */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-2 overflow-x-auto">
-        <div className="flex items-center gap-1.5 min-w-max">
-          {ROLE_ORDER.map((role) => {
-            const prof =
-              matrix?.roles[role] || DEFAULT_ROLE_PERMISSION_PROFILES[role];
-            const active = selectedRole === role;
-            return (
-              <button
-                key={role}
-                type="button"
-                onClick={() => handleSelectRole(role)}
-                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap flex items-center gap-2 ${
-                  active
-                    ? 'bg-[#17325C] text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>{prof.label}</span>
-                <span className="tabular-nums opacity-75">
-                  ({prof.allowedMenus.length})
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <SubmenuTabs
+        ariaLabel="Pilih Peran Hak Akses"
+        activeId={selectedRole}
+        onChange={handleSelectRole}
+        items={ROLE_ORDER.map((role) => {
+          const prof =
+            matrix?.roles[role] || DEFAULT_ROLE_PERMISSION_PROFILES[role];
+          return {
+            id: role,
+            label: prof.label,
+            count: prof.allowedMenus.length,
+            icon: <ShieldCheck className="w-3.5 h-3.5 shrink-0" />,
+          };
+        })}
+      />
 
       {loading || !draft ? (
         <div className="rounded-2xl bg-white border border-slate-200 p-8 flex items-center justify-center gap-2 text-sm text-slate-500">

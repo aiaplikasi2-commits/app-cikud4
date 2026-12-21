@@ -233,16 +233,22 @@ export const TeacherFormModal: React.FC<TeacherFormModalProps> = ({
       footerClassName="bg-slate-50/80 border-t border-slate-200"
       onSubmit={handleSubmit}
       subHeader={
-        <div className="flex items-center gap-1.5 overflow-x-auto px-4 sm:px-5 py-2 bg-slate-50">
+        <div
+          role="tablist"
+          aria-label="Bagian Formulir Guru"
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-4 sm:px-5 py-2 bg-[#F3F5EF]"
+        >
           {SECTIONS.map((s) => (
             <button
               key={s.id}
               type="button"
+              role="tab"
+              aria-selected={section === s.id}
               onClick={() => setSection(s.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
                 section === s.id
-                  ? 'bg-[#1D63D8] text-white'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                  ? 'bg-[#1F6347] text-white shadow-xs'
+                  : 'bg-white text-[#52635A] border border-[#D4DCD0] hover:text-[#1B3429]'
               }`}
             >
               {s.label}

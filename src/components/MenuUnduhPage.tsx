@@ -124,6 +124,7 @@ import { SppdDocumentPreview } from './SppdDocumentPreview';
 import { NotulenPreview } from './NotulenPreview';
 import { ProposalPreview } from './ProposalPreview';
 import { MenuUnduhIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface MenuUnduhPageProps {
   currentUser: AuthUser;
@@ -311,7 +312,7 @@ export const MenuUnduhPage: React.FC<MenuUnduhPageProps> = ({
             setKgbSummaries(map);
           }
         }
-        if (canAccess('e-rapor')) {
+        if (canAccess('import-nilai-rapor')) {
           const rRes = await fetchRaporList({
             academicYear,
             semester,
@@ -2549,25 +2550,13 @@ th { background: #f1f5f9; }
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {tabs.map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[36px] rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[#1F6347] text-white shadow-xs'
-                    : 'bg-white border border-[#D4DCD0] text-[#52635A] hover:text-[#1B3429] hover:bg-[#F3F5EF]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <SubmenuTabs
+          ariaLabel="Kategori Menu Unduh"
+          variant="subtle"
+          activeId={activeTab}
+          onChange={setActiveTab}
+          items={tabs}
+        />
       </div>
 
       {/* Feedback Banner */}
@@ -2799,15 +2788,15 @@ th { background: #f1f5f9; }
               </section>
             )}
 
-          {canAccess('e-rapor') && matchesQuery('rapor leger penilaian siswa cetak excel') && (
+          {canAccess('import-nilai-rapor') && matchesQuery('rapor leger penilaian siswa cetak excel') && (
             <section className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] p-4 space-y-3 md:col-span-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#EAF3EC] text-[#1F6347] flex items-center justify-center shrink-0">
                   <GraduationCap className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-extrabold text-[#1B3429]">e-Rapor &amp; Leger Nilai Siswa</h2>
-                  <p className="text-xs text-[#52635A]">Unduh leger kelas (.xlsx) atau cetak lembar e-Rapor per siswa.</p>
+                  <h2 className="text-sm font-extrabold text-[#1B3429]">Leger Nilai &amp; Rapor Siswa</h2>
+                  <p className="text-xs text-[#52635A]">Unduh leger kelas (.xlsx) atau cetak lembar rapor per siswa.</p>
                 </div>
               </div>
 

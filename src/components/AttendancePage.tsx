@@ -6,7 +6,7 @@ import {
   CalendarRange,
   ClipboardList,
   FileSpreadsheet,
-  Sparkles,
+  Trophy,
 } from 'lucide-react';
 import type { AuthUser, UserRole } from '../types/auth';
 import type { SchoolSettings } from '../types/settings';
@@ -29,6 +29,7 @@ import { AbsenSiswaIcon } from './MenuIcons';
 import { DapodikAttendanceGrid } from './attendance/DapodikAttendanceGrid';
 import { ExtracurricularAttendanceTab } from './attendance/ExtracurricularAttendanceTab';
 import { PeriodRecapTab } from './attendance/PeriodRecapTab';
+import { SubmenuTabs } from './SubmenuTabs';
 
 export type AttendanceSubmenuId =
   | 'KELAS'
@@ -43,10 +44,10 @@ const SUBMENU_ITEMS: Array<{
   icon: React.FC<{ className?: string }>;
 }> = [
   { id: 'KELAS', label: 'Absensi Kelas / Rombel', icon: ClipboardList },
-  { id: 'EKSTRAKURIKULER', label: 'Absensi Ekstrakurikuler', icon: Sparkles },
-  { id: 'REKAP_BULANAN', label: 'Rekap Absensi Bulanan', icon: CalendarDays },
-  { id: 'REKAP_SEMESTER', label: 'Rekap Absensi Semester', icon: CalendarRange },
-  { id: 'REKAP_TAHUNAN', label: 'Rekap Absensi Tahunan', icon: FileSpreadsheet },
+  { id: 'EKSTRAKURIKULER', label: 'Absensi Ekstrakurikuler', icon: Trophy },
+  { id: 'REKAP_BULANAN', label: 'Rekap Bulanan', icon: CalendarDays },
+  { id: 'REKAP_SEMESTER', label: 'Rekap Semester', icon: CalendarRange },
+  { id: 'REKAP_TAHUNAN', label: 'Rekap Tahunan', icon: FileSpreadsheet },
 ];
 
 function getTodayJakartaIso(): string {
@@ -187,58 +188,43 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="print-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      <header className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] inline-flex items-center justify-center active:scale-95 transition-colors cursor-pointer shrink-0"
             aria-label="Kembali ke Menu Utama"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-2.5">
-            <AbsenSiswaIcon className="w-10 h-10 shrink-0" />
-            <div>
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-                Absensi Siswa &amp; Ekstrakurikuler
-              </h1>
-              <p className="text-xs text-slate-500">
-                Format Daftar Hadir Dapodik · TA {defaultAcademicYear} · Semester{' '}
-                {defaultSemester}
-              </p>
-            </div>
+          <AbsenSiswaIcon className="w-10 h-10 shrink-0 hidden sm:block" />
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
+              Absensi Siswa &amp; Ekstrakurikuler
+            </h1>
+            <p className="text-xs text-[#52635A] truncate">
+              Format Daftar Hadir Dapodik · TA {defaultAcademicYear} · Semester{' '}
+              {defaultSemester}
+            </p>
           </div>
         </div>
-      </div>
+      </header>
 
       {/* 5 Submenu Navigation */}
-      <nav
-        aria-label="Submenu Absensi Siswa"
-        className="print-hidden rounded-2xl bg-white border border-slate-200/90 p-2 shadow-xs overflow-x-auto"
-      >
-        <div className="flex items-center gap-1.5 min-w-max">
-          {SUBMENU_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeSubmenu === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveSubmenu(item.id)}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[#1D63D8] text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      <SubmenuTabs
+        ariaLabel="Submenu Absensi Siswa"
+        activeId={activeSubmenu}
+        onChange={setActiveSubmenu}
+        items={SUBMENU_ITEMS.map((item) => {
+          const Icon = item.icon;
+          return {
+            id: item.id,
+            label: item.label,
+            icon: <Icon className="w-3.5 h-3.5" />,
+          };
+        })}
+      />
 
       {/* Active Submenu Content */}
       {activeSubmenu === 'KELAS' && (

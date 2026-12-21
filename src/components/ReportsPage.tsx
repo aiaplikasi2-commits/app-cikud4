@@ -40,6 +40,8 @@ import {
 } from '../lib/dinasVoiceReminder';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
+import { LaporanIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface ReportsPageProps {
   onBack: () => void;
@@ -572,19 +574,25 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="print-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
+      <header className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] inline-flex items-center justify-center active:scale-95 transition-colors cursor-pointer shrink-0"
             aria-label="Kembali ke Menu Utama"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-            Pusat Laporan &amp; Deadline Dinas
-          </h1>
+          <LaporanIcon className="w-10 h-10 shrink-0 hidden sm:block" />
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
+              Pusat Laporan &amp; Deadline Dinas
+            </h1>
+            <p className="text-xs text-[#52635A] truncate">
+              Pantau tenggat pelaporan dinas serta ringkasan laporan lintas modul sekolah.
+            </p>
+          </div>
         </div>
 
         {topTab === 'DINAS' && (
@@ -593,9 +601,9 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
               type="button"
               onClick={() => void handleTestVoiceReminder()}
               disabled={isTestingVoice}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 px-2.5 text-xs font-bold text-[#17325C] shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#EEF2EC] disabled:opacity-50 px-3.5 text-xs font-bold text-[#1B3429] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <Volume2 className="w-3.5 h-3.5 text-[#1D63D8] shrink-0" />
+              <Volume2 className="w-3.5 h-3.5 text-[#1F6347] shrink-0" />
               <span>{isTestingVoice ? 'Putar...' : 'Uji Suara'}</span>
             </button>
 
@@ -603,65 +611,47 @@ export const ReportsPage: React.FC<ReportsPageProps> = ({
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1752B5] px-2.5 text-xs font-bold text-white shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#174D37] px-4 text-xs font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
-                <span>Tambah</span>
+                <span>Tambah Laporan</span>
               </button>
             )}
           </div>
         )}
-      </div>
+      </header>
 
       {/* Tab Utama Laporan */}
-      <div className="print-hidden flex flex-wrap sm:inline-flex max-w-full rounded-2xl bg-white border border-slate-200 p-1.5 shadow-xs gap-1">
-        <button
-          type="button"
-          onClick={() => setTopTab('DINAS')}
-          className={`min-h-[38px] rounded-xl px-4 py-1.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
-            topTab === 'DINAS'
-              ? 'bg-[#1D63D8] text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          Monitor Deadline Dinas
-        </button>
-        <button
-          type="button"
-          onClick={() => setTopTab('PUSAT')}
-          className={`min-h-[38px] rounded-xl px-4 py-1.5 text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
-            topTab === 'PUSAT'
-              ? 'bg-[#1D63D8] text-white shadow-xs'
-              : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          Pusat Laporan Terpadu
-        </button>
-      </div>
+      <SubmenuTabs
+        ariaLabel="Submenu Utama Laporan"
+        activeId={topTab}
+        onChange={setTopTab}
+        items={[
+          {
+            id: 'DINAS',
+            label: 'Monitor Deadline Dinas',
+            icon: <Clock className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'PUSAT',
+            label: 'Pusat Laporan Terpadu',
+            icon: <ClipboardCheck className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {topTab === 'PUSAT' ? (
         <div className="space-y-4">
-          <div className="print-hidden rounded-2xl bg-white border border-slate-200/90 p-2 shadow-xs overflow-x-auto">
-            <div className="flex items-center gap-1.5 min-w-max">
-              {REPORT_CENTER_CATEGORIES.map((cat) => {
-                const active = centerCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setCenterCategory(cat.id)}
-                    className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#17325C] text-white shadow-xs'
-                        : 'text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    {cat.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SubmenuTabs
+            ariaLabel="Kategori Pusat Laporan Terpadu"
+            variant="subtle"
+            activeId={centerCategory}
+            onChange={setCenterCategory}
+            items={REPORT_CENTER_CATEGORIES.map((cat) => ({
+              id: cat.id,
+              label: cat.label,
+            }))}
+          />
 
           {centerError && (
             <div

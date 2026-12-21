@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  BookOpenCheck,
   CheckCircle2,
   Edit3,
   Loader2,
@@ -30,6 +29,7 @@ import { listTeachers } from '../lib/teacherApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { ModalShell } from './ModalShell';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { JurnalMengajarIcon } from './MenuIcons';
 
 interface JurnalMengajarPageProps {
   onBack: () => void;
@@ -315,32 +315,33 @@ export const JurnalMengajarPage: React.FC<JurnalMengajarPageProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="print:hidden relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[#2DD4BF] via-[#0D9488] to-[#115E59] border-[#99F6E4]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(13,148,136,0.44)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="print:hidden rounded-2xl border border-[#D4DCD0] bg-[#FAFBF8] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             aria-label="Kembali"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
-            <BookOpenCheck className="w-5 h-5" />
-          </div>
+          <JurnalMengajarIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-tight truncate">
               Jurnal Mengajar Harian
             </h1>
+            <p className="text-xs text-[#52635A] mt-0.5 truncate">
+              Rekam pertemuan pembelajaran kelas, jam pelajaran, dan verifikasi kepala sekolah
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {canEdit && (
             <button
               type="button"
               onClick={openCreate}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Catat Jurnal

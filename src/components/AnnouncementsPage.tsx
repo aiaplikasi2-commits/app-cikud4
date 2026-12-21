@@ -36,6 +36,7 @@ import {
 import { formatIndonesianFullDate, getTodayIsoDate } from '../lib/letterHelpers';
 import { ModalShell } from './ModalShell';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { PengumumanIcon } from './MenuIcons';
 
 interface AnnouncementsPageProps {
   userRole: UserRole;
@@ -422,20 +423,24 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Header Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
             aria-label="Kembali ke Beranda"
-            className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 bg-slate-50 text-[#17325C] hover:bg-slate-100 active:scale-95 transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white text-[#1B3429] hover:bg-[#F3F5EF] active:scale-95 transition-colors cursor-pointer shrink-0"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
           </button>
+          <PengumumanIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-base sm:text-xl font-extrabold text-[#17325C] tracking-tight truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
               Pengumuman Sekolah
             </h1>
+            <p className="text-xs text-[#52635A] mt-0.5 truncate">
+              Publikasi pengumuman resmi sekolah, jadwal aktif, dan papan informasi TV
+            </p>
           </div>
         </div>
 
@@ -444,9 +449,9 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
             <button
               type="button"
               onClick={onOpenTvBoard}
-              className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[118px] rounded-xl border border-[#17325C]/25 bg-blue-50/70 px-3.5 text-xs sm:text-sm font-bold text-[#17325C] hover:bg-blue-100/80 active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[122px] rounded-xl border border-[#D4DCD0] bg-white px-3.5 text-xs sm:text-sm font-bold text-[#1B3429] hover:bg-[#F3F5EF] active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Tv className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <Tv className="w-4 h-4 shrink-0 text-[#1F6347]" aria-hidden="true" />
               <span>Dashboard TV</span>
             </button>
           )}
@@ -455,7 +460,7 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
             <button
               type="button"
               onClick={handleOpenCreate}
-              className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[118px] rounded-xl bg-[#17325C] px-3.5 text-xs sm:text-sm font-bold text-white hover:bg-[#0D274D] active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-1.5 h-10 min-w-[118px] rounded-xl bg-[#1F6347] px-4 text-xs sm:text-sm font-bold text-white hover:bg-[#184E38] shadow-xs active:scale-[0.98] transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>Buat Baru</span>
@@ -532,13 +537,13 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
       </div>
 
       {/* Filter & Search Toolbar */}
-      <div className="rounded-2xl bg-white border border-slate-200/90 p-3.5 sm:p-4 space-y-3">
+      <div className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] p-3.5 sm:p-4 shadow-xs space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Segmented Status Tabs */}
           <div
             role="tablist"
             aria-label="Filter Status Pengumuman"
-            className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl overflow-x-auto"
+            className="flex items-center gap-1.5 p-1 bg-[#F3F5EF] border border-[#D4DCD0] rounded-xl overflow-x-auto no-scrollbar"
           >
             {STATUS_TABS.map((tab) => {
               const active = statusFilter === tab.value;
@@ -549,10 +554,10 @@ export const AnnouncementsPage: React.FC<AnnouncementsPageProps> = ({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setStatusFilter(tab.value)}
-                  className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-white text-[#17325C] shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#1F6347] text-white shadow-xs'
+                      : 'text-[#52635A] hover:bg-white hover:text-[#1B3429]'
                   }`}
                 >
                   {tab.label}

@@ -1211,3 +1211,38 @@ export const MenuUnduhIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) 
     </svg>
   );
 };
+
+export const ImportNilaiRaporIcon: React.FC<IconProps> = ({ className = 'w-16 h-16' }) => {
+  const uid = useId();
+  return (
+    <svg viewBox="0 0 80 80" fill="none" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id={`${uid}-sheet`} x1="12" y1="12" x2="60" y2="64" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#FFFFFF" />
+          <stop offset="1" stopColor="#DCFCE7" />
+        </linearGradient>
+        <linearGradient id={`${uid}-hdr`} x1="12" y1="12" x2="58" y2="26" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#2563EB" />
+          <stop offset="1" stopColor="#1E40AF" />
+        </linearGradient>
+        <linearGradient id={`${uid}-up`} x1="44" y1="36" x2="68" y2="62" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#34D399" />
+          <stop offset="1" stopColor="#047857" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="40" cy="69" rx="25" ry="4.5" fill="#0F2E22" fillOpacity="0.22" />
+      <rect x="13" y="12" width="44" height="51" rx="6" fill={`url(#${uid}-sheet)`} stroke="#166534" strokeWidth="1.6" />
+      <path d="M13 18C13 14.6863 15.6863 12 19 12H51C54.3137 12 57 14.6863 57 18V25H13V18Z" fill={`url(#${uid}-hdr)`} />
+      {/* Mini ledger grid */}
+      <line x1="25" y1="25" x2="25" y2="57" stroke="#94A3B8" strokeWidth="1.2" />
+      <line x1="39" y1="25" x2="39" y2="57" stroke="#94A3B8" strokeWidth="1.2" />
+      <line x1="17" y1="33" x2="53" y2="33" stroke="#94A3B8" strokeWidth="1.2" />
+      <line x1="17" y1="41" x2="53" y2="41" stroke="#94A3B8" strokeWidth="1.2" />
+      <line x1="17" y1="49" x2="43" y2="49" stroke="#94A3B8" strokeWidth="1.2" />
+      {/* Upload arrow badge */}
+      <circle cx="55" cy="50" r="13.5" fill={`url(#${uid}-up)`} stroke="#FFFFFF" strokeWidth="2.4" />
+      <path d="M55 56V44M55 44L49.5 49.5M55 44L60.5 49.5" stroke="#FFFFFF" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+};
+

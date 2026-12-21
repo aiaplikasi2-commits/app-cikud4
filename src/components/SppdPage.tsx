@@ -56,6 +56,7 @@ import { getTeacherDetail, listTeachers } from '../lib/teacherApi';
 import { SppdDocumentPreview } from './SppdDocumentPreview';
 import { ModalShell } from './ModalShell';
 import { SppdIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 
 interface SppdPageProps {
@@ -799,72 +800,63 @@ export const SppdPage: React.FC<SppdPageProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Top Bar */}
-      <div className="print-hidden rounded-2xl bg-white/90 backdrop-blur-xs border border-slate-200/80 shadow-xs p-4 sm:p-5">
+      <header className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] shadow-[0_2px_10px_rgba(24,39,31,0.04)] px-4 py-3.5 sm:px-5 sm:py-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
-              className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 active:scale-95 transition-all cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl border border-[#D4DCD0] bg-white text-[#1B3429] hover:bg-[#F3F5EF] active:scale-95 transition-all cursor-pointer shrink-0"
               aria-label="Kembali ke menu utama"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="w-11 h-11 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center shrink-0">
-              <SppdIcon className="w-9 h-9" />
-            </div>
+            <SppdIcon className="w-10 h-10 shrink-0 hidden sm:block" />
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#122B52] tracking-tight">
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
                 SPPD (Surat Perintah Perjalanan Dinas)
               </h1>
+              <p className="text-xs text-[#52635A] truncate">
+                Penerbitan SPPD, daftar pengikut perjalanan dinas, halaman belakang &amp; arsip.
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void loadData()}
-              disabled={loading}
-              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer whitespace-nowrap"
-            >
-              <RefreshCw
-                className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
-              />
-              Muat Ulang
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl border border-[#D4DCD0] bg-white text-xs font-bold text-[#1B3429] hover:bg-[#EEF2EC] disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-[#1F6347] ${loading ? 'animate-spin' : ''}`}
+            />
+            Muat Ulang
+          </button>
         </div>
+      </header>
 
-        {/* Navigation Tabs */}
-        {isOperator && (
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab('editor')}
-              className={`h-10 min-w-[136px] inline-flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === 'editor'
-                  ? 'bg-[#17325C] text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
-              }`}
-            >
-              <FilePlus2 className="w-4 h-4" />
-              {editingId ? 'Edit SPPD' : 'Buat SPPD'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('archive')}
-              className={`h-10 min-w-[136px] inline-flex items-center justify-center gap-2 px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === 'archive'
-                  ? 'bg-[#17325C] text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
-              }`}
-            >
-              <Archive className="w-4 h-4" />
-              Arsip SPPD ({totalAll})
-            </button>
-          </div>
-        )}
-      </div>
+      {/* Navigation Tabs */}
+      {isOperator && (
+        <SubmenuTabs
+          ariaLabel="Submenu SPPD"
+          activeId={activeTab}
+          onChange={setActiveTab}
+          items={[
+            {
+              id: 'editor',
+              label: editingId ? 'Edit SPPD' : 'Buat SPPD',
+              icon: <FilePlus2 className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'archive',
+              label: 'Arsip SPPD',
+              count: totalAll,
+              icon: <Archive className="w-3.5 h-3.5" />,
+            },
+          ]}
+        />
+      )}
 
       {/* Feedback Alerts */}
       {errorMsg && (

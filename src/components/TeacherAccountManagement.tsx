@@ -1119,43 +1119,43 @@ export const TeacherAccountManagement: React.FC<TeacherAccountManagementProps> =
       ) : (
         <>
           {/* Header Halaman Standalone */}
-          <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#A1B6FF] via-[#6882F5] to-[#445AD4] border border-[#C4D1FF]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(68,90,212,0.4)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="relative z-10 flex items-center gap-3 min-w-0">
+          <div className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               {onBack && (
                 <button
                   type="button"
                   onClick={onBack}
-                  className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-[#25348F] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+                  className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
                   aria-label="Kembali ke Beranda"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
               )}
-              <ManajemenAkunIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+              <ManajemenAkunIcon className="w-11 h-11 shrink-0 hidden sm:block" />
               <div className="min-w-0">
-                <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(20,28,85,0.35)] leading-tight truncate">
+                <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-tight truncate">
                   Manajemen Akun Pengguna
                 </h1>
-                <p className="text-xs text-indigo-50 mt-0.5 tabular-nums font-medium">
+                <p className="text-xs text-[#52635A] mt-0.5 tabular-nums font-medium">
                   Total {accounts.length} · {activeCount} Aktif · {inactiveCount}{' '}
                   Nonaktif
                 </p>
               </div>
             </div>
 
-            <div className="relative z-10 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={openGenerateModal}
-                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-indigo-50 px-3 text-xs sm:text-sm font-bold text-[#3246B5] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[126px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] px-3.5 text-xs sm:text-sm font-bold text-[#1B3429] active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
-                <Sparkles className="w-4 h-4" />
+                <Sparkles className="w-4 h-4 text-[#1F6347]" />
                 Generate Akun
               </button>
               <button
                 type="button"
                 onClick={openCreateModal}
-                className="h-10 min-w-[118px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#102547] hover:bg-[#17325C] border border-white/20 px-3.5 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[126px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 Tambah Akun

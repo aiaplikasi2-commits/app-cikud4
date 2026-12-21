@@ -249,37 +249,37 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Header Pusat Notifikasi Admin */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4BAFFF] via-[#1E7CEB] to-[#0F53BD] border border-[#78C7FF]/75 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(15,83,189,0.4)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative z-10 flex items-center gap-3 min-w-0">
+      <div className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-[#0F357A] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-              <Bell className="w-5 h-5 text-white" />
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-[#1F6347]/10 border border-[#1F6347]/20 flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5 text-[#1F6347]" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.35)] leading-tight truncate">
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-tight truncate">
                 Notifikasi Aktivitas Guru
               </h1>
-              <p className="text-xs text-blue-50 mt-0.5 font-medium tabular-nums">
+              <p className="text-xs text-[#52635A] mt-0.5 font-medium tabular-nums">
                 {unreadCount} belum dibaca · {items.length} total pemberitahuan
               </p>
             </div>
           </div>
         </div>
 
-        <div className="relative z-10 flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => void loadNotifications(false)}
             disabled={loading || bulkBusy}
-            className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 disabled:opacity-60 px-2.5 text-xs font-bold text-[#0F53BD] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto min-w-[112px] h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] disabled:opacity-60 px-3.5 text-xs font-bold text-[#1B3429] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
             <span>Segarkan</span>
@@ -329,20 +329,26 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
       )}
 
       {/* Filter & Bulk Action Toolbar */}
-      <section className="rounded-2xl bg-white border border-slate-200/90 p-3.5 sm:p-4 space-y-3">
+      <section className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] p-3 sm:p-4 shadow-xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Filter Notifikasi"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar bg-[#F3F5EF] border border-[#D4DCD0] rounded-xl p-1 max-w-full"
+          >
             {filterButtons.map((btn) => {
               const active = filterMode === btn.id;
               return (
                 <button
                   key={btn.id}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setFilterMode(btn.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap min-h-[36px] ${
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 min-h-[38px] ${
                     active
-                      ? 'bg-[#1D63D8] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
+                      ? 'bg-[#1F6347] text-white shadow-xs'
+                      : 'text-[#52635A] hover:bg-white hover:text-[#1B3429]'
                   }`}
                 >
                   {btn.label}
@@ -357,7 +363,7 @@ export const AdminNotificationsPage: React.FC<AdminNotificationsPageProps> = ({
                 type="button"
                 disabled={bulkBusy}
                 onClick={handleMarkAllRead}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 disabled:opacity-60 px-3 py-1.5 text-xs font-bold text-[#1D63D8] cursor-pointer whitespace-nowrap min-h-[38px]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#1F6347]/30 bg-[#1F6347]/10 hover:bg-[#1F6347]/15 disabled:opacity-60 px-3.5 py-1.5 text-xs font-bold text-[#1F6347] cursor-pointer whitespace-nowrap min-h-[38px]"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
                 Tandai Semua Dibaca

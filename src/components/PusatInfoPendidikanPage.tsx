@@ -52,6 +52,8 @@ import {
 } from '../lib/officialEduInfoApi';
 import { ModalShell } from './ModalShell';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { InfoPendidikanIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface PusatInfoPendidikanPageProps {
   canConfigureScheduler?: boolean;
@@ -656,23 +658,24 @@ export const PusatInfoPendidikanPage: React.FC<PusatInfoPendidikanPageProps> = (
   return (
     <div className="space-y-4 sm:space-y-5">
       {/* Header Halaman */}
-      <header className="rounded-2xl bg-gradient-to-br from-[#17325C] via-[#1B417A] to-[#1D63D8] text-white p-4 sm:p-5 shadow-[0_12px_30px_rgba(23,50,92,0.28)] space-y-3">
+      <header className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] p-4 sm:p-5 shadow-[0_2px_10px_rgba(24,39,31,0.04)] space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3 min-w-0">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
               aria-label="Kembali ke Beranda"
-              className="w-10 h-10 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
+              className="min-w-[40px] min-h-[40px] rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-all"
             >
-              <ArrowLeft className="w-5 h-5" />
+              <ArrowLeft className="w-4 h-4" />
             </button>
+            <InfoPendidikanIcon className="w-10 h-10 shrink-0 hidden sm:block" />
             <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-snug">
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-snug truncate">
                 Pusat Informasi Pendidikan Resmi
               </h1>
-              <p className="text-xs text-sky-100 leading-snug mt-0.5">
-                Informasi terbaru PIP, BOS/BOSP, ARKAS, Dapodik, Kurikulum &amp; Regulasi khusus dari sumber resmi pemerintah (.go.id &amp; BAN-PDM).
+              <p className="text-xs text-[#52635A] leading-snug mt-0.5 truncate">
+                PIP, BOS/BOSP, ARKAS, Dapodik, Kurikulum &amp; Regulasi resmi pemerintah (.go.id &amp; BAN-PDM).
               </p>
             </div>
           </div>
@@ -682,9 +685,9 @@ export const PusatInfoPendidikanPage: React.FC<PusatInfoPendidikanPageProps> = (
               <button
                 type="button"
                 onClick={() => void handleMarkAllRead()}
-                className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-3 py-2 text-xs font-bold text-white cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#EEF2EC] px-3 py-2 text-xs font-bold text-[#1B3429] cursor-pointer whitespace-nowrap"
               >
-                <CheckCheck className="w-4 h-4 shrink-0" />
+                <CheckCheck className="w-4 h-4 text-[#1F6347] shrink-0" />
                 <span>Tandai Dibaca ({unreadNewCount})</span>
               </button>
             )}
@@ -693,33 +696,33 @@ export const PusatInfoPendidikanPage: React.FC<PusatInfoPendidikanPageProps> = (
               type="button"
               disabled={isRunning || refreshSubmitting}
               onClick={() => void handleTriggerRefresh()}
-              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-65 px-4 py-2 text-xs sm:text-sm font-extrabold text-white shadow-[0_6px_18px_rgba(16,185,129,0.35)] cursor-pointer transition-all active:scale-95"
+              className="min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#1F6347] hover:bg-[#174D37] disabled:opacity-65 px-4 py-2 text-xs font-extrabold text-white cursor-pointer transition-all active:scale-95 whitespace-nowrap"
             >
               <RefreshCw
-                className={`w-4 h-4 shrink-0 ${isRunning ? 'animate-spin' : ''}`}
+                className={`w-3.5 h-3.5 shrink-0 ${isRunning ? 'animate-spin' : ''}`}
               />
               <span>
                 {isRunning
-                  ? 'SEDANG MEMPERBARUI...'
-                  : 'REFRESH INFORMASI TERBARU'}
+                  ? 'Sedang Memperbarui...'
+                  : 'Refresh Info Terbaru'}
               </span>
             </button>
           </div>
         </div>
 
         {/* Ringkasan sinkronisasi terakhir */}
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-sky-100/95 border-t border-white/15 pt-2.5 tabular-nums">
-          <span className="inline-flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-300" />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-[#52635A] border-t border-[#E4EAE0] pt-2.5 tabular-nums">
+          <span className="inline-flex items-center gap-1 font-semibold text-[#1F6347]">
+            <ShieldCheck className="w-3.5 h-3.5" />
             Domain Wajib Resmi (.go.id &amp; ban-pdm.id)
           </span>
           <span className="inline-flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5 text-sky-200" />
+            <Clock className="w-3.5 h-3.5 text-[#5C6B62]" />
             Terakhir diperiksa:{' '}
             {formatDateId(state?.schedulerConfig?.lastRunAt)}
           </span>
           <span className="inline-flex items-center gap-1">
-            <FileText className="w-3.5 h-3.5 text-sky-200" />
+            <FileText className="w-3.5 h-3.5 text-[#5C6B62]" />
             Arsip tersimpan: {allItems.length} dokumen
           </span>
         </div>
@@ -828,52 +831,37 @@ export const PusatInfoPendidikanPage: React.FC<PusatInfoPendidikanPageProps> = (
       )}
 
       {/* Navigasi Sub-Tab */}
-      <nav
-        aria-label="Tampilan Pusat Informasi"
-        className="rounded-2xl bg-white border border-slate-200/90 p-2 shadow-xs overflow-x-auto"
-      >
-        <div className="flex items-center gap-1.5 min-w-max">
-          {[
-            {
-              id: 'ALL' as const,
-              label: `Semua & Tanya Jawab (${allItems.length})`,
-              icon: <Globe className="w-4 h-4" />,
-            },
-            {
-              id: 'PIP' as const,
-              label: `Khusus PIP (${pipItems.length})`,
-              icon: <Wallet className="w-4 h-4" />,
-            },
-            {
-              id: 'BOS_ARKAS' as const,
-              label: `Khusus BOS/BOSP & ARKAS (${bosArkasItems.length})`,
-              icon: <Landmark className="w-4 h-4" />,
-            },
-            {
-              id: 'HISTORY' as const,
-              label: `Riwayat, Favorit (${favoriteItems.length}) & Otomatis`,
-              icon: <History className="w-4 h-4" />,
-            },
-          ].map((tab) => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[#17325C] text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {tab.icon}
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      <SubmenuTabs
+        ariaLabel="Tampilan Pusat Informasi"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            id: 'ALL',
+            label: 'Semua & Tanya Jawab',
+            count: allItems.length,
+            icon: <Globe className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'PIP',
+            label: 'Khusus PIP',
+            count: pipItems.length,
+            icon: <Wallet className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'BOS_ARKAS',
+            label: 'BOS/BOSP & ARKAS',
+            count: bosArkasItems.length,
+            icon: <Landmark className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'HISTORY',
+            label: 'Riwayat & Favorit',
+            count: favoriteItems.length,
+            icon: <History className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs sm:text-sm text-slate-500">

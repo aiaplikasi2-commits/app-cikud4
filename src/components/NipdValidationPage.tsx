@@ -43,6 +43,7 @@ import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { AppGuideContent } from './AppGuidePanel';
 import { ModalShell } from './ModalShell';
 import { NipdValidasiIcon, TanpaNipdIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface NipdValidationPageProps {
   academicYear?: string;
@@ -862,61 +863,55 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
       </div>
 
       {/* Header Layar */}
-      <div
-        className={`print-hidden relative overflow-hidden rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col gap-3 ${
-          activeTab === 'TANPA_NIPD'
-            ? 'bg-gradient-to-br from-[#FBBF24] via-[#EA580C] to-[#9A3412] border-[#FDE68A]/80 shadow-[0_10px_24px_-6px_rgba(154,52,18,0.42)]'
-            : 'bg-gradient-to-br from-[#60A5FA] via-[#2563EB] to-[#1E3A8A] border-[#93C5FD]/80 shadow-[0_10px_24px_-6px_rgba(30,58,138,0.42)]'
-        }`}
-      >
-        <div className="relative z-10 flex items-center gap-3 min-w-0">
+      <header className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-[#1E3A8A] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-colors cursor-pointer shrink-0"
             aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           {activeTab === 'TANPA_NIPD' ? (
-            <TanpaNipdIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+            <TanpaNipdIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           ) : (
-            <NipdValidasiIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+            <NipdValidasiIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           )}
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(15,23,42,0.35)] leading-tight truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] leading-tight truncate">
               {activeTab === 'TANPA_NIPD'
                 ? 'Menu Tanpa NIPD & Penertiban NIPD'
                 : 'NIPD & Validasi Data Siswa'}
             </h1>
-            <p className="text-xs text-blue-50 mt-0.5 font-medium truncate">
+            <p className="text-xs text-[#52635A] mt-0.5 font-medium truncate">
               {activeTab === 'TANPA_NIPD'
-                ? `Kosong: ${noNipdBreakdown.emptyCount} • Bukan Awalan TA (TTTT): ${noNipdBreakdown.invalidFormatCount} • Ganda: ${noNipdBreakdown.duplicateCount}`
+                ? `Kosong: ${noNipdBreakdown.emptyCount} · Bukan Awalan TA (TTTT): ${noNipdBreakdown.invalidFormatCount} · Ganda: ${noNipdBreakdown.duplicateCount}`
                 : `Diperiksa: ${formatDateTimeId(report?.lastValidatedAt)}`}
             </p>
           </div>
         </div>
 
-        <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 w-full sm:w-auto shrink-0">
           <button
             type="button"
             disabled={scanning || loading}
             onClick={handleRunScan}
-            className="w-full sm:w-32 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 border border-white/25 px-3 text-xs font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#EEF2EC] disabled:opacity-60 px-3.5 text-xs font-bold text-[#1B3429] active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
-            <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${scanning ? 'animate-spin' : ''}`} />
-            {scanning ? 'Proses...' : 'Periksa'}
+            <RefreshCw className={`w-3.5 h-3.5 text-[#1F6347] shrink-0 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Proses...' : 'Periksa Data'}
           </button>
           <button
             type="button"
             onClick={() => openGeneratorModal('SISWA_BARU')}
-            className="w-full sm:w-32 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-blue-50 px-3 text-xs font-bold text-[#1E3A8A] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#174D37] px-4 text-xs font-bold text-white active:scale-95 transition-all cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
             Buat NIPD
           </button>
         </div>
-      </div>
+      </header>
 
       {/* Notifikasi */}
       {successMsg && (
@@ -1041,63 +1036,35 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
       )}
 
       {/* Tab Utama */}
-      <div className="print-hidden flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200 p-2 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveTab('VALIDASI')}
-            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'VALIDASI'
-                ? 'bg-[#1D63D8] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <ClipboardCheck className="w-3.5 h-3.5 shrink-0" />
-            Validasi
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('TANPA_NIPD')}
-            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'TANPA_NIPD'
-                ? 'bg-amber-600 text-white'
-                : allWithoutNipd.length > 0
-                  ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
-                  : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <UserX className="w-3.5 h-3.5 shrink-0" />
-            Tanpa NIPD ({allWithoutNipd.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('LEDGER_AUDIT')}
-            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'LEDGER_AUDIT'
-                ? 'bg-[#1D63D8] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <History className="w-3.5 h-3.5 shrink-0" />
-            Buku Induk
-          </button>
-        </div>
-
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={() => setActiveTab('PANDUAN')}
-            className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'PANDUAN'
-                ? 'bg-[#1D63D8] text-white'
-                : 'border border-blue-200 bg-blue-50 text-[#1D63D8] hover:bg-blue-100'
-            }`}
-          >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            Panduan Aplikasi
-          </button>
-        </div>
-      </div>
+      <SubmenuTabs
+        ariaLabel="Submenu Validasi NIPD"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            id: 'VALIDASI',
+            label: 'Validasi Data',
+            icon: <ClipboardCheck className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'TANPA_NIPD',
+            label: 'Tanpa NIPD',
+            count: allWithoutNipd.length,
+            tone: allWithoutNipd.length > 0 ? 'warning' : 'default',
+            icon: <UserX className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'LEDGER_AUDIT',
+            label: 'Buku Induk',
+            icon: <History className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'PANDUAN',
+            label: 'Panduan Aplikasi',
+            icon: <BookOpen className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {activeTab === 'PANDUAN' ? (
         <AppGuideContent />

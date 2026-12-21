@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowUp, Home, LayoutGrid, User, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowUp, Home, LayoutGrid, Search, User, X } from 'lucide-react';
 import type { MenuItem } from './MenuGrid';
 
 export type NavTabId = 'beranda' | 'profil';
@@ -24,6 +24,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   onSelectMenu,
 }) => {
   const [menuSheetOpen, setMenuSheetOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
   const [showScrollTop, setShowScrollTop] = useState(false);
 
   useEffect(() => {
@@ -36,13 +37,26 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   }, []);
 
   useEffect(() => {
-    if (!menuSheetOpen) return;
+    if (!menuSheetOpen) {
+      setQuickQuery('');
+      return;
+    }
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMenuSheetOpen(false);
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [menuSheetOpen]);
+
+  const filteredMenuItems = useMemo(() => {
+    const q = quickQuery.trim().toLowerCase();
+    if (!q) return menuItems;
+    return menuItems.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q)
+    );
+  }, [menuItems, quickQuery]);
 
   const hasQuickMenu = menuItems.length > 0 && Boolean(onSelectMenu);
   const colCount =
@@ -84,47 +98,88 @@ export const BottomNav: React.FC<BottomNavProps> = ({
           }}
           className="print-hidden fixed inset-0 z-50 flex items-end justify-center bg-[#15241C]/45 backdrop-blur-xs md:items-center md:p-4"
         >
-          <div className="w-full md:max-w-lg rounded-t-3xl md:rounded-2xl bg-[#FAFBF8] border-t md:border border-[#D4DCD0] shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
+          <div className="w-full md:max-w-xl rounded-t-3xl md:rounded-2xl bg-[#FAFBF8] border-t md:border border-[#D4DCD0] shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]">
             <div
               aria-hidden="true"
               className="md:hidden w-10 h-1 rounded-full bg-[#C6D0C2] mx-auto mt-2.5"
             />
-            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E4EAE0]">
-              <h2 className="text-sm font-extrabold text-[#1B3429]">
-                Menu Cepat
-              </h2>
+            <div className="flex items-center justify-between px-4 py-3 border-b border-[#E4EAE0] gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#1B3429]">
+                  Menu Cepat
+                </h2>
+                <p className="text-[11px] text-[#5C6B62] tabular-nums">
+                  {filteredMenuItems.length} menu tersedia
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setMenuSheetOpen(false)}
                 aria-label="Tutup menu cepat"
-                className="w-10 h-10 rounded-xl border border-[#D4DCD0] bg-white text-slate-500 hover:text-slate-800 hover:bg-[#EEF2EC] flex items-center justify-center active:scale-95 cursor-pointer"
+                className="w-10 h-10 rounded-xl border border-[#D4DCD0] bg-white text-[#52635A] hover:text-[#1B3429] hover:bg-[#EEF2EC] flex items-center justify-center active:scale-95 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-3.5 max-h-[65dvh] overflow-y-auto overscroll-contain grid grid-cols-3 gap-2.5">
-              {menuItems.map((item) => {
-                const isSelected = selectedMenuId === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleQuickMenuPick(item)}
-                    className={`flex flex-col items-center justify-center text-center rounded-2xl border px-2 py-3 min-h-[92px] active:scale-95 transition-transform cursor-pointer ${
-                      item.cardClass
-                    } ${isSelected ? 'ring-2 ring-[#1B3429]' : ''}`}
-                  >
-                    <div className="scale-[0.68] -my-2 pointer-events-none">
-                      {item.icon}
-                    </div>
-                    <span
-                      className={`mt-1 text-[11px] font-extrabold leading-tight line-clamp-2 ${item.titleClass}`}
+
+            {menuItems.length > 6 && (
+              <div className="px-3.5 pt-3">
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-[#5C6B62] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={quickQuery}
+                    onChange={(e) => setQuickQuery(e.target.value)}
+                    placeholder="Cari menu cepat..."
+                    aria-label="Cari di menu cepat"
+                    className="w-full min-h-[38px] rounded-xl border border-[#D4DCD0] bg-white pl-8.5 pr-8 py-1.5 text-xs font-medium text-[#18271F] placeholder:text-[#74847A] focus:border-[#1F6347] focus:outline-none focus:ring-2 focus:ring-[#1F6347]/15"
+                  />
+                  {quickQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickQuery('')}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg text-[#5C6B62] hover:bg-[#EAF0E7] inline-flex items-center justify-center cursor-pointer"
                     >
-                      {item.title}
-                    </span>
-                  </button>
-                );
-              })}
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="p-3.5 max-h-[62dvh] overflow-y-auto overscroll-contain grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {filteredMenuItems.length === 0 ? (
+                <div className="col-span-full py-8 text-center text-xs font-semibold text-[#5C6B62]">
+                  Menu tidak ditemukan untuk &ldquo;{quickQuery.trim()}&rdquo;.
+                </div>
+              ) : (
+                filteredMenuItems.map((item) => {
+                  const isSelected = selectedMenuId === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleQuickMenuPick(item)}
+                      className={`group relative overflow-hidden flex flex-col items-center justify-center text-center rounded-2xl border px-2.5 py-3 min-h-[100px] active:scale-[0.98] transition-all duration-150 cursor-pointer ${
+                        item.cardClass
+                      } ${isSelected ? 'ring-2 ring-[#1B3429] ring-offset-2' : ''}`}
+                    >
+                      <div className="w-11 h-11 flex items-center justify-center shrink-0 pointer-events-none [&>svg]:w-11 [&>svg]:h-11">
+                        {item.icon}
+                      </div>
+                      <span
+                        className={`mt-1.5 text-xs font-extrabold leading-tight line-clamp-2 ${item.titleClass}`}
+                      >
+                        {item.title}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

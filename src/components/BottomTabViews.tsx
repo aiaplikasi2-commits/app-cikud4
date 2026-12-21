@@ -377,23 +377,26 @@ export const BottomTabViews: React.FC<BottomTabViewsProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4BAFFF] via-[#1E7CEB] to-[#0F53BD] border border-[#78C7FF]/75 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(15,83,189,0.4)] flex items-center justify-between gap-3">
-        <div className="relative z-10 flex items-center gap-3 min-w-0">
+      <div className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBackHome}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-[#0F357A] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-              <User className="w-5 h-5 text-white" />
-            </div>
-            <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.35)] truncate">
+          <div className="w-11 h-11 rounded-xl bg-[#1F6347]/10 border border-[#1F6347]/20 flex items-center justify-center shrink-0">
+            <User className="w-5 h-5 text-[#1F6347]" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
               Profil Akun
             </h1>
+            <p className="text-xs text-[#52635A] mt-0.5 truncate">
+              Informasi akun aktif, peran pengguna, dan keamanan akses
+            </p>
           </div>
         </div>
       </div>

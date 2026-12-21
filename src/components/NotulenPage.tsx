@@ -49,6 +49,7 @@ import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { NotulenPreview } from './NotulenPreview';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { NotulenIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface NotulenPageProps {
   settings: SchoolSettings;
@@ -589,55 +590,64 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Header Utama */}
-      <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#67E8F9] via-[#0EA5E9] to-[#1D4ED8] border border-sky-300/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(14,165,233,0.4)] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="relative z-10 flex items-center gap-3 min-w-0">
+      <div className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-[#0F357A] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="w-10 h-10 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
-            <NotulenIcon className="w-8 h-8" />
-          </div>
+          <NotulenIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(7,25,65,0.35)] truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
               Notulen Rapat
             </h1>
+            <p className="text-xs text-[#52635A] mt-0.5 truncate">
+              Pencatatan berita acara rapat dewan guru, daftar hadir, dan arsip keputusan
+            </p>
           </div>
         </div>
 
-        <div className="relative z-10 grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setErrorMsg(null);
+        <button
+          type="button"
+          onClick={handleOpenCreateForm}
+          className="h-10 min-w-[144px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>Tambah Notulen</span>
+        </button>
+      </div>
+
+      {/* Submenu Notulen */}
+      <div className="print-hidden">
+        <SubmenuTabs
+          ariaLabel="Navigasi Notulen Rapat"
+          activeId={viewMode === 'form' ? 'form' : 'archive'}
+          onChange={(nextId) => {
+            setErrorMsg(null);
+            if (nextId === 'archive') {
               setViewMode('archive');
-            }}
-            className={`h-10 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-              viewMode === 'archive'
-                ? 'bg-[#17325C] text-white shadow-sm'
-                : 'bg-white/92 hover:bg-white text-[#0F357A]'
-            }`}
-          >
-            <Archive className="w-3.5 h-3.5 shrink-0" />
-            <span>Arsip ({totalAll})</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleOpenCreateForm}
-            className={`h-10 min-w-[132px] inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-              viewMode === 'form' && !editingId
-                ? 'bg-[#17325C] text-white shadow-sm'
-                : 'bg-emerald-500 hover:bg-emerald-600 text-white shadow-sm'
-            }`}
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Tambah Notulen</span>
-          </button>
-        </div>
+            } else {
+              handleOpenCreateForm();
+            }
+          }}
+          items={[
+            {
+              id: 'archive',
+              label: 'Arsip Notulen',
+              count: totalAll,
+              icon: <Archive className="w-3.5 h-3.5 shrink-0" />,
+            },
+            {
+              id: 'form',
+              label: editingId ? 'Edit Notulen' : 'Tulis Notulen Baru',
+              icon: <Plus className="w-3.5 h-3.5 shrink-0" />,
+            },
+          ]}
+        />
       </div>
 
       {/* Feedback Alerts */}

@@ -37,7 +37,7 @@ import { AlumniPage } from './components/AlumniPage';
 import { PembagianTugasPage } from './components/PembagianTugasPage';
 import { PerangkatPembelajaranPage } from './components/PerangkatPembelajaranPage';
 import { JadwalPelajaranPage } from './components/JadwalPelajaranPage';
-import { ERaporPage } from './components/ERaporPage';
+import { ImportNilaiRaporPage } from './components/ImportNilaiRaporPage';
 import { KalenderPendidikanPage } from './components/KalenderPendidikanPage';
 import { HakAksesPage } from './components/HakAksesPage';
 import { DapodikSyncPage } from './components/DapodikSyncPage';
@@ -847,10 +847,14 @@ export default function App() {
         );
 
       case 'e-rapor':
+      case 'import-nilai-rapor':
         return (
-          <ERaporPage
+          <ImportNilaiRaporPage
             onBack={returnToBeranda}
-            canEdit={canEditAcademic || canEditStudents}
+            canEdit={canEditAcademic || canManageSettings}
+            isGuru={currentUser.role === 'GURU'}
+            assignedClass={currentUser.assignedClass || ''}
+            initialTab="leger"
           />
         );
 
@@ -1044,7 +1048,13 @@ export default function App() {
 
   return (
     <div className="min-h-dvh app-ambient-bg text-[#18271F] flex flex-col print:bg-white relative overflow-x-hidden">
-      <main className="print-container-reset relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-24 sm:pb-28">
+      <main
+        className={`print-container-reset relative z-10 flex-1 w-full mx-auto pt-4 sm:pt-6 pb-24 sm:pb-28 ${
+          staffView === 'import-nilai-rapor' || staffView === 'e-rapor'
+            ? 'max-w-[1440px] px-3 sm:px-5 lg:px-6'
+            : 'max-w-5xl px-4 sm:px-6 lg:px-8'
+        }`}
+      >
         {!isOnline && (
           <div
             role="alert"

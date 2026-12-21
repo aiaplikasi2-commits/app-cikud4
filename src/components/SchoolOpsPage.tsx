@@ -42,6 +42,8 @@ import {
   uploadSchoolDocument,
 } from '../lib/schoolOpsApi';
 import { listStudents } from '../lib/studentApi';
+import { PiketArsipIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 import {
   generateDefaultLetterNumber,
   syncStandardLetterNumberDate,
@@ -563,62 +565,48 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer shrink-0"
-            aria-label="Kembali ke Menu Utama"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-              Piket, Tamu &amp; Arsip
-            </h1>
-          </div>
+      <header className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-w-[40px] min-h-[40px] rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] inline-flex items-center justify-center active:scale-95 transition-colors cursor-pointer shrink-0"
+          aria-label="Kembali ke Menu Utama"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <PiketArsipIcon className="w-10 h-10 shrink-0 hidden sm:block" />
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
+            Piket, Tamu &amp; Arsip
+          </h1>
+          <p className="text-xs text-[#52635A] truncate">
+            Pencatatan kehadiran PTK &amp; piket harian, buku tamu, UKS, serta brankas arsip digital.
+          </p>
         </div>
+      </header>
 
-        <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-xs shrink-0 gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('PIKET_PTK')}
-            className={`h-9 min-w-[124px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
-              activeTab === 'PIKET_PTK'
-                ? 'bg-[#1D63D8] text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <UserCheck className="w-4 h-4" />
-            <span>Absen PTK &amp; Piket</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('TAMU_UKS')}
-            className={`h-9 min-w-[124px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
-              activeTab === 'TAMU_UKS'
-                ? 'bg-[#1D63D8] text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <HeartPulse className="w-4 h-4" />
-            <span>Buku Tamu &amp; UKS</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('BRANKAS_ARSIP')}
-            className={`h-9 min-w-[124px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
-              activeTab === 'BRANKAS_ARSIP'
-                ? 'bg-[#1D63D8] text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <FileArchive className="w-4 h-4" />
-            <span>Brankas Arsip</span>
-          </button>
-        </div>
-      </div>
+      <SubmenuTabs
+        ariaLabel="Submenu Piket, Tamu dan Arsip"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            id: 'PIKET_PTK',
+            label: 'Absen PTK & Piket',
+            icon: <UserCheck className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'TAMU_UKS',
+            label: 'Buku Tamu & UKS',
+            icon: <HeartPulse className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'BRANKAS_ARSIP',
+            label: 'Brankas Arsip',
+            icon: <FileArchive className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {/* Feedback */}
       {successMsg && (

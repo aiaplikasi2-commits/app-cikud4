@@ -1,12 +1,17 @@
 import type {
   DailyGradebookInput,
   DailyGradebookRecord,
+  LegerConfig,
   LearningMaterialInput,
   LearningMaterialRecord,
   LessonScheduleInput,
   LessonScheduleRecord,
   QuestionBankInput,
   QuestionBankRecord,
+  RaporImportBatchRecord,
+  RaporImportCommitRequest,
+  RaporImportCommitResponse,
+  RaporImportPreviewResponse,
   RaporPromotionStatus,
   RaporSubjectScore,
   StudentRaporLiveRow,
@@ -281,6 +286,15 @@ export interface RaporListResponse {
   selectedRombel: string;
   academicYear: string;
   semester: SchoolSemester;
+  availableAcademicYears?: string[];
+  summary?: {
+    totalStudents: number;
+    withRapor: number;
+    withoutRapor: number;
+    invalidCount?: number;
+    classesWithData: number;
+    totalClasses: number;
+  };
 }
 
 export async function fetchRaporList(params?: {
@@ -301,7 +315,7 @@ export async function fetchRaporList(params?: {
   });
   return readJsonSafe<RaporListResponse>(
     response,
-    'Gagal memuat data e-Rapor siswa.'
+    'Gagal memuat data leger nilai rapor siswa.'
   );
 }
 
@@ -312,6 +326,8 @@ export async function saveStudentRapor(
     semester: SchoolSemester;
     rombel: string;
     subjects: RaporSubjectScore[];
+    attendanceSnapshot?: { sakit: number | null; izin: number | null; alpa: number | null };
+    extracurricularScores?: Array<{ key?: string; name: string; predicate: string }>;
     kokurikulerNote: string;
     homeroomNote: string;
     promotionStatus: RaporPromotionStatus;
@@ -328,10 +344,63 @@ export async function saveStudentRapor(
   );
   const data = await readJsonSafe<{ record: StudentRaporRecord }>(
     response,
-    'Gagal menyimpan penilaian e-Rapor siswa.'
+    'Gagal menyimpan penilaian rapor siswa.'
   );
   await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
   return data.record;
+}
+
+export async function deleteStudentRaporEntry(params: {
+  studentId: string;
+  academicYear: string;
+  semester: SchoolSemester;
+}): Promise<void> {
+  const qs = new URLSearchParams({
+    academicYear: params.academicYear,
+    semester: params.semester,
+  });
+  const response = await apiFetch(
+    `/api/academic/rapor/${encodeURIComponent(params.studentId)}?${qs.toString()}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  await readJsonSafe<{ ok: boolean }>(
+    response,
+    'Gagal menghapus baris leger siswa.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+}
+
+export async function deleteRaporEntriesBulk(params: {
+  academicYear: string;
+  semester: SchoolSemester;
+  rombel: string;
+  includeHistory?: boolean;
+}): Promise<{ deletedEntriesCount: number; deletedHistoryCount: number }> {
+  const qs = new URLSearchParams({
+    academicYear: params.academicYear,
+    semester: params.semester,
+    rombel: params.rombel || 'ALL',
+    includeHistory: params.includeHistory === false ? '0' : '1',
+  });
+  const response = await apiFetch(`/api/academic/rapor?${qs.toString()}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  const data = await readJsonSafe<{
+    ok: boolean;
+    deletedEntriesCount: number;
+    deletedHistoryCount: number;
+  }>(response, 'Gagal menghapus data leger nilai.');
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return {
+    deletedEntriesCount: data.deletedEntriesCount,
+    deletedHistoryCount: data.deletedHistoryCount,
+  };
 }
 
 // =========================================================================
@@ -711,4 +780,269 @@ export async function deleteTeacherPortfolio(id: string): Promise<void> {
     'Gagal menghapus portofolio guru.'
   );
   await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+}
+
+// =========================================================================
+// Import Nilai Rapor / Leger Rapor Siswa
+// =========================================================================
+
+export async function fetchLegerConfig(): Promise<LegerConfig> {
+  const response = await apiFetch('/api/academic/rapor/leger-config', {
+    cache: 'no-store',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  const data = await readJsonSafe<{ config: LegerConfig }>(
+    response,
+    'Gagal memuat pengaturan mata pelajaran leger.'
+  );
+  return data.config;
+}
+
+export async function saveLegerConfig(payload: LegerConfig): Promise<LegerConfig> {
+  const response = await apiFetch('/api/academic/rapor/leger-config', {
+    method: 'PUT',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<{ config: LegerConfig }>(
+    response,
+    'Gagal menyimpan pengaturan mata pelajaran leger.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data.config;
+}
+
+function triggerBlobDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function parseFilenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const match = /filename="?([^";]+)"?/i.exec(header);
+  return match?.[1]?.trim() || fallback;
+}
+
+export async function downloadLegerTemplate(params: {
+  academicYear: string;
+  semester: SchoolSemester;
+  rombel?: string;
+  examples: boolean;
+}): Promise<void> {
+  const qs = new URLSearchParams();
+  if (params.academicYear.trim()) qs.set('academicYear', params.academicYear.trim());
+  qs.set('semester', params.semester);
+  if (params.rombel?.trim()) qs.set('rombel', params.rombel.trim());
+  qs.set('examples', params.examples ? '1' : '0');
+
+  const response = await apiFetch(`/api/academic/rapor/import/template?${qs.toString()}`, {
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: '' }));
+    throw new Error(err?.error || 'Gagal mengunduh template Excel Leger Nilai Rapor.');
+  }
+  const blob = await response.blob();
+  const fallback = `Template_Leger_Rapor_${params.examples ? 'Contoh' : 'Kosong'}.xlsx`;
+  triggerBlobDownload(
+    blob,
+    parseFilenameFromDisposition(response.headers.get('Content-Disposition'), fallback)
+  );
+}
+
+export async function previewLegerImport(payload: {
+  fileName: string;
+  fileBase64: string;
+  academicYear: string;
+  semester: SchoolSemester;
+  rombel: string;
+}): Promise<RaporImportPreviewResponse> {
+  const response = await apiFetch('/api/academic/rapor/import/preview', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  return readJsonSafe<RaporImportPreviewResponse>(
+    response,
+    'Gagal membaca dan memvalidasi file Excel.'
+  );
+}
+
+export async function commitLegerImport(
+  payload: RaporImportCommitRequest
+): Promise<RaporImportCommitResponse> {
+  const response = await apiFetch('/api/academic/rapor/import/commit', {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<RaporImportCommitResponse>(
+    response,
+    'Gagal menyimpan hasil import nilai rapor.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data;
+}
+
+export async function listRaporImportHistory(params?: {
+  academicYear?: string;
+  semester?: string;
+  rombel?: string;
+}): Promise<Array<Omit<RaporImportBatchRecord, 'previousSnapshots'>>> {
+  const qs = new URLSearchParams();
+  if (params?.academicYear?.trim()) qs.set('academicYear', params.academicYear.trim());
+  if (params?.semester?.trim()) qs.set('semester', params.semester.trim());
+  if (params?.rombel?.trim()) qs.set('rombel', params.rombel.trim());
+  const q = qs.toString();
+  const response = await apiFetch(
+    `/api/academic/rapor/import/history${q ? `?${q}` : ''}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  const data = await readJsonSafe<{
+    history: Array<Omit<RaporImportBatchRecord, 'previousSnapshots'>>;
+  }>(response, 'Gagal memuat riwayat import nilai rapor.');
+  return data.history;
+}
+
+export async function getRaporImportBatch(id: string): Promise<{
+  batch: Omit<RaporImportBatchRecord, 'previousSnapshots'>;
+  config: LegerConfig;
+}> {
+  const response = await apiFetch(
+    `/api/academic/rapor/import/history/${encodeURIComponent(id)}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  return readJsonSafe<{
+    batch: Omit<RaporImportBatchRecord, 'previousSnapshots'>;
+    config: LegerConfig;
+  }>(response, 'Gagal memuat detail hasil import.');
+}
+
+export async function downloadRaporImportReport(id: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/academic/rapor/import/history/${encodeURIComponent(id)}/report`,
+    {
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: '' }));
+    throw new Error(err?.error || 'Gagal mengunduh laporan hasil import.');
+  }
+  const blob = await response.blob();
+  triggerBlobDownload(
+    blob,
+    parseFilenameFromDisposition(
+      response.headers.get('Content-Disposition'),
+      `Laporan_Import_Rapor_${id}.xlsx`
+    )
+  );
+}
+
+export async function rollbackRaporImport(id: string): Promise<{
+  batch: Omit<RaporImportBatchRecord, 'previousSnapshots'>;
+  restoredCount: number;
+  removedCount: number;
+  skippedDueToLaterEdit: number;
+  message: string;
+}> {
+  const response = await apiFetch(
+    `/api/academic/rapor/import/history/${encodeURIComponent(id)}/rollback`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  const data = await readJsonSafe<{
+    batch: Omit<RaporImportBatchRecord, 'previousSnapshots'>;
+    restoredCount: number;
+    removedCount: number;
+    skippedDueToLaterEdit: number;
+    message: string;
+  }>(response, 'Gagal membatalkan hasil import.');
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data;
+}
+
+export async function deleteRaporImportBatch(id: string): Promise<void> {
+  const response = await apiFetch(
+    `/api/academic/rapor/import/history/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  await readJsonSafe<{ ok: boolean }>(
+    response,
+    'Gagal menghapus riwayat import.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+}
+
+export async function downloadLegerExcel(params: {
+  academicYear: string;
+  semester: SchoolSemester;
+  rombel?: string;
+}): Promise<void> {
+  const qs = new URLSearchParams();
+  if (params.academicYear.trim()) qs.set('academicYear', params.academicYear.trim());
+  qs.set('semester', params.semester);
+  qs.set('rombel', params.rombel?.trim() || 'ALL');
+  const response = await apiFetch(`/api/academic/rapor/leger-export?${qs.toString()}`, {
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => ({ error: '' }));
+    throw new Error(err?.error || 'Gagal mengunduh file Excel Leger Nilai.');
+  }
+  const blob = await response.blob();
+  const safeRombel = (params.rombel && params.rombel !== 'ALL' ? params.rombel : 'Semua_Kelas').replace(/[^a-zA-Z0-9_-]+/g, '_');
+  triggerBlobDownload(
+    blob,
+    parseFilenameFromDisposition(
+      response.headers.get('Content-Disposition'),
+      `Leger_Nilai_${safeRombel}_${params.semester}.xlsx`
+    )
+  );
+}
+
+export async function fetchStudentRaporDetail(studentId: string): Promise<{
+  entries: StudentRaporRecord[];
+  config: LegerConfig;
+}> {
+  const response = await apiFetch(
+    `/api/academic/rapor/student/${encodeURIComponent(studentId)}`,
+    {
+      cache: 'no-store',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  return readJsonSafe<{ entries: StudentRaporRecord[]; config: LegerConfig }>(
+    response,
+    'Gagal memuat nilai rapor siswa.'
+  );
 }

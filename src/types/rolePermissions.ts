@@ -26,6 +26,7 @@ export type AppMenuId =
   | 'jadwal-pelajaran'
   | 'penilaian-harian'
   | 'e-rapor'
+  | 'import-nilai-rapor'
   | 'absensi-ekskul'
   | 'agenda-harian'
   | 'portofolio-guru'
@@ -68,6 +69,7 @@ export const ALL_MENU_IDS: AppMenuId[] = [
   'jadwal-pelajaran',
   'penilaian-harian',
   'e-rapor',
+  'import-nilai-rapor',
   'absensi-ekskul',
   'agenda-harian',
   'portofolio-guru',
@@ -127,7 +129,7 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
     label: 'Operator Sekolah',
     description:
       'Akses penuh seluruh modul administrasi, Dapodik, persuratan, akun, dan pengaturan sistem.',
-    allowedMenus: [...ALL_MENU_IDS],
+    allowedMenus: ALL_MENU_IDS.filter((m) => m !== 'e-rapor'),
     canManageSettings: true,
     canManageAccounts: true,
     canManagePermissions: true,
@@ -141,7 +143,7 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
     label: 'Admin Sistem',
     description:
       'Administrator teknis penuh untuk pengelolaan sistem, hak akses, dan seluruh modul operasional.',
-    allowedMenus: [...ALL_MENU_IDS],
+    allowedMenus: ALL_MENU_IDS.filter((m) => m !== 'e-rapor'),
     canManageSettings: true,
     canManageAccounts: true,
     canManagePermissions: true,
@@ -171,7 +173,7 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
       'jurnal-mengajar',
       'jadwal-pelajaran',
       'penilaian-harian',
-      'e-rapor',
+      'import-nilai-rapor',
       'absensi-ekskul',
       'agenda-harian',
       'portofolio-guru',
@@ -256,7 +258,7 @@ export const DEFAULT_ROLE_PERMISSION_PROFILES: Record<StaffRole, RolePermissionP
       'jurnal-mengajar',
       'jadwal-pelajaran',
       'penilaian-harian',
-      'e-rapor',
+      'import-nilai-rapor',
       'absensi-ekskul',
       'agenda-harian',
       'portofolio-guru',

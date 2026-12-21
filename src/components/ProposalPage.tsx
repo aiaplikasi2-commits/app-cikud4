@@ -17,8 +17,10 @@ import {
   Sparkles,
   Table2,
   Trash2,
+  Wand2,
 } from 'lucide-react';
 import { syncStandardLetterNumberDate } from '../lib/letterHelpers';
+import { SubmenuTabs } from './SubmenuTabs';
 import type { SchoolSettings } from '../types/settings';
 import type {
   ProposalBudgetItem,
@@ -491,74 +493,55 @@ export const ProposalPage: React.FC<ProposalPageProps> = ({
   return (
     <div className="space-y-4">
       {/* HEADER BAR */}
-      <header className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 whitespace-nowrap cursor-pointer shrink-0"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Kembali
-            </button>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="h-9 w-9 shrink-0">
-                <ProposalIcon className="h-9 w-9" />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg truncate">
-                  Proposal Otomatis AI
-                </h1>
-                {effectiveIdentity.schoolName && (
-                  <p className="text-xs text-slate-500 truncate">
-                    {effectiveIdentity.schoolName}
-                  </p>
-                )}
-              </div>
-            </div>
+      <header className="print-hidden rounded-2xl border border-[#D4DCD0] bg-[#FAFBF8] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)]">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Kembali ke Beranda"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-[#D4DCD0] bg-white text-[#1B3429] transition hover:bg-[#F3F5EF] active:scale-95 cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="h-10 w-10 shrink-0 hidden sm:block">
+            <ProposalIcon className="h-10 w-10" />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveTab('generate')}
-              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
-                activeTab === 'generate'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Sparkles className="h-4 w-4" />
-              Buat dengan AI
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('editor')}
-              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
-                activeTab === 'editor'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Pencil className="h-4 w-4" />
-              Editor & Pratinjau
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('history')}
-              className={`inline-flex h-10 items-center gap-2 rounded-xl px-4 text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
-                activeTab === 'history'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-              }`}
-            >
-              <Archive className="h-4 w-4" />
-              Riwayat ({totalAll})
-            </button>
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
+              Proposal Kegiatan Sekolah
+            </h1>
+            {effectiveIdentity.schoolName && (
+              <p className="text-xs text-[#52635A] truncate">
+                {effectiveIdentity.schoolName}
+              </p>
+            )}
           </div>
         </div>
       </header>
+
+      <SubmenuTabs
+        ariaLabel="Submenu Proposal Kegiatan"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            id: 'generate',
+            label: 'Buat dengan AI',
+            icon: <Wand2 className="h-3.5 w-3.5" />,
+          },
+          {
+            id: 'editor',
+            label: 'Editor & Pratinjau',
+            icon: <Pencil className="h-3.5 w-3.5" />,
+          },
+          {
+            id: 'history',
+            label: 'Riwayat Proposal',
+            count: totalAll,
+            icon: <Archive className="h-3.5 w-3.5" />,
+          },
+        ]}
+      />
 
       <div className="space-y-4 sm:space-y-5">
         {/* STATUS ALERTS */}

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
-  Award,
   CheckCircle2,
   Edit3,
   Loader2,
@@ -25,6 +24,8 @@ import { listTeachers } from '../lib/teacherApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { ModalShell } from './ModalShell';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { PortofolioGuruIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface PortofolioGuruPageProps {
   onBack: () => void;
@@ -239,32 +240,33 @@ export const PortofolioGuruPage: React.FC<PortofolioGuruPageProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="print:hidden relative overflow-hidden rounded-2xl border bg-gradient-to-br from-[#F59E0B] via-[#D97706] to-[#78350F] border-[#FDE68A]/80 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(180,83,9,0.44)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="print:hidden rounded-2xl border border-[#D4DCD0] bg-[#FAFBF8] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             aria-label="Kembali"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="w-10 h-10 rounded-xl bg-white/20 text-white flex items-center justify-center shrink-0">
-            <Award className="w-5 h-5" />
-          </div>
+          <PortofolioGuruIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight truncate">
-              Portofolio, Diklat & Kinerja Guru
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-tight truncate">
+              Portofolio, Diklat &amp; Kinerja Guru
             </h1>
+            <p className="text-xs text-[#52635A] mt-0.5 truncate">
+              Catatan diklat PMM, supervisi akademik, karya inovasi, dan penilaian SKP/PKG
+            </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {canEdit && (
             <button
               type="button"
               onClick={openCreate}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3.5 text-xs sm:text-sm font-bold text-white cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Tambah Catatan
@@ -294,46 +296,42 @@ export const PortofolioGuruPage: React.FC<PortofolioGuruPageProps> = ({
       </div>
 
       {/* Tabs & Filter */}
-      <div className="print:hidden rounded-2xl bg-white border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(['ALL', 'DIKLAT_PMM', 'SUPERVISI', 'KARYA_INOVASI', 'SKP_PKG'] as const).map(
-            (cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setActiveCategory(cat)}
-                className={`min-h-[36px] rounded-xl px-3 text-xs font-bold border transition-colors cursor-pointer ${
-                  activeCategory === cat
-                    ? 'bg-[#17325C] border-[#17325C] text-white'
-                    : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                {cat === 'ALL' ? 'Semua' : CATEGORY_LABELS[cat]}
-              </button>
-            )
+      <div className="print:hidden">
+        <SubmenuTabs
+          ariaLabel="Kategori Portofolio Guru"
+          activeId={activeCategory}
+          onChange={setActiveCategory}
+          items={(['ALL', 'DIKLAT_PMM', 'SUPERVISI', 'KARYA_INOVASI', 'SKP_PKG'] as const).map(
+            (cat) => ({
+              id: cat,
+              label: cat === 'ALL' ? 'Semua' : CATEGORY_LABELS[cat],
+            })
           )}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <input
-            type="text"
-            value={academicYear}
-            onChange={(e) => setAcademicYear(e.target.value)}
-            className="w-28 rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm"
-          />
-          <select
-            value={teacherFilter}
-            onChange={(e) => setTeacherFilter(e.target.value)}
-            className="rounded-xl border border-slate-300 px-3 py-1.5 text-xs sm:text-sm bg-white"
-          >
-            <option value="ALL">Semua Guru</option>
-            {teachers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.nama}
-              </option>
-            ))}
-          </select>
-        </div>
+          rightSlot={
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <input
+                type="text"
+                aria-label="Tahun Ajaran"
+                value={academicYear}
+                onChange={(e) => setAcademicYear(e.target.value)}
+                className="w-28 min-h-[38px] rounded-xl border border-[#D4DCD0] bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-[#1B3429]"
+              />
+              <select
+                aria-label="Filter Guru"
+                value={teacherFilter}
+                onChange={(e) => setTeacherFilter(e.target.value)}
+                className="flex-1 sm:flex-initial min-h-[38px] rounded-xl border border-[#D4DCD0] bg-white px-3 py-1.5 text-xs sm:text-sm font-medium text-[#1B3429]"
+              >
+                <option value="ALL">Semua Guru</option>
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nama}
+                  </option>
+                ))}
+              </select>
+            </div>
+          }
+        />
       </div>
 
       {error && (

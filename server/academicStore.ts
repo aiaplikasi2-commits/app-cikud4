@@ -2,36 +2,74 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import type { SchoolSemester } from '../src/types/settings.ts';
-import type {
-  AcademicStoreSnapshot,
-  DailyAssessmentCategory,
-  DailyAssessmentColumn,
-  DailyGradebookInput,
-  DailyGradebookRecord,
-  LearningMaterialInput,
-  LearningMaterialRecord,
-  LearningMaterialStatus,
-  LearningMaterialType,
-  LessonScheduleInput,
-  LessonScheduleRecord,
-  QuestionBankInput,
-  QuestionBankRecord,
-  QuestionBankType,
-  QuestionDifficulty,
-  RaporPromotionStatus,
-  RaporSubjectScore,
-  StudentRaporRecord,
-  TeacherPortfolioCategory,
-  TeacherPortfolioInput,
-  TeacherPortfolioRecord,
-  TeacherPortfolioStatus,
-  TeachingAssignmentInput,
-  TeachingAssignmentRecord,
-  TeachingJournalInput,
-  TeachingJournalRecord,
-  TeachingJournalStatus,
-  TeachingRoleType,
+import {
+  DEFAULT_LEGER_CONFIG,
+  type AcademicStoreSnapshot,
+  type DailyAssessmentCategory,
+  type DailyAssessmentColumn,
+  type DailyGradebookInput,
+  type DailyGradebookRecord,
+  type LegerConfig,
+  type LegerEkskulConfigItem,
+  type LegerSubjectConfigItem,
+  type LearningMaterialInput,
+  type LearningMaterialRecord,
+  type LearningMaterialStatus,
+  type LearningMaterialType,
+  type LessonScheduleInput,
+  type LessonScheduleRecord,
+  type QuestionBankInput,
+  type QuestionBankRecord,
+  type QuestionBankType,
+  type QuestionDifficulty,
+  type RaporAttendanceSnapshot,
+  type RaporExtracurricularScore,
+  type RaporImportBatchRecord,
+  type RaporImportConflictMode,
+  type RaporImportResultRow,
+  type RaporImportSnapshotEntry,
+  type RaporPromotionStatus,
+  type RaporSubjectScore,
+  type StudentRaporRecord,
+  type TeacherPortfolioCategory,
+  type TeacherPortfolioInput,
+  type TeacherPortfolioRecord,
+  type TeacherPortfolioStatus,
+  type TeachingAssignmentInput,
+  type TeachingAssignmentRecord,
+  type TeachingJournalInput,
+  type TeachingJournalRecord,
+  type TeachingJournalStatus,
+  type TeachingRoleType,
 } from '../src/types/academic.ts';
+import { isLegerLegendRowText } from './raporLegerExcel.ts';
+
+function normalizeUnlinkedKeyPart(val: string): string {
+  return (val || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+export function buildUnlinkedStudentId(params: {
+  namaSiswa: string;
+  nisn?: string;
+  nis?: string;
+  rombel?: string;
+}): string {
+  const nisn = (params.nisn || '').trim().replace(/\s+/g, '');
+  if (nisn && /^\d{6,}$/.test(nisn)) return `UNLINKED::NISN_${nisn}`;
+  const nis = (params.nis || '').trim().replace(/\s+/g, '');
+  if (nis) return `UNLINKED::NIS_${normalizeUnlinkedKeyPart(nis)}`;
+  const r = normalizeUnlinkedKeyPart(params.rombel || '');
+  const n = normalizeUnlinkedKeyPart(params.namaSiswa || 'TANPA_NAMA');
+  return `UNLINKED::NAME_${r}_${n}`;
+}
+
+export function isUnlinkedStudentId(studentId: string): boolean {
+  return typeof studentId === 'string' && studentId.startsWith('UNLINKED::');
+}
 
 export class AcademicStoreError extends Error {
   statusCode: number;
@@ -197,6 +235,92 @@ export function createAcademicStore(storageDir: string) {
     }
   }
 
+  function cloneDefaultLegerConfig(): LegerConfig {
+    return {
+      subjects: DEFAULT_LEGER_CONFIG.subjects.map((s) => ({ ...s })),
+      extracurriculars: DEFAULT_LEGER_CONFIG.extracurriculars.map((e) => ({ ...e })),
+      minScore: DEFAULT_LEGER_CONFIG.minScore,
+      maxScore: DEFAULT_LEGER_CONFIG.maxScore,
+    };
+  }
+
+  function sanitizeLegerConfig(raw: unknown): LegerConfig {
+    if (!raw || typeof raw !== 'object') return cloneDefaultLegerConfig();
+    const obj = raw as Partial<LegerConfig>;
+    const rawSubjects = Array.isArray(obj.subjects) ? obj.subjects : [];
+    const looksLikeLegacyDefault =
+      !obj.updatedAt &&
+      rawSubjects.some(
+        (s) =>
+          s &&
+          typeof s === 'object' &&
+          (String(s.key || '').toUpperCase() === 'GKS' ||
+            String(s.key || '').toUpperCase() === 'PJOK')
+      );
+    if (looksLikeLegacyDefault) {
+      return cloneDefaultLegerConfig();
+    }
+    const seenSubjKeys = new Set<string>();
+    const subjects: LegerSubjectConfigItem[] = rawSubjects
+      .map((s, idx) => {
+        if (!s || typeof s !== 'object') return null;
+        const code = cleanStr(s.code, 24).toUpperCase();
+        const label = cleanStr(s.label, 120);
+        if (!code && !label) return null;
+        let key = cleanStr(s.key, 48).toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+        if (!key) key = (code || `MAPEL_${idx + 1}`).replace(/[^A-Z0-9_]/g, '_');
+        if (seenSubjKeys.has(key)) key = `${key}_${idx + 1}`;
+        seenSubjKeys.add(key);
+        return {
+          key,
+          code: code || key,
+          label: label || code || key,
+          enabled: s.enabled !== false,
+        } satisfies LegerSubjectConfigItem;
+      })
+      .filter((x): x is LegerSubjectConfigItem => Boolean(x))
+      .slice(0, 40);
+
+    const rawEkskul = Array.isArray(obj.extracurriculars) ? obj.extracurriculars : [];
+    const seenEkskulKeys = new Set<string>();
+    const extracurriculars: LegerEkskulConfigItem[] = rawEkskul
+      .map((e, idx) => {
+        if (!e || typeof e !== 'object') return null;
+        const label = cleanStr(e.label, 80);
+        if (!label) return null;
+        let key = cleanStr(e.key, 48).toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+        if (!key) key = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '') || `EKSKUL_${idx + 1}`;
+        if (seenEkskulKeys.has(key)) key = `${key}_${idx + 1}`;
+        seenEkskulKeys.add(key);
+        return {
+          key,
+          label,
+          enabled: e.enabled !== false,
+        } satisfies LegerEkskulConfigItem;
+      })
+      .filter((x): x is LegerEkskulConfigItem => Boolean(x))
+      .slice(0, 25);
+
+    const minRaw = Number(obj.minScore);
+    const maxRaw = Number(obj.maxScore);
+    const minScore = Number.isFinite(minRaw) ? Math.max(0, Math.min(99, Math.floor(minRaw))) : 0;
+    const maxScore = Number.isFinite(maxRaw)
+      ? Math.max(minScore + 1, Math.min(100, Math.ceil(maxRaw)))
+      : 100;
+
+    return {
+      subjects: subjects.length > 0 ? subjects : cloneDefaultLegerConfig().subjects,
+      extracurriculars:
+        extracurriculars.length > 0
+          ? extracurriculars
+          : cloneDefaultLegerConfig().extracurriculars,
+      minScore,
+      maxScore,
+      updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
+      updatedBy: typeof obj.updatedBy === 'string' ? obj.updatedBy : undefined,
+    };
+  }
+
   function emptySnapshot(): AcademicStoreSnapshot {
     return {
       teachingAssignments: [],
@@ -207,6 +331,8 @@ export function createAcademicStore(storageDir: string) {
       dailyGradebooks: [],
       questionBank: [],
       teacherPortfolios: [],
+      raporImportHistory: [],
+      legerConfig: cloneDefaultLegerConfig(),
     };
   }
 
@@ -237,6 +363,12 @@ export function createAcademicStore(storageDir: string) {
         teacherPortfolios: Array.isArray(parsed.teacherPortfolios)
           ? parsed.teacherPortfolios
           : [],
+        raporImportHistory: Array.isArray(parsed.raporImportHistory)
+          ? sanitizeRaporImportHistory(parsed.raporImportHistory).history
+          : [],
+        legerConfig: parsed.legerConfig
+          ? sanitizeLegerConfig(parsed.legerConfig)
+          : cloneDefaultLegerConfig(),
       };
     } catch {
       return emptySnapshot();
@@ -248,6 +380,95 @@ export function createAcademicStore(storageDir: string) {
     const tmp = `${dataFile}.${crypto.randomUUID()}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf-8');
     fs.renameSync(tmp, dataFile);
+  }
+
+  function sanitizeRaporImportHistory(history: RaporImportBatchRecord[]): {
+    history: RaporImportBatchRecord[];
+    removedLegendRows: number;
+  } {
+    let removedLegendRows = 0;
+    const cleaned = history.map((batch) => {
+      const results = Array.isArray(batch.results) ? batch.results : [];
+      const filtered = results.filter((r) => {
+        const isGarbageLegend =
+          !r.studentId &&
+          !r.nisn &&
+          !r.nis &&
+          (r.scoreCount || 0) === 0 &&
+          isLegerLegendRowText(r.namaSiswa);
+        if (isGarbageLegend) {
+          removedLegendRows += 1;
+          return false;
+        }
+        return true;
+      });
+      if (filtered.length === results.length) {
+        return batch;
+      }
+      const reindexed = filtered.map((r, idx) => ({
+        ...r,
+        rowIndex: idx + 1,
+      }));
+      const addedCount = reindexed.filter((r) => r.outcome === 'ADDED').length;
+      const updatedCount = reindexed.filter((r) => r.outcome === 'UPDATED').length;
+      const skippedCount = reindexed.filter((r) => r.outcome === 'SKIPPED').length;
+      const failedCount = reindexed.filter((r) => r.outcome === 'FAILED').length;
+      return {
+        ...batch,
+        results: reindexed,
+        totalStudents: reindexed.length,
+        addedCount,
+        updatedCount,
+        skippedCount,
+        failedCount,
+        successCount: addedCount + updatedCount,
+      };
+    });
+    return { history: cleaned, removedLegendRows };
+  }
+
+  function compactRaporImportHistory(): { removedLegendRows: number } {
+    if (!fs.existsSync(dataFile)) {
+      return { removedLegendRows: 0 };
+    }
+    try {
+      const raw = fs.readFileSync(dataFile, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<AcademicStoreSnapshot>;
+      const rawHistory = Array.isArray(parsed.raporImportHistory)
+        ? parsed.raporImportHistory
+        : [];
+      const { history, removedLegendRows } = sanitizeRaporImportHistory(rawHistory);
+      if (removedLegendRows > 0) {
+        const next: AcademicStoreSnapshot = {
+          teachingAssignments: Array.isArray(parsed.teachingAssignments)
+            ? parsed.teachingAssignments
+            : [],
+          learningMaterials: Array.isArray(parsed.learningMaterials)
+            ? parsed.learningMaterials
+            : [],
+          schedules: Array.isArray(parsed.schedules) ? parsed.schedules : [],
+          raporEntries: Array.isArray(parsed.raporEntries) ? parsed.raporEntries : [],
+          teachingJournals: Array.isArray(parsed.teachingJournals)
+            ? parsed.teachingJournals
+            : [],
+          dailyGradebooks: Array.isArray(parsed.dailyGradebooks)
+            ? parsed.dailyGradebooks
+            : [],
+          questionBank: Array.isArray(parsed.questionBank) ? parsed.questionBank : [],
+          teacherPortfolios: Array.isArray(parsed.teacherPortfolios)
+            ? parsed.teacherPortfolios
+            : [],
+          raporImportHistory: history,
+          legerConfig: parsed.legerConfig
+            ? sanitizeLegerConfig(parsed.legerConfig)
+            : cloneDefaultLegerConfig(),
+        };
+        writeAllAtomic(next);
+      }
+      return { removedLegendRows };
+    } catch {
+      return { removedLegendRows: 0 };
+    }
   }
 
   // --- Teaching Assignments ---
@@ -652,6 +873,8 @@ export function createAcademicStore(storageDir: string) {
     semester: SchoolSemester;
     rombel: string;
     subjects: Array<Partial<RaporSubjectScore>>;
+    attendanceSnapshot?: RaporAttendanceSnapshot;
+    extracurricularScores?: RaporExtracurricularScore[];
     kokurikulerNote?: string;
     homeroomNote?: string;
     promotionStatus?: RaporPromotionStatus;
@@ -680,6 +903,8 @@ export function createAcademicStore(storageDir: string) {
         }
         return {
           subjectName,
+          ...(cleanStr(s.subjectCode, 24) ? { subjectCode: cleanStr(s.subjectCode, 24) } : {}),
+          ...(cleanStr(s.subjectKey, 48) ? { subjectKey: cleanStr(s.subjectKey, 48) } : {}),
           teacherId: cleanStr(s.teacherId, 128),
           formativeScore: formative,
           summativeScore: summative,
@@ -697,18 +922,61 @@ export function createAcademicStore(storageDir: string) {
         r.academicYear === academicYear &&
         r.semester === semester
     );
+    const existing = idx >= 0 ? data.raporEntries[idx] : null;
+
+    const cleanAttSnapshot: RaporAttendanceSnapshot | undefined =
+      params.attendanceSnapshot
+        ? {
+            sakit:
+              params.attendanceSnapshot.sakit !== null &&
+              params.attendanceSnapshot.sakit !== undefined &&
+              Number.isFinite(Number(params.attendanceSnapshot.sakit))
+                ? Math.max(0, Math.floor(Number(params.attendanceSnapshot.sakit)))
+                : null,
+            izin:
+              params.attendanceSnapshot.izin !== null &&
+              params.attendanceSnapshot.izin !== undefined &&
+              Number.isFinite(Number(params.attendanceSnapshot.izin))
+                ? Math.max(0, Math.floor(Number(params.attendanceSnapshot.izin)))
+                : null,
+            alpa:
+              params.attendanceSnapshot.alpa !== null &&
+              params.attendanceSnapshot.alpa !== undefined &&
+              Number.isFinite(Number(params.attendanceSnapshot.alpa))
+                ? Math.max(0, Math.floor(Number(params.attendanceSnapshot.alpa)))
+                : null,
+          }
+        : existing?.attendanceSnapshot;
+
+    const cleanEkskulScores: RaporExtracurricularScore[] | undefined =
+      Array.isArray(params.extracurricularScores)
+        ? params.extracurricularScores
+            .map((e) => ({
+              ...(cleanStr(e.key, 48) ? { key: cleanStr(e.key, 48).toUpperCase() } : {}),
+              name: cleanStr(e.name, 80),
+              predicate: cleanStr(e.predicate, 10).toUpperCase(),
+            }))
+            .filter((e) => e.name)
+        : existing?.extracurricularScores;
 
     const nowIso = new Date().toISOString();
     const record: StudentRaporRecord = {
-      id:
-        idx >= 0
-          ? data.raporEntries[idx].id
-          : `rpr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`,
+      id: existing
+        ? existing.id
+        : `rpr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`,
       studentId,
       academicYear,
       semester,
       rombel: cleanStr(params.rombel, 80),
       subjects: cleanSubjects,
+      ...(cleanAttSnapshot ? { attendanceSnapshot: cleanAttSnapshot } : {}),
+      ...(cleanEkskulScores && cleanEkskulScores.length > 0
+        ? { extracurricularScores: cleanEkskulScores }
+        : {}),
+      ...(existing?.importBatchId ? { importBatchId: existing.importBatchId } : {}),
+      ...(existing?.validationStatus ? { validationStatus: existing.validationStatus } : {}),
+      ...(existing?.validationMessage ? { validationMessage: existing.validationMessage } : {}),
+      ...(existing?.unmatchedStudent ? { unmatchedStudent: existing.unmatchedStudent } : {}),
       kokurikulerNote: cleanStr(params.kokurikulerNote, 1000),
       homeroomNote: cleanStr(params.homeroomNote, 1000),
       promotionStatus: sanitizePromotionStatus(params.promotionStatus),
@@ -723,6 +991,551 @@ export function createAcademicStore(storageDir: string) {
     }
     writeAllAtomic(data);
     return record;
+  }
+
+  // --- Leger Config & Import Rapor ---
+  function getLegerConfig(): LegerConfig {
+    return readAll().legerConfig || cloneDefaultLegerConfig();
+  }
+
+  function saveLegerConfig(input: Partial<LegerConfig>, actorName: string): LegerConfig {
+    const data = readAll();
+    const next = sanitizeLegerConfig({
+      ...input,
+      updatedAt: new Date().toISOString(),
+      updatedBy: cleanStr(actorName, 120) || 'Operator',
+    });
+    data.legerConfig = next;
+    writeAllAtomic(data);
+    return next;
+  }
+
+  function listRaporImportBatches(filters?: {
+    academicYear?: string;
+    semester?: string;
+    rombel?: string;
+  }): RaporImportBatchRecord[] {
+    const data = readAll();
+    const ay = cleanStr(filters?.academicYear, 40);
+    const sem = cleanStr(filters?.semester, 20);
+    const rombelKey = cleanStr(filters?.rombel, 80).toLowerCase();
+    return (data.raporImportHistory || [])
+      .filter((b) => {
+        if (ay && b.academicYear !== ay) return false;
+        if (sem && b.semester !== sem) return false;
+        if (rombelKey && b.rombel.trim().toLowerCase() !== rombelKey) return false;
+        return true;
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  function getRaporImportBatchById(id: string): RaporImportBatchRecord | null {
+    const batchId = cleanStr(id, 128);
+    if (!batchId) return null;
+    return (readAll().raporImportHistory || []).find((b) => b.id === batchId) || null;
+  }
+
+  function commitRaporImportBatch(params: {
+    fileName: string;
+    academicYear: string;
+    semester: SchoolSemester;
+    rombel: string;
+    conflictMode: RaporImportConflictMode;
+    actorName: string;
+    actorUsername: string;
+    items: Array<{
+      rowIndex: number;
+      excelRowNumber: number;
+      studentId: string | null;
+      namaSiswa: string;
+      nisn: string;
+      nis: string;
+      rombel: string;
+      scores: Record<string, number | null>;
+      attendance: RaporAttendanceSnapshot;
+      extracurriculars: Record<string, string>;
+      errorReason?: string;
+    }>;
+  }): RaporImportBatchRecord {
+    const data = readAll();
+    const config = data.legerConfig || cloneDefaultLegerConfig();
+    const academicYear = cleanStr(params.academicYear, 40) || '2026/2027';
+    const semester = sanitizeSemester(params.semester);
+    const defaultRombel = cleanStr(params.rombel, 80);
+    const conflictMode: RaporImportConflictMode =
+      params.conflictMode === 'UPDATE_EXISTING' || params.conflictMode === 'SKIP_EXISTING'
+        ? params.conflictMode
+        : 'ADD_NEW';
+
+    const nowIso = new Date().toISOString();
+    const batchId = `imp_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`;
+    const actorName = cleanStr(params.actorName, 120) || 'Operator';
+    const actorUsername = cleanStr(params.actorUsername, 80) || 'operator';
+
+    const subjectMetaByKey = new Map(config.subjects.map((s) => [s.key, s]));
+    const ekskulMetaByKey = new Map(config.extracurriculars.map((e) => [e.key, e]));
+
+    const previousSnapshots: RaporImportSnapshotEntry[] = [];
+    const snapshottedStudentIds = new Set<string>();
+    const results: RaporImportResultRow[] = [];
+
+    let addedCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    let totalScoresImported = 0;
+
+    for (const item of params.items) {
+      const cleanScores: Record<string, number | null> = {};
+      let rowScoreCount = 0;
+      for (const [key, val] of Object.entries(item.scores || {})) {
+        if (val === null || val === undefined) {
+          cleanScores[key] = null;
+        } else {
+          const n = Number(val);
+          if (Number.isFinite(n)) {
+            cleanScores[key] = Math.round(n * 10) / 10;
+            rowScoreCount++;
+          } else {
+            cleanScores[key] = null;
+          }
+        }
+      }
+
+      const cleanAtt: RaporAttendanceSnapshot = {
+        sakit:
+          item.attendance?.sakit !== null &&
+          item.attendance?.sakit !== undefined &&
+          Number.isFinite(Number(item.attendance.sakit))
+            ? Math.max(0, Math.floor(Number(item.attendance.sakit)))
+            : null,
+        izin:
+          item.attendance?.izin !== null &&
+          item.attendance?.izin !== undefined &&
+          Number.isFinite(Number(item.attendance.izin))
+            ? Math.max(0, Math.floor(Number(item.attendance.izin)))
+            : null,
+        alpa:
+          item.attendance?.alpa !== null &&
+          item.attendance?.alpa !== undefined &&
+          Number.isFinite(Number(item.attendance.alpa))
+            ? Math.max(0, Math.floor(Number(item.attendance.alpa)))
+            : null,
+      };
+
+      const cleanEkskul: Record<string, string> = {};
+      for (const [k, v] of Object.entries(item.extracurriculars || {})) {
+        const up = cleanStr(v, 10).toUpperCase();
+        if (up) cleanEkskul[k] = up;
+      }
+
+      const targetRombel = cleanStr(item.rombel, 80) || defaultRombel;
+      const isGuruBlock =
+        Boolean(item.errorReason) &&
+        /bukan kelas binaan/i.test(item.errorReason || '');
+      const hasAnyData =
+        rowScoreCount > 0 ||
+        cleanAtt.sakit !== null ||
+        cleanAtt.izin !== null ||
+        cleanAtt.alpa !== null ||
+        Object.keys(cleanEkskul).length > 0;
+      const cleanNama = cleanStr(item.namaSiswa, 160);
+      const cleanNisn = cleanStr(item.nisn, 30);
+      const cleanNis = cleanStr(item.nis, 30);
+
+      // If student is not found in DB (or has name mismatch) and has a real name + data,
+      // STILL save into raporEntries as an INVALID entry so grades aren't lost and operator is prompted to update DB.
+      if (item.errorReason || !item.studentId) {
+        const canSaveAsInvalid =
+          !isGuruBlock &&
+          Boolean(cleanNama) &&
+          !isLegerLegendRowText(cleanNama) &&
+          (hasAnyData || Boolean(cleanNisn) || Boolean(cleanNis));
+
+        if (canSaveAsInvalid) {
+          const invalidStudentId = item.studentId
+            ? item.studentId
+            : buildUnlinkedStudentId({
+                namaSiswa: cleanNama,
+                nisn: cleanNisn,
+                nis: cleanNis,
+                rombel: targetRombel,
+              });
+          const invalidMsg = item.studentId
+            ? cleanStr(item.errorReason || `Data ${cleanNama} bermasalah, silahkan periksa database.`, 260)
+            : `Nama ${cleanNama} tidak ada dalam database, silahkan update database`;
+
+          const subjectsArr: RaporSubjectScore[] = [];
+          for (const [k, score] of Object.entries(cleanScores)) {
+            if (score === null) continue;
+            const meta = subjectMetaByKey.get(k);
+            subjectsArr.push({
+              subjectKey: k,
+              subjectCode: meta?.code || k,
+              subjectName: meta?.label || k,
+              teacherId: '',
+              formativeScore: null,
+              summativeScore: score,
+              finalScore: score,
+              predicate: computePredicate(score),
+              competencyDesc: '',
+            });
+          }
+          const ekskulArr: RaporExtracurricularScore[] = Object.entries(cleanEkskul).map(
+            ([k, pred]) => ({
+              key: k,
+              name: ekskulMetaByKey.get(k)?.label || k,
+              predicate: pred,
+            })
+          );
+          const attSnap =
+            cleanAtt.sakit !== null || cleanAtt.izin !== null || cleanAtt.alpa !== null
+              ? cleanAtt
+              : undefined;
+
+          // Do not overwrite an existing VALID record with a mismatched-name row
+          const exInvalidIdx = data.raporEntries.findIndex(
+            (r) =>
+              r.studentId === invalidStudentId &&
+              r.academicYear === academicYear &&
+              r.semester === semester
+          );
+          const exRecord = exInvalidIdx >= 0 ? data.raporEntries[exInvalidIdx] : null;
+          if (!exRecord || exRecord.validationStatus === 'INVALID' || isUnlinkedStudentId(invalidStudentId)) {
+            const invalidRecord: StudentRaporRecord = {
+              id: exRecord ? exRecord.id : `rpr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`,
+              studentId: invalidStudentId,
+              academicYear,
+              semester,
+              rombel: targetRombel || exRecord?.rombel || '',
+              subjects: subjectsArr,
+              ...(attSnap ? { attendanceSnapshot: attSnap } : {}),
+              ...(ekskulArr.length > 0 ? { extracurricularScores: ekskulArr } : {}),
+              importBatchId: batchId,
+              validationStatus: 'INVALID',
+              validationMessage: invalidMsg,
+              unmatchedStudent: {
+                namaSiswa: cleanNama,
+                nisn: cleanNisn,
+                nis: cleanNis,
+                rombel: targetRombel || exRecord?.rombel || '',
+              },
+              kokurikulerNote: exRecord?.kokurikulerNote || '',
+              homeroomNote: exRecord?.homeroomNote || '',
+              promotionStatus: exRecord?.promotionStatus || 'BELUM_DITETAPKAN',
+              updatedBy: actorName,
+              updatedAt: nowIso,
+            };
+            if (exInvalidIdx >= 0) {
+              data.raporEntries[exInvalidIdx] = invalidRecord;
+            } else {
+              data.raporEntries.push(invalidRecord);
+            }
+          }
+          totalScoresImported += rowScoreCount;
+        }
+
+        failedCount++;
+        results.push({
+          rowIndex: item.rowIndex,
+          excelRowNumber: item.excelRowNumber,
+          studentId: item.studentId,
+          namaSiswa: cleanNama,
+          nisn: cleanNisn,
+          nis: cleanNis,
+          rombel: targetRombel,
+          outcome: 'FAILED',
+          reason: canSaveAsInvalid
+            ? `Dimasukkan sebagai INVALID — Nama ${cleanNama} tidak ada dalam database, silahkan update database.`
+            : cleanStr(item.errorReason || 'Siswa tidak ditemukan di database.', 260),
+          scoreCount: rowScoreCount,
+          scores: cleanScores,
+          attendance: cleanAtt,
+          extracurriculars: cleanEkskul,
+        });
+        continue;
+      }
+
+      const studentId = item.studentId;
+      const existingIdx = data.raporEntries.findIndex(
+        (r) =>
+          r.studentId === studentId &&
+          r.academicYear === academicYear &&
+          r.semester === semester
+      );
+      const existing = existingIdx >= 0 ? data.raporEntries[existingIdx] : null;
+
+      if (existing && (conflictMode === 'ADD_NEW' || conflictMode === 'SKIP_EXISTING')) {
+        skippedCount++;
+        results.push({
+          rowIndex: item.rowIndex,
+          excelRowNumber: item.excelRowNumber,
+          studentId,
+          namaSiswa: cleanStr(item.namaSiswa, 160),
+          nisn: cleanStr(item.nisn, 30),
+          nis: cleanStr(item.nis, 30),
+          rombel: targetRombel,
+          outcome: 'SKIPPED',
+          reason:
+            conflictMode === 'ADD_NEW'
+              ? 'Nilai sudah ada (mode: Tambahkan data baru saja).'
+              : 'Dilewati karena data siswa sudah ada pada periode ini.',
+          scoreCount: 0,
+          scores: cleanScores,
+          attendance: cleanAtt,
+          extracurriculars: cleanEkskul,
+        });
+        continue;
+      }
+
+      // Snapshot prior record once per student before mutation for rollback
+      if (!snapshottedStudentIds.has(studentId)) {
+        snapshottedStudentIds.add(studentId);
+        previousSnapshots.push({
+          studentId,
+          academicYear,
+          semester,
+          previousRecord: existing ? JSON.parse(JSON.stringify(existing)) : null,
+        });
+      }
+
+      // Build merged subjects array (preserving non-imported subjects and never turning blank into 0)
+      const mergedSubjects: RaporSubjectScore[] = existing
+        ? existing.subjects.map((s) => ({ ...s }))
+        : [];
+
+      for (const [key, score] of Object.entries(cleanScores)) {
+        const meta = subjectMetaByKey.get(key);
+        const subjectLabel = meta?.label || key;
+        const subjectCode = meta?.code || key;
+
+        // Match by subjectKey first (prevents duplicate 'BI' collision!), then by subjectName if legacy entry
+        let sIdx = mergedSubjects.findIndex(
+          (s) => s.subjectKey && s.subjectKey.toUpperCase() === key.toUpperCase()
+        );
+        if (sIdx < 0) {
+          sIdx = mergedSubjects.findIndex(
+            (s) =>
+              !s.subjectKey &&
+              s.subjectName.trim().toLowerCase() === subjectLabel.trim().toLowerCase()
+          );
+        }
+
+        if (score === null) {
+          // Blank cell: NEVER coerce to 0! If updating, leave existing untouched.
+          continue;
+        }
+
+        const pred = computePredicate(score);
+        if (sIdx >= 0) {
+          mergedSubjects[sIdx] = {
+            ...mergedSubjects[sIdx],
+            subjectKey: key,
+            subjectCode,
+            subjectName: mergedSubjects[sIdx].subjectName || subjectLabel,
+            finalScore: score,
+            summativeScore:
+              mergedSubjects[sIdx].summativeScore === null
+                ? score
+                : mergedSubjects[sIdx].summativeScore,
+            predicate: pred,
+          };
+        } else {
+          mergedSubjects.push({
+            subjectKey: key,
+            subjectCode,
+            subjectName: subjectLabel,
+            teacherId: '',
+            formativeScore: null,
+            summativeScore: score,
+            finalScore: score,
+            predicate: pred,
+            competencyDesc: '',
+          });
+        }
+      }
+
+      const hasAnyAtt =
+        cleanAtt.sakit !== null || cleanAtt.izin !== null || cleanAtt.alpa !== null;
+      const mergedAttendance: RaporAttendanceSnapshot | undefined = hasAnyAtt
+        ? {
+            sakit: cleanAtt.sakit ?? existing?.attendanceSnapshot?.sakit ?? null,
+            izin: cleanAtt.izin ?? existing?.attendanceSnapshot?.izin ?? null,
+            alpa: cleanAtt.alpa ?? existing?.attendanceSnapshot?.alpa ?? null,
+          }
+        : existing?.attendanceSnapshot;
+
+      const ekskulMap = new Map<string, RaporExtracurricularScore>();
+      if (existing?.extracurricularScores) {
+        for (const e of existing.extracurricularScores) {
+          ekskulMap.set((e.key || e.name).toUpperCase(), { ...e });
+        }
+      }
+      for (const [k, pred] of Object.entries(cleanEkskul)) {
+        const meta = ekskulMetaByKey.get(k);
+        ekskulMap.set(k.toUpperCase(), {
+          key: k,
+          name: meta?.label || k,
+          predicate: pred,
+        });
+      }
+      const mergedEkskul = Array.from(ekskulMap.values());
+
+      const nextRecord: StudentRaporRecord = {
+        id: existing
+          ? existing.id
+          : `rpr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`,
+        studentId,
+        academicYear,
+        semester,
+        rombel: targetRombel || existing?.rombel || '',
+        subjects: mergedSubjects,
+        ...(mergedAttendance ? { attendanceSnapshot: mergedAttendance } : {}),
+        ...(mergedEkskul.length > 0 ? { extracurricularScores: mergedEkskul } : {}),
+        importBatchId: batchId,
+        kokurikulerNote: existing?.kokurikulerNote || '',
+        homeroomNote: existing?.homeroomNote || '',
+        promotionStatus: existing?.promotionStatus || 'BELUM_DITETAPKAN',
+        updatedBy: actorName,
+        updatedAt: nowIso,
+      };
+
+      if (existingIdx >= 0) {
+        data.raporEntries[existingIdx] = nextRecord;
+        updatedCount++;
+        results.push({
+          rowIndex: item.rowIndex,
+          excelRowNumber: item.excelRowNumber,
+          studentId,
+          namaSiswa: cleanStr(item.namaSiswa, 160),
+          nisn: cleanStr(item.nisn, 30),
+          nis: cleanStr(item.nis, 30),
+          rombel: nextRecord.rombel,
+          outcome: 'UPDATED',
+          reason: `Nilai diperbarui (${rowScoreCount} nilai mapel).`,
+          scoreCount: rowScoreCount,
+          scores: cleanScores,
+          attendance: cleanAtt,
+          extracurriculars: cleanEkskul,
+        });
+      } else {
+        data.raporEntries.push(nextRecord);
+        addedCount++;
+        results.push({
+          rowIndex: item.rowIndex,
+          excelRowNumber: item.excelRowNumber,
+          studentId,
+          namaSiswa: cleanStr(item.namaSiswa, 160),
+          nisn: cleanStr(item.nisn, 30),
+          nis: cleanStr(item.nis, 30),
+          rombel: nextRecord.rombel,
+          outcome: 'ADDED',
+          reason: `Data baru ditambahkan (${rowScoreCount} nilai mapel).`,
+          scoreCount: rowScoreCount,
+          scores: cleanScores,
+          attendance: cleanAtt,
+          extracurriculars: cleanEkskul,
+        });
+      }
+      totalScoresImported += rowScoreCount;
+    }
+
+    const batch: RaporImportBatchRecord = {
+      id: batchId,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      fileName: cleanStr(params.fileName, 180) || 'leger-nilai.xlsx',
+      academicYear,
+      semester,
+      rombel: defaultRombel || 'Multi-Kelas',
+      conflictMode,
+      actorName,
+      actorUsername,
+      totalStudents: params.items.length,
+      addedCount,
+      updatedCount,
+      skippedCount,
+      failedCount,
+      successCount: addedCount + updatedCount,
+      totalScoresImported,
+      status: 'SELESAI',
+      rolledBackAt: null,
+      rolledBackBy: null,
+      results,
+      previousSnapshots,
+    };
+
+    const history = Array.isArray(data.raporImportHistory)
+      ? data.raporImportHistory
+      : [];
+    // Keep up to 1000 latest import batches (27+ years of 18 classes x 2 semesters)
+    data.raporImportHistory = [batch, ...history].slice(0, 1000);
+    writeAllAtomic(data);
+    return batch;
+  }
+
+  function rollbackRaporImportBatch(
+    batchId: string,
+    actorName: string
+  ): { batch: RaporImportBatchRecord; restoredCount: number; removedCount: number; skippedDueToLaterEdit: number } {
+    const data = readAll();
+    const history = Array.isArray(data.raporImportHistory)
+      ? data.raporImportHistory
+      : [];
+    const idx = history.findIndex((b) => b.id === batchId);
+    if (idx === -1) {
+      throw new AcademicStoreError(404, 'Riwayat import tidak ditemukan.');
+    }
+    const batch = history[idx];
+    if (batch.status === 'DIBATALKAN') {
+      throw new AcademicStoreError(400, 'Import ini sudah pernah dibatalkan sebelumnya.');
+    }
+
+    let restoredCount = 0;
+    let removedCount = 0;
+    let skippedDueToLaterEdit = 0;
+
+    for (const snap of batch.previousSnapshots || []) {
+      const rIdx = data.raporEntries.findIndex(
+        (r) =>
+          r.studentId === snap.studentId &&
+          r.academicYear === snap.academicYear &&
+          r.semester === snap.semester
+      );
+      if (rIdx >= 0) {
+        const cur = data.raporEntries[rIdx];
+        // Safety check: do not overwrite if a later batch or manual edit modified this record
+        if (cur.importBatchId !== batch.id || cur.updatedAt !== batch.createdAt) {
+          skippedDueToLaterEdit++;
+          continue;
+        }
+        if (snap.previousRecord) {
+          data.raporEntries[rIdx] = snap.previousRecord;
+          restoredCount++;
+        } else {
+          data.raporEntries.splice(rIdx, 1);
+          removedCount++;
+        }
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatedBatch: RaporImportBatchRecord = {
+      ...batch,
+      status: 'DIBATALKAN',
+      rolledBackAt: nowIso,
+      rolledBackBy: cleanStr(actorName, 120) || 'Operator',
+      updatedAt: nowIso,
+    };
+    history[idx] = updatedBatch;
+    data.raporImportHistory = history;
+    writeAllAtomic(data);
+    return {
+      batch: updatedBatch,
+      restoredCount,
+      removedCount,
+      skippedDueToLaterEdit,
+    };
   }
 
   // --- Teaching Journals (Jurnal Mengajar Harian) ---
@@ -1448,14 +2261,314 @@ export function createAcademicStore(storageDir: string) {
       dailyGradebooks: mergeById(current.dailyGradebooks || [], incoming.dailyGradebooks),
       questionBank: mergeById(current.questionBank || [], incoming.questionBank),
       teacherPortfolios: mergeById(current.teacherPortfolios || [], incoming.teacherPortfolios),
+      raporImportHistory: sanitizeRaporImportHistory(
+        mergeById(current.raporImportHistory || [], incoming.raporImportHistory)
+      ).history,
+      legerConfig:
+        incoming.legerConfig &&
+        (incoming.legerConfig.updatedAt || '') > (current.legerConfig?.updatedAt || '')
+          ? sanitizeLegerConfig(incoming.legerConfig)
+          : current.legerConfig || cloneDefaultLegerConfig(),
     };
-    if (restored > 0 || updated > 0) {
+    if (
+      restored > 0 ||
+      updated > 0 ||
+      (incoming.legerConfig &&
+        (incoming.legerConfig.updatedAt || '') > (current.legerConfig?.updatedAt || ''))
+    ) {
       writeAllAtomic(next);
     }
     return { restored, updated };
   }
 
+  function listAvailableAcademicYears(defaultYear?: string): string[] {
+    const data = readAll();
+    const set = new Set<string>();
+    const add = (val: unknown) => {
+      if (typeof val !== 'string') return;
+      const trimmed = val.trim();
+      if (/^\d{4}\/\d{4}$/.test(trimmed)) set.add(trimmed);
+    };
+    add(defaultYear);
+    for (const r of data.raporEntries || []) add(r.academicYear);
+    for (const h of data.raporImportHistory || []) add(h.academicYear);
+    for (const a of data.teachingAssignments || []) add(a.academicYear);
+    for (const j of data.teachingJournals || []) add(j.academicYear);
+    for (const g of data.dailyGradebooks || []) add(g.academicYear);
+    if (set.size === 0) {
+      set.add('2026/2027');
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a, 'id', { numeric: true }));
+  }
+
+  function deleteRaporEntry(params: {
+    studentId: string;
+    academicYear: string;
+    semester: SchoolSemester;
+  }): boolean {
+    const data = readAll();
+    const ay = cleanStr(params.academicYear, 40);
+    const sem = sanitizeSemester(params.semester);
+    const idx = data.raporEntries.findIndex(
+      (r) => r.studentId === params.studentId && r.academicYear === ay && r.semester === sem
+    );
+    if (idx === -1) return false;
+    data.raporEntries.splice(idx, 1);
+    writeAllAtomic(data);
+    return true;
+  }
+
+  function deleteRaporEntriesBulk(params: {
+    academicYear: string;
+    semester: SchoolSemester;
+    rombel?: string;
+    includeHistory?: boolean;
+  }): { deletedEntriesCount: number; deletedHistoryCount: number } {
+    const data = readAll();
+    const ay = cleanStr(params.academicYear, 40);
+    const sem = sanitizeSemester(params.semester);
+    const rombelRaw = cleanStr(params.rombel, 80);
+    const isAll = !rombelRaw || rombelRaw.toUpperCase() === 'ALL';
+    const normRombel = (v: string) =>
+      (v || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    const targetNorm = normRombel(rombelRaw);
+
+    const beforeEntries = data.raporEntries.length;
+    data.raporEntries = data.raporEntries.filter((r) => {
+      if (r.academicYear !== ay || r.semester !== sem) return true;
+      if (isAll) return false;
+      const entryRombel = normRombel(r.unmatchedStudent?.rombel || r.rombel || '');
+      return entryRombel !== targetNorm;
+    });
+    const deletedEntriesCount = beforeEntries - data.raporEntries.length;
+
+    let deletedHistoryCount = 0;
+    if (params.includeHistory) {
+      const history = Array.isArray(data.raporImportHistory) ? data.raporImportHistory : [];
+      const beforeHist = history.length;
+      data.raporImportHistory = history.filter((h) => {
+        if (h.academicYear !== ay || h.semester !== sem) return true;
+        if (isAll) return false;
+        return normRombel(h.rombel || '') !== targetNorm;
+      });
+      deletedHistoryCount = beforeHist - data.raporImportHistory.length;
+    }
+
+    if (deletedEntriesCount > 0 || deletedHistoryCount > 0) {
+      writeAllAtomic(data);
+    }
+    return { deletedEntriesCount, deletedHistoryCount };
+  }
+
+  function deleteRaporImportBatch(batchId: string): boolean {
+    const data = readAll();
+    const history = Array.isArray(data.raporImportHistory) ? data.raporImportHistory : [];
+    const idx = history.findIndex((b) => b.id === batchId);
+    if (idx === -1) return false;
+    history.splice(idx, 1);
+    data.raporImportHistory = history;
+    writeAllAtomic(data);
+    return true;
+  }
+
+  function recoverUnmatchedFromHistory(): { recoveredCount: number } {
+    const data = readAll();
+    const config = data.legerConfig || cloneDefaultLegerConfig();
+    const subjectMetaByKey = new Map(config.subjects.map((s) => [s.key, s]));
+    const ekskulMetaByKey = new Map(config.extracurriculars.map((e) => [e.key, e]));
+    let recoveredCount = 0;
+
+    for (const batch of data.raporImportHistory || []) {
+      if (batch.status === 'DIBATALKAN') continue;
+      for (const r of batch.results || []) {
+        if (r.outcome !== 'FAILED' || r.studentId) continue;
+        const nama = cleanStr(r.namaSiswa, 160);
+        if (!nama || isLegerLegendRowText(nama)) continue;
+        const hasScores = Object.values(r.scores || {}).some((v) => v !== null && v !== undefined);
+        const hasAtt =
+          r.attendance &&
+          (r.attendance.sakit !== null || r.attendance.izin !== null || r.attendance.alpa !== null);
+        const hasEks = Object.values(r.extracurriculars || {}).some((v) => Boolean(v));
+        if (!hasScores && !hasAtt && !hasEks && !r.nisn && !r.nis) continue;
+
+        const invalidStudentId = buildUnlinkedStudentId({
+          namaSiswa: nama,
+          nisn: r.nisn,
+          nis: r.nis,
+          rombel: r.rombel || batch.rombel,
+        });
+        const exists = data.raporEntries.some(
+          (e) =>
+            e.studentId === invalidStudentId &&
+            e.academicYear === batch.academicYear &&
+            e.semester === batch.semester
+        );
+        if (exists) continue;
+
+        const subjectsArr: RaporSubjectScore[] = [];
+        for (const [k, score] of Object.entries(r.scores || {})) {
+          if (score === null || score === undefined) continue;
+          const num = Number(score);
+          if (!Number.isFinite(num)) continue;
+          const meta = subjectMetaByKey.get(k);
+          subjectsArr.push({
+            subjectKey: k,
+            subjectCode: meta?.code || k,
+            subjectName: meta?.label || k,
+            teacherId: '',
+            formativeScore: null,
+            summativeScore: num,
+            finalScore: num,
+            predicate: computePredicate(num),
+            competencyDesc: '',
+          });
+        }
+        const ekskulArr: RaporExtracurricularScore[] = Object.entries(r.extracurriculars || {})
+          .filter(([, pred]) => Boolean(pred))
+          .map(([k, pred]) => ({
+            key: k,
+            name: ekskulMetaByKey.get(k)?.label || k,
+            predicate: String(pred).toUpperCase(),
+          }));
+
+        data.raporEntries.push({
+          id: `rpr_${crypto.randomUUID().replace(/-/g, '').slice(0, 14)}`,
+          studentId: invalidStudentId,
+          academicYear: batch.academicYear,
+          semester: batch.semester,
+          rombel: r.rombel || batch.rombel,
+          subjects: subjectsArr,
+          ...(hasAtt ? { attendanceSnapshot: r.attendance } : {}),
+          ...(ekskulArr.length > 0 ? { extracurricularScores: ekskulArr } : {}),
+          importBatchId: batch.id,
+          validationStatus: 'INVALID',
+          validationMessage: `Nama ${nama} tidak ada dalam database, silahkan update database`,
+          unmatchedStudent: {
+            namaSiswa: nama,
+            nisn: r.nisn || '',
+            nis: r.nis || '',
+            rombel: r.rombel || batch.rombel,
+          },
+          kokurikulerNote: '',
+          homeroomNote: '',
+          promotionStatus: 'BELUM_DITETAPKAN',
+          updatedBy: batch.actorName || 'System',
+          updatedAt: batch.updatedAt || new Date().toISOString(),
+        });
+        recoveredCount += 1;
+      }
+    }
+
+    if (recoveredCount > 0) {
+      writeAllAtomic(data);
+    }
+    return { recoveredCount };
+  }
+
+  function reconcileUnlinkedRaporEntries(
+    activeStudents: Array<{
+      id: string;
+      nama: string;
+      nisn: string;
+      nipd: string;
+      rombelSaatIni: string;
+    }>
+  ): { relinkedCount: number } {
+    const data = readAll();
+    const unlinked = data.raporEntries.filter(
+      (r) => isUnlinkedStudentId(r.studentId) && r.unmatchedStudent
+    );
+    if (unlinked.length === 0) return { relinkedCount: 0 };
+
+    const byNisn = new Map<string, (typeof activeStudents)[number]>();
+    const byNisnPad = new Map<string, (typeof activeStudents)[number]>();
+    const byNipd = new Map<string, (typeof activeStudents)[number]>();
+    const byName = new Map<string, Array<(typeof activeStudents)[number]>>();
+
+    const normName = (v: string) =>
+      (v || '').trim().toUpperCase().replace(/[^A-Z0-9\s]/g, '').replace(/\s+/g, ' ');
+
+    for (const s of activeStudents) {
+      const nisn = (s.nisn || '').trim();
+      const nipd = (s.nipd || '').trim();
+      if (nisn) {
+        byNisn.set(nisn, s);
+        if (/^\d{8,10}$/.test(nisn)) byNisnPad.set(nisn.padStart(10, '0'), s);
+      }
+      if (nipd) byNipd.set(nipd, s);
+      const nk = normName(s.nama);
+      if (nk) {
+        const list = byName.get(nk) || [];
+        list.push(s);
+        byName.set(nk, list);
+      }
+    }
+
+    let relinkedCount = 0;
+    const nextEntries: StudentRaporRecord[] = [];
+    for (const entry of data.raporEntries) {
+      if (!isUnlinkedStudentId(entry.studentId) || !entry.unmatchedStudent) {
+        nextEntries.push(entry);
+        continue;
+      }
+      const u = entry.unmatchedStudent;
+      const nisnClean = (u.nisn || '').trim();
+      const nipdClean = (u.nis || '').trim();
+      const nameKey = normName(u.namaSiswa);
+      let matched =
+        (nisnClean && byNisn.get(nisnClean)) ||
+        (nisnClean && /^\d{8,10}$/.test(nisnClean) && byNisnPad.get(nisnClean.padStart(10, '0'))) ||
+        (nipdClean && byNipd.get(nipdClean)) ||
+        null;
+      if (!matched && nameKey) {
+        const candidates = byName.get(nameKey) || [];
+        if (candidates.length === 1) matched = candidates[0];
+      }
+
+      if (!matched) {
+        nextEntries.push(entry);
+        continue;
+      }
+
+      // Matched! Check if a valid record already exists for this student+year+semester
+      const alreadyExists = data.raporEntries.some(
+        (other) =>
+          other.id !== entry.id &&
+          other.studentId === matched!.id &&
+          other.academicYear === entry.academicYear &&
+          other.semester === entry.semester
+      );
+      if (alreadyExists) {
+        // Drop redundant invalid entry because student already has a synced record
+        relinkedCount += 1;
+        continue;
+      }
+      nextEntries.push({
+        ...entry,
+        studentId: matched.id,
+        rombel: matched.rombelSaatIni || entry.rombel,
+        validationStatus: 'VALID',
+        validationMessage: undefined,
+        unmatchedStudent: undefined,
+        updatedAt: new Date().toISOString(),
+      });
+      relinkedCount += 1;
+    }
+
+    if (relinkedCount > 0) {
+      data.raporEntries = nextEntries;
+      writeAllAtomic(data);
+    }
+    return { relinkedCount };
+  }
+
   return {
+    listAvailableAcademicYears,
+    deleteRaporEntry,
+    deleteRaporEntriesBulk,
+    deleteRaporImportBatch,
+    recoverUnmatchedFromHistory,
+    reconcileUnlinkedRaporEntries,
     listTeachingAssignments,
     createTeachingAssignment,
     updateTeachingAssignment,
@@ -1471,6 +2584,12 @@ export function createAcademicStore(storageDir: string) {
     deleteSchedule,
     listRaporEntries,
     upsertRaporEntry,
+    getLegerConfig,
+    saveLegerConfig,
+    listRaporImportBatches,
+    getRaporImportBatchById,
+    commitRaporImportBatch,
+    rollbackRaporImportBatch,
     listTeachingJournals,
     getTeachingJournalById,
     createTeachingJournal,
@@ -1493,5 +2612,6 @@ export function createAcademicStore(storageDir: string) {
     deleteTeacherPortfolio,
     getSnapshot,
     restoreFromCloud,
+    compactRaporImportHistory,
   };
 }

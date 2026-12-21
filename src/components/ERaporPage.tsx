@@ -8,22 +8,29 @@ import {
   FileSpreadsheet,
   Loader2,
   Plus,
+  Printer,
+  Table2,
   Trash2,
+  Upload,
 } from 'lucide-react';
-import type {
-  RaporPromotionStatus,
-  RaporSubjectScore,
-  StudentRaporLiveRow,
+import {
+  DEFAULT_LEGER_CONFIG,
+  type LegerConfig,
+  type RaporPromotionStatus,
+  type RaporSubjectScore,
+  type StudentRaporLiveRow,
 } from '../types/academic';
 import type { SchoolSemester } from '../types/settings';
-import { fetchRaporList, saveStudentRapor } from '../lib/academicApi';
+import { fetchLegerConfig, fetchRaporList, saveStudentRapor } from '../lib/academicApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface ERaporPageProps {
   onBack: () => void;
   canEdit?: boolean;
+  onOpenImportLeger?: () => void;
 }
 
 const DEFAULT_SUBJECTS = [
@@ -67,7 +74,10 @@ function createSubjectRow(subjectName: string): RaporSubjectScore {
 export const ERaporPage: React.FC<ERaporPageProps> = ({
   onBack,
   canEdit = true,
+  onOpenImportLeger,
 }) => {
+  const [viewMode, setViewMode] = useState<'daftar' | 'leger'>('daftar');
+  const [legerConfig, setLegerConfig] = useState<LegerConfig>(DEFAULT_LEGER_CONFIG);
   const [rows, setRows] = useState<StudentRaporLiveRow[]>([]);
   const [rombels, setRombels] = useState<string[]>([]);
   const [selectedRombel, setSelectedRombel] = useState('');
@@ -99,6 +109,9 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
           setSchoolName(s.identity.schoolName.trim());
         }
       })
+      .catch(() => {});
+    fetchLegerConfig()
+      .then((cfg) => setLegerConfig(cfg))
       .catch(() => {});
   }, []);
 
@@ -213,25 +226,69 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
     }
   };
 
+  const enabledLegerSubjects = legerConfig.subjects.filter((s) => s.enabled);
+  const enabledLegerEkskuls = legerConfig.extracurriculars.filter((e) => e.enabled);
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5 print:hidden">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 print:hidden">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#D4DCD0] bg-white text-xs font-bold text-[#1B3429] hover:bg-[#EAF1E8] cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Kembali</span>
           </button>
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
-              e-Rapor & Penilaian Siswa
+            <h1 className="text-base sm:text-lg font-extrabold text-[#1B3429] truncate">
+              e-Rapor & Leger Nilai Siswa
             </h1>
           </div>
         </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {viewMode === 'leger' && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D4DCD0] bg-white text-xs font-bold text-[#1B3429] hover:bg-[#EAF1E8] cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Cetak Leger</span>
+            </button>
+          )}
+          {onOpenImportLeger && (
+            <button
+              type="button"
+              onClick={onOpenImportLeger}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#2F5597] hover:bg-[#234177] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import Leger Excel</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      <SubmenuTabs<'daftar' | 'leger'>
+        ariaLabel="Tampilan e-Rapor"
+        activeId={viewMode}
+        onChange={setViewMode}
+        items={[
+          {
+            id: 'daftar',
+            label: 'Daftar Rapor Siswa',
+            count: rows.length,
+            icon: <FileSpreadsheet className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'leger',
+            label: 'Tampilan Leger Nilai',
+            icon: <Table2 className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700 flex items-center gap-2">
@@ -291,7 +348,7 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
         </div>
       </div>
 
-      {/* Students Table */}
+      {/* Students Table / Leger View */}
       <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">
         {loading ? (
           <div className="p-8 flex items-center justify-center gap-2 text-xs text-slate-500">
@@ -307,6 +364,148 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
             <p className="text-xs text-slate-500">
               Pilih rombel yang memiliki siswa aktif untuk mengisi nilai rapor.
             </p>
+          </div>
+        ) : viewMode === 'leger' ? (
+          <div className="p-3 sm:p-4 space-y-3">
+            <div className="text-xs space-y-0.5 text-slate-800">
+              <div className="font-extrabold text-sm uppercase">
+                LEGER NILAI RAPOR SISWA TAHUN PELAJARAN {academicYear} {semester.toUpperCase()}
+              </div>
+              <div>
+                SEKOLAH : <span className="font-bold">{schoolName || 'SD NEGERI'}</span>
+              </div>
+              <div>
+                Kelas : <span className="font-bold">{selectedRombel || '-'}</span>
+              </div>
+            </div>
+            <div className="overflow-x-auto border border-slate-300 rounded-lg">
+              <table className="w-full border-collapse text-[11px]">
+                <thead>
+                  <tr className="bg-[#3B6EB5] text-white font-bold text-center">
+                    <th rowSpan={2} className="border border-slate-400/70 px-1.5 py-2 w-9">
+                      NO
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="border border-slate-400/70 px-2.5 py-2 min-w-[190px] text-left"
+                    >
+                      NAMA SISWA
+                    </th>
+                    <th rowSpan={2} className="border border-slate-400/70 px-2 py-2 min-w-[96px]">
+                      NISN
+                    </th>
+                    <th rowSpan={2} className="border border-slate-400/70 px-2 py-2 min-w-[88px]">
+                      NIS
+                    </th>
+                    <th
+                      colSpan={enabledLegerSubjects.length}
+                      className="border border-slate-400/70 px-2 py-1.5 bg-[#2F5597]"
+                    >
+                      MATA PELAJARAN
+                    </th>
+                    <th colSpan={3} className="border border-slate-400/70 px-2 py-1.5 bg-[#2F5597]">
+                      Ketidakhadiran
+                    </th>
+                    <th
+                      colSpan={enabledLegerEkskuls.length}
+                      className="border border-slate-400/70 px-2 py-1.5 bg-[#2F5597]"
+                    >
+                      Ekstra Kurikuler
+                    </th>
+                  </tr>
+                  <tr className="bg-[#4F81BD] text-white font-bold text-center">
+                    {enabledLegerSubjects.map((s) => (
+                      <th
+                        key={s.key}
+                        title={s.label}
+                        className="border border-slate-400/70 px-1.5 py-1.5 min-w-[48px]"
+                      >
+                        {s.code}
+                      </th>
+                    ))}
+                    <th className="border border-slate-400/70 px-1 py-1.5 min-w-[40px]">Sakit</th>
+                    <th className="border border-slate-400/70 px-1 py-1.5 min-w-[40px]">Izin</th>
+                    <th className="border border-slate-400/70 px-1 py-1.5 min-w-[40px]">Alpa</th>
+                    {enabledLegerEkskuls.map((e) => (
+                      <th key={e.key} className="border border-slate-400/70 px-1.5 py-1.5 min-w-[60px]">
+                        {e.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r, idx) => {
+                    const snap = r.rapor?.attendanceSnapshot;
+                    const sakit = snap?.sakit ?? r.attendanceSummary.sakit;
+                    const izin = snap?.izin ?? r.attendanceSummary.izin;
+                    const alpa = snap?.alpa ?? r.attendanceSummary.alpa;
+                    return (
+                      <tr key={r.studentId} className="hover:bg-slate-50">
+                        <td className="border border-slate-300 px-1.5 py-1.5 text-center tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="border border-slate-300 px-2 py-1.5 font-semibold text-slate-900">
+                          {r.studentName}
+                        </td>
+                        <td className="border border-slate-300 px-1.5 py-1.5 text-center font-mono tabular-nums">
+                          {r.nisn || ''}
+                        </td>
+                        <td className="border border-slate-300 px-1.5 py-1.5 text-center font-mono tabular-nums">
+                          {r.nipd || ''}
+                        </td>
+                        {enabledLegerSubjects.map((subj) => {
+                          const subjKeyUp = subj.key.toUpperCase();
+                          const found = (r.rapor?.subjects || []).find((x) => {
+                            const xKey = (x.subjectKey || '').toUpperCase();
+                            if (xKey) {
+                              if (xKey === subjKeyUp) return true;
+                              if (subjKeyUp === 'PJODK' && xKey === 'PJOK') return true;
+                              return false;
+                            }
+                            return (
+                              x.subjectName.trim().toLowerCase() ===
+                              subj.label.trim().toLowerCase()
+                            );
+                          });
+                          return (
+                            <td
+                              key={subj.key}
+                              className="border border-slate-300 px-1.5 py-1.5 text-center tabular-nums"
+                            >
+                              {found?.finalScore ?? ''}
+                            </td>
+                          );
+                        })}
+                        <td className="border border-slate-300 px-1 py-1.5 text-center tabular-nums">
+                          {sakit}
+                        </td>
+                        <td className="border border-slate-300 px-1 py-1.5 text-center tabular-nums">
+                          {izin}
+                        </td>
+                        <td className="border border-slate-300 px-1 py-1.5 text-center tabular-nums">
+                          {alpa}
+                        </td>
+                        {enabledLegerEkskuls.map((eks) => {
+                          const found = (r.rapor?.extracurricularScores || []).find(
+                            (x) =>
+                              (x.key && x.key.toUpperCase() === eks.key.toUpperCase()) ||
+                              x.name.trim().toLowerCase() === eks.label.trim().toLowerCase()
+                          );
+                          return (
+                            <td
+                              key={eks.key}
+                              className="border border-slate-300 px-1.5 py-1.5 text-center font-bold"
+                            >
+                              {found?.predicate || ''}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -348,15 +547,21 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
                         </div>
                       </td>
                       <td className="py-2.5 px-3 tabular-nums text-slate-700 whitespace-nowrap">
-                        H {r.attendanceSummary.hadir} · S {r.attendanceSummary.sakit} · I{' '}
-                        {r.attendanceSummary.izin} · A {r.attendanceSummary.alpa}
+                        {r.rapor?.attendanceSnapshot
+                          ? `S ${r.rapor.attendanceSnapshot.sakit ?? 0} · I ${r.rapor.attendanceSnapshot.izin ?? 0} · A ${r.rapor.attendanceSnapshot.alpa ?? 0} (Leger)`
+                          : `H ${r.attendanceSummary.hadir} · S ${r.attendanceSummary.sakit} · I ${r.attendanceSummary.izin} · A ${r.attendanceSummary.alpa}`}
                       </td>
                       <td className="py-2.5 px-3 text-slate-700">
-                        {r.extracurriculars.length > 0
-                          ? r.extracurriculars
-                              .map((e) => `${e.name} (${e.presentCount}x)`)
+                        {r.rapor?.extracurricularScores &&
+                        r.rapor.extracurricularScores.length > 0
+                          ? r.rapor.extracurricularScores
+                              .map((e) => `${e.name} (${e.predicate})`)
                               .join(', ')
-                          : '-'}
+                          : r.extracurriculars.length > 0
+                            ? r.extracurriculars
+                                .map((e) => `${e.name} (${e.presentCount}x)`)
+                                .join(', ')
+                            : '-'}
                       </td>
                       <td className="py-2.5 px-3 text-right font-extrabold tabular-nums text-[#17325C]">
                         {avg}
@@ -676,23 +881,40 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
               </table>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="border border-slate-300 rounded-lg p-2.5">
-                <div className="font-bold mb-1">Ketidakhadiran (Otomatis dari Absensi)</div>
+                <div className="font-bold mb-1">
+                  Ketidakhadiran{' '}
+                  {previewRow.rapor?.attendanceSnapshot
+                    ? '(Data Leger Rapor)'
+                    : '(Otomatis dari Absensi)'}
+                </div>
                 <div className="tabular-nums">
-                  Sakit: {previewRow.attendanceSummary.sakit} hari · Izin:{' '}
-                  {previewRow.attendanceSummary.izin} hari · Tanpa Keterangan:{' '}
-                  {previewRow.attendanceSummary.alpa} hari
+                  Sakit:{' '}
+                  {previewRow.rapor?.attendanceSnapshot?.sakit ??
+                    previewRow.attendanceSummary.sakit}{' '}
+                  hari · Izin:{' '}
+                  {previewRow.rapor?.attendanceSnapshot?.izin ??
+                    previewRow.attendanceSummary.izin}{' '}
+                  hari · Tanpa Keterangan:{' '}
+                  {previewRow.rapor?.attendanceSnapshot?.alpa ??
+                    previewRow.attendanceSummary.alpa}{' '}
+                  hari
                 </div>
               </div>
               <div className="border border-slate-300 rounded-lg p-2.5">
                 <div className="font-bold mb-1">Keikutsertaan Ekstrakurikuler</div>
                 <div>
-                  {previewRow.extracurriculars.length > 0
-                    ? previewRow.extracurriculars
-                        .map((e) => `${e.name} (${e.presentCount} hadir)`)
+                  {previewRow.rapor?.extracurricularScores &&
+                  previewRow.rapor.extracurricularScores.length > 0
+                    ? previewRow.rapor.extracurricularScores
+                        .map((e) => `${e.name} (${e.predicate})`)
                         .join(', ')
-                    : 'Belum mengikuti ekstrakurikuler.'}
+                    : previewRow.extracurriculars.length > 0
+                      ? previewRow.extracurriculars
+                          .map((e) => `${e.name} (${e.presentCount} hadir)`)
+                          .join(', ')
+                      : 'Belum mengikuti ekstrakurikuler.'}
                 </div>
               </div>
             </div>

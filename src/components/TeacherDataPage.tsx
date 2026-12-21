@@ -493,59 +493,53 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Header Data Guru / Tendik */}
-      <div
-        className={`relative overflow-hidden rounded-2xl border px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
-          isTendikMode
-            ? 'bg-gradient-to-br from-[#B188FC] via-[#7E46DC] to-[#5B27B5] border-[#CFAFFF]/75 shadow-[0_10px_24px_-6px_rgba(91,39,181,0.4)]'
-            : 'bg-gradient-to-br from-[#35D57C] via-[#11A353] to-[#087338] border-[#6DE7A3]/75 shadow-[0_10px_24px_-6px_rgba(8,115,56,0.4)]'
-        }`}
-      >
-        <div className="relative z-10 flex items-center gap-3 min-w-0">
+      <div className="rounded-2xl border border-[#D4DCD0] bg-[#FAFBF8] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/92 hover:bg-white text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           {isTendikMode ? (
-            <TendikIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+            <TendikIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           ) : (
-            <GuruIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+            <GuruIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           )}
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white drop-shadow-[0_1px_2px_rgba(10,20,30,0.35)] leading-tight truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-tight truncate">
               {roleTitle}
             </h1>
-            <p className="text-xs text-white/90 mt-0.5 flex items-center gap-1.5 font-medium">
-              <Users className="w-3.5 h-3.5 text-white shrink-0" />
+            <p className="text-xs text-[#52635A] mt-0.5 flex items-center gap-1.5 font-medium">
+              <Users className="w-3.5 h-3.5 text-[#1F6347] shrink-0" />
               <span className="tabular-nums">
-                Total: <strong className="text-white">{totalAll}</strong>{' '}
+                Total: <strong className="text-[#1B3429]">{totalAll}</strong>{' '}
                 {isTendikMode ? 'tendik' : 'guru'}
               </span>
             </p>
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {isOperator && (
             <>
               <button
                 type="button"
                 onClick={() => setImportOpen(true)}
-                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-slate-50 px-3 text-xs sm:text-sm font-bold text-[#17325C] shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] px-3 text-xs sm:text-sm font-bold text-[#1B3429] active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                <FileSpreadsheet className="w-4 h-4 text-[#1F6347]" />
                 Import Excel
               </button>
               <button
                 type="button"
                 disabled={downloadingTemplate}
                 onClick={handleDownloadTemplate}
-                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/92 hover:bg-white disabled:opacity-60 px-3 text-xs sm:text-sm font-semibold text-slate-800 shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] disabled:opacity-60 px-3 text-xs sm:text-sm font-semibold text-[#1B3429] active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
-                <FileDown className="w-4 h-4 text-emerald-700" />
+                <FileDown className="w-4 h-4 text-[#1F6347]" />
                 {downloadingTemplate ? 'Mengunduh...' : 'Template Excel'}
               </button>
               <button
@@ -554,7 +548,7 @@ export const TeacherDataPage: React.FC<TeacherDataPageProps> = ({
                   setEditingTeacher(null);
                   setFormOpen(true);
                 }}
-                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F2A4D] hover:bg-[#17325C] border border-white/20 px-3 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-95 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 Tambah

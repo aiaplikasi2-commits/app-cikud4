@@ -110,7 +110,12 @@ export function createRolePermissionStore(storageDir: string) {
       },
       updatedAt: '',
       updatedBy: '',
-      migratedFlags: ['TEACHER_MENUS_V1', 'OFFICIAL_EDU_INFO_V1', 'MENU_UNDUH_V1'],
+      migratedFlags: [
+        'TEACHER_MENUS_V1',
+        'OFFICIAL_EDU_INFO_V1',
+        'MENU_UNDUH_V1',
+        'IMPORT_NILAI_RAPOR_V1',
+      ],
     };
   }
 
@@ -161,6 +166,29 @@ export function createRolePermissionStore(storageDir: string) {
       ensureMenus('TATA_USAHA', unduhMenu);
       ensureMenus('GURU', unduhMenu);
       nextFlags.push('MENU_UNDUH_V1');
+      changed = true;
+    }
+
+    if (!nextFlags.includes('IMPORT_NILAI_RAPOR_V1')) {
+      const importMenu: AppMenuId[] = ['import-nilai-rapor'];
+      ensureMenus('OPERATOR', importMenu);
+      ensureMenus('ADMIN_SISTEM', importMenu);
+      ensureMenus('KEPALA_SEKOLAH', importMenu);
+      ensureMenus('GURU', importMenu);
+      nextFlags.push('IMPORT_NILAI_RAPOR_V1');
+      changed = true;
+    }
+
+    if (!nextFlags.includes('UNIFY_LEGER_IMPORT_V1')) {
+      for (const r of STAFF_ROLES) {
+        if (roles[r].allowedMenus.includes('e-rapor')) {
+          if (!roles[r].allowedMenus.includes('import-nilai-rapor')) {
+            roles[r].allowedMenus.push('import-nilai-rapor');
+          }
+          roles[r].allowedMenus = roles[r].allowedMenus.filter((m) => m !== 'e-rapor');
+        }
+      }
+      nextFlags.push('UNIFY_LEGER_IMPORT_V1');
       changed = true;
     }
 

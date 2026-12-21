@@ -57,6 +57,7 @@ import { SuratTugasPreview } from './SuratTugasPreview';
 import { ModalShell } from './ModalShell';
 import { DinasReportModal } from './DinasReportModal';
 import { SuratIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import {
   canonicalNipdKeyClient,
@@ -814,59 +815,55 @@ export const LettersPage: React.FC<LettersPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Header Halaman Surat */}
-      <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFE3B3] via-[#F7BE72] to-[#E59337] border border-[#FFD38C]/90 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(229,147,55,0.38)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative z-10 flex items-center gap-3 min-w-0">
+      <header className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white/90 hover:bg-white text-[#2D1804] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
-            aria-label="Kembali"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-colors cursor-pointer shrink-0"
+            aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <SuratIcon className="w-11 h-11 shrink-0 hidden sm:block drop-shadow-xs" />
+          <SuratIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-[#2D1804] leading-tight truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] leading-tight truncate">
               Surat Sekolah
             </h1>
+            <p className="text-xs text-[#52635A] truncate">
+              Pembuatan surat resmi, nomor surat otomatis, arsip PDF, dan laporan dinas.
+            </p>
           </div>
         </div>
 
-        <div className="relative z-10 flex flex-wrap items-center gap-1 rounded-xl bg-black/10 p-1 self-start sm:self-auto backdrop-blur-xs">
-          <button
-            type="button"
-            onClick={() => setActiveTab('editor')}
-            className={`inline-flex items-center justify-center gap-1.5 h-9 min-w-[106px] rounded-lg px-3.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-              activeTab === 'editor'
-                ? 'bg-white text-[#2D1804] shadow-xs'
-                : 'text-[#3B2005] hover:bg-white/45'
-            }`}
-          >
-            <FileText className="w-3.5 h-3.5" />
-            Buat Surat
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('archive')}
-            className={`inline-flex items-center justify-center gap-1.5 h-9 min-w-[106px] rounded-lg px-3.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer tabular-nums ${
-              activeTab === 'archive'
-                ? 'bg-white text-[#2D1804] shadow-xs'
-                : 'text-[#3B2005] hover:bg-white/45'
-            }`}
-          >
-            <Archive className="w-3.5 h-3.5" />
-            Arsip ({totalLetters})
-          </button>
-          <button
-            type="button"
-            onClick={() => setDinasModalOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 h-9 min-w-[106px] rounded-lg px-3.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer text-[#3B2005] hover:bg-white/60 bg-white/30"
-          >
-            <ClipboardList className="w-3.5 h-3.5" />
-            Laporan Dinas
-          </button>
-        </div>
-      </div>
+        <button
+          type="button"
+          onClick={() => setDinasModalOpen(true)}
+          className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#EEF2EC] px-3.5 py-2 text-xs font-bold text-[#1B3429] whitespace-nowrap cursor-pointer shrink-0 self-start sm:self-auto"
+        >
+          <ClipboardList className="w-4 h-4 text-[#1F6347]" />
+          <span>Laporan Dinas</span>
+        </button>
+      </header>
+
+      <SubmenuTabs
+        ariaLabel="Submenu Persuratan Sekolah"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            id: 'editor',
+            label: 'Buat Surat',
+            icon: <FileText className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'archive',
+            label: 'Arsip Surat',
+            count: totalLetters,
+            icon: <Archive className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {/* Ringkasan Sekolah */}
       <div className="print-hidden">

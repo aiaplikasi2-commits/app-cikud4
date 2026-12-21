@@ -517,22 +517,22 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
     <div className="min-h-dvh app-ambient-bg text-slate-900">
       <div className="w-full max-w-4xl mx-auto px-4 sm:px-6 py-5 sm:py-7 space-y-5">
         {/* Header Portal Data Pribadi Siswa */}
-        <header className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#4BB4FF] via-[#1E7CEB] to-[#0F53BD] border border-[#78C7FF]/75 px-4 py-4 sm:px-6 sm:py-5 shadow-[0_12px_28px_-6px_rgba(15,83,189,0.42)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <header className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-4 sm:px-6 sm:py-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <img
               src={logoSrc}
               alt="Logo Sekolah"
-              className="w-12 h-12 rounded-xl bg-white/95 p-1 object-contain shadow-xs shrink-0"
+              className="w-12 h-12 rounded-xl border border-[#D4DCD0] bg-white p-1 object-contain shadow-xs shrink-0"
             />
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-2.5 py-0.5 text-[11px] font-bold text-white mb-1">
+              <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#1F6347]/10 border border-[#1F6347]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#1F6347] mb-1">
                 <GraduationCap className="w-3.5 h-3.5" />
                 Portal Data Pribadi Siswa
               </div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-white truncate">
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
                 {student?.nama || user.fullName}
               </h1>
-              <p className="text-xs text-blue-50 truncate">
+              <p className="text-xs text-[#52635A] truncate">
                 {data?.schoolName || school.schoolName || 'Sekolah'}
                 {data?.academicYear ? ` • TA ${data.academicYear}` : ''}
                 {student?.rombelSaatIni ? ` • Kelas ${student.rombelSaatIni}` : ''}
@@ -545,16 +545,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               type="button"
               disabled={loading || !student}
               onClick={handleDownloadBiodata}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-50 border border-white/30 px-2.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] disabled:opacity-50 px-2.5 text-xs font-bold text-[#1B3429] cursor-pointer whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5 shrink-0" />
+              <Download className="w-3.5 h-3.5 shrink-0 text-[#1F6347]" />
               <span>Unduh</span>
             </button>
             <button
               type="button"
               disabled={loading || !student}
               onClick={handleShareWhatsApp}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/90 hover:bg-emerald-600 disabled:opacity-50 border border-emerald-300/40 px-2.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] disabled:opacity-50 px-2.5 text-xs font-bold text-white shadow-xs cursor-pointer whitespace-nowrap"
             >
               <MessageCircle className="w-3.5 h-3.5 shrink-0" />
               <span>Kirim WA</span>
@@ -563,7 +563,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               type="button"
               disabled={loading || savingProfile}
               onClick={() => void loadPortal(false)}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 px-2.5 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] px-2.5 text-xs font-bold text-[#1B3429] cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
               <span>Segarkan</span>
@@ -572,7 +572,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               type="button"
               disabled={loggingOut}
               onClick={onLogout}
-              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-rose-50 px-2.5 text-xs font-bold text-rose-700 shadow-xs cursor-pointer whitespace-nowrap"
+              className="w-full sm:w-28 h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2.5 text-xs font-bold text-rose-700 cursor-pointer whitespace-nowrap"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>{loggingOut ? 'Keluar...' : 'Keluar'}</span>
@@ -686,19 +686,21 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             </div>
 
             {/* Tab 8 Kategori Data Pribadi */}
-            <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 bg-white overflow-x-auto">
-              <div className="flex items-center gap-1.5 min-w-max">
+            <div className="px-4 sm:px-5 py-2.5 border-b border-[#D4DCD0] bg-[#FAFBF8] overflow-x-auto no-scrollbar">
+              <div role="tablist" aria-label="Kategori Data Siswa" className="flex items-center gap-1.5 min-w-max">
                 {SECTIONS.filter((sec) => !(editing && sec.id === 'kehadiran')).map((sec) => {
                   const active = activeSection === sec.id;
                   return (
                     <button
                       key={sec.id}
                       type="button"
+                      role="tab"
+                      aria-selected={active}
                       onClick={() => setActiveSection(sec.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                         active
-                          ? 'bg-[#1D63D8] text-white'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          ? 'bg-[#1F6347] text-white shadow-xs'
+                          : 'bg-[#F3F5EF] text-[#52635A] hover:bg-white hover:text-[#1B3429]'
                       }`}
                     >
                       {sec.label}

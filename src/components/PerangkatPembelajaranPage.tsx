@@ -27,6 +27,8 @@ import { listTeachers } from '../lib/teacherApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { ModalShell } from './ModalShell';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
+import { PerangkatAjarIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface PerangkatPembelajaranPageProps {
   onBack: () => void;
@@ -280,20 +282,24 @@ export const PerangkatPembelajaranPage: React.FC<
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-white border border-slate-200 px-4 py-3.5 print:hidden">
+      <header className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-xl border border-[#D4DCD0] text-[#1B3429] bg-white hover:bg-[#F3F5EF] active:scale-95 transition-colors cursor-pointer shrink-0"
+            aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Kembali</span>
           </button>
+          <PerangkatAjarIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-extrabold text-[#17325C] truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] truncate">
               Perangkat Pembelajaran
             </h1>
+            <p className="text-xs text-[#52635A] truncate">
+              Kelola TP/ATP, modul ajar, program tahunan, dan program semester guru.
+            </p>
           </div>
         </div>
 
@@ -302,14 +308,14 @@ export const PerangkatPembelajaranPage: React.FC<
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1D63D8] hover:bg-[#1751B5] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1F6347] hover:bg-[#174D37] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Buat Perangkat</span>
             </button>
           )}
         </div>
-      </div>
+      </header>
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700 flex items-center gap-2">
@@ -325,55 +331,44 @@ export const PerangkatPembelajaranPage: React.FC<
       )}
 
       {/* Tabs & Filter */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden">
-        <div className="flex items-center gap-1.5 overflow-x-auto">
-          {(
-            [
-              { id: 'ALL', label: 'Semua' },
-              { id: 'TP_ATP', label: 'TP & ATP' },
-              { id: 'MODUL_AJAR', label: 'Modul Ajar' },
-              { id: 'PROTA', label: 'Prota' },
-              { id: 'PROMES', label: 'Promes' },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setActiveType(t.id)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer ${
-                activeType === t.id
-                  ? 'bg-[#17325C] text-white'
-                  : 'text-slate-600 hover:bg-slate-100'
-              }`}
+      <SubmenuTabs
+        ariaLabel="Submenu Jenis Perangkat Pembelajaran"
+        activeId={activeType}
+        onChange={setActiveType}
+        items={[
+          { id: 'ALL', label: 'Semua' },
+          { id: 'TP_ATP', label: 'TP & ATP' },
+          { id: 'MODUL_AJAR', label: 'Modul Ajar' },
+          { id: 'PROTA', label: 'Prota' },
+          { id: 'PROMES', label: 'Promes' },
+        ]}
+        rightSlot={
+          <>
+            <select
+              value={statusFilter}
+              onChange={(e) =>
+                setStatusFilter(e.target.value as 'ALL' | LearningMaterialStatus)
+              }
+              aria-label="Filter status perangkat"
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#D4DCD0] bg-white text-xs font-semibold text-[#1B3429]"
             >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <select
-            value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as 'ALL' | LearningMaterialStatus)
-            }
-            className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs"
-          >
-            <option value="ALL">Semua Status</option>
-            {Object.entries(STATUS_META).map(([k, m]) => (
-              <option key={k} value={k}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-          <input
-            type="text"
-            value={academicYear}
-            onChange={(e) => setAcademicYear(e.target.value)}
-            className="w-28 px-3 py-1.5 rounded-xl border border-slate-200 text-xs tabular-nums"
-          />
-        </div>
-      </div>
+              <option value="ALL">Semua Status</option>
+              {Object.entries(STATUS_META).map(([k, m]) => (
+                <option key={k} value={k}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={academicYear}
+              onChange={(e) => setAcademicYear(e.target.value)}
+              aria-label="Tahun ajaran"
+              className="w-28 min-h-[38px] px-3 py-1.5 rounded-xl border border-[#D4DCD0] bg-white text-xs font-semibold text-[#1B3429] tabular-nums"
+            />
+          </>
+        }
+      />
 
       {/* Table */}
       <div className="rounded-2xl bg-white border border-slate-200 overflow-hidden">

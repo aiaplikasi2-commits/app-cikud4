@@ -58,6 +58,13 @@ import {
   previewMultiSheetAttendanceExcel,
 } from './server/attendanceExcelReader.ts';
 import {
+  buildLegerExportWorkbook,
+  buildLegerImportReportWorkbook,
+  buildLegerTemplateWorkbook,
+  parseLegerSpreadsheetBuffer,
+  validateAndMatchLegerRows,
+} from './server/raporLegerExcel.ts';
+import {
   ClassAssignmentError,
   createClassAssignmentService,
   normalizeClassKey,
@@ -154,6 +161,7 @@ import {
 import {
   AcademicStoreError,
   createAcademicStore,
+  isUnlinkedStudentId,
 } from './server/academicStore.ts';
 import {
   createStudentAffairsStore,
@@ -1105,6 +1113,12 @@ async function startServer() {
     for (const sid of bootCompaction.removedSheetIds) {
       void firestoreBridge.deleteAttendance(sid);
     }
+    firestoreBridge.schedulePush();
+  }
+
+  const raporLegendCompaction = academicStore.compactRaporImportHistory();
+  const raporUnmatchedRecovery = academicStore.recoverUnmatchedFromHistory();
+  if (raporLegendCompaction.removedLegendRows > 0 || raporUnmatchedRecovery.recoveredCount > 0) {
     firestoreBridge.schedulePush();
   }
 
@@ -10694,7 +10708,7 @@ async function startServer() {
   app.get(
     '/api/academic/rapor',
     requireAuth,
-    requireStaffPermission('e-rapor'),
+    requireStaffPermission('import-nilai-rapor'),
     (req: AuthedRequest, res) => {
       try {
         const settings = readSettings();
@@ -10722,6 +10736,9 @@ async function startServer() {
 
         let targetRombel =
           typeof req.query.rombel === 'string' ? req.query.rombel.trim() : '';
+        const wantAll =
+          targetRombel.toUpperCase() === 'ALL' ||
+          targetRombel.toUpperCase() === 'SEMUA';
 
         if (req.authUser!.role === 'GURU') {
           const assigned = classAssignment.getEffectiveAssignedClassForAccount(
@@ -10735,35 +10752,42 @@ async function startServer() {
           }
           if (
             targetRombel &&
+            !wantAll &&
             normalizeClassKey(targetRombel) !== normalizeClassKey(assigned)
           ) {
             res.status(403).json({
-              error: `Akses ditolak. Anda hanya dapat membuka e-Rapor kelas ${assigned}.`,
+              error: `Akses ditolak. Anda hanya dapat membuka leger nilai kelas ${assigned}.`,
             });
             return;
           }
           targetRombel = assigned;
-        } else if (!targetRombel) {
-          targetRombel = allRombels[0] || '';
+        } else if (wantAll || !targetRombel) {
+          targetRombel = 'ALL';
         }
 
-        const studentsInRombel = activeStudents
+        const studentsInScope = activeStudents
           .filter(
             (s) =>
-              !targetRombel ||
+              targetRombel === 'ALL' ||
               normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(targetRombel)
           )
-          .sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+          .sort(
+            (a, b) =>
+              a.rombelSaatIni.localeCompare(b.rombelSaatIni, 'id', { numeric: true }) ||
+              a.nama.localeCompare(b.nama, 'id')
+          );
 
         const allEkskuls = extracurricularStore.getAllRaw();
-        const raporMap = new Map(
-          academicStore
-            .listRaporEntries({ academicYear, semester })
-            .map((r) => [r.studentId, r])
-        );
+        const reconciled = academicStore.reconcileUnlinkedRaporEntries(activeStudents);
+        if (reconciled.relinkedCount > 0) {
+          firestoreBridge.schedulePush();
+        }
+        const periodEntries = academicStore.listRaporEntries({ academicYear, semester });
+        const raporMap = new Map(periodEntries.map((r) => [r.studentId, r]));
 
-        const rows: StudentRaporLiveRow[] = studentsInRombel.map((s) => {
+        const rows: StudentRaporLiveRow[] = studentsInScope.map((s) => {
           const att = attendanceStore.getStudentAttendanceSummary(s.id, allEkskuls);
+          const rapor = raporMap.get(s.id) || null;
           return {
             studentId: s.id,
             studentName: s.nama,
@@ -10771,6 +10795,9 @@ async function startServer() {
             nipd: s.nipd,
             jk: s.jk,
             rombel: s.rombelSaatIni,
+            isUnmatched: false,
+            validationStatus: rapor?.validationStatus || 'VALID',
+            validationMessage: rapor?.validationMessage,
             attendanceSummary: {
               hadir: att.totals.H,
               sakit: att.totals.S,
@@ -10782,9 +10809,68 @@ async function startServer() {
               category: e.category,
               presentCount: e.H,
             })),
-            rapor: raporMap.get(s.id) || null,
+            rapor,
           };
         });
+
+        // Include unmatched (INVALID) entries that don't exist in DB yet so grades remain visible & operator is prompted to update DB
+        const activeIdSet = new Set(activeStudents.map((s) => s.id));
+        for (const entry of periodEntries) {
+          if (!isUnlinkedStudentId(entry.studentId) && activeIdSet.has(entry.studentId)) {
+            continue;
+          }
+          if (entry.validationStatus !== 'INVALID' && !isUnlinkedStudentId(entry.studentId)) {
+            continue;
+          }
+          const entryRombel = entry.unmatchedStudent?.rombel || entry.rombel || '';
+          if (
+            targetRombel !== 'ALL' &&
+            normalizeClassKey(entryRombel) !== normalizeClassKey(targetRombel)
+          ) {
+            continue;
+          }
+          const nama = entry.unmatchedStudent?.namaSiswa || 'Siswa Tidak Dikenal';
+          rows.push({
+            studentId: entry.studentId,
+            studentName: nama,
+            nisn: entry.unmatchedStudent?.nisn || '',
+            nipd: entry.unmatchedStudent?.nis || '',
+            jk: '',
+            rombel: entryRombel,
+            isUnmatched: true,
+            validationStatus: 'INVALID',
+            validationMessage:
+              entry.validationMessage ||
+              `Nama ${nama} tidak ada dalam database, silahkan update database`,
+            attendanceSummary: {
+              hadir: 0,
+              sakit: entry.attendanceSnapshot?.sakit ?? 0,
+              izin: entry.attendanceSnapshot?.izin ?? 0,
+              alpa: entry.attendanceSnapshot?.alpa ?? 0,
+            },
+            extracurriculars: [],
+            rapor: entry,
+          });
+        }
+
+        rows.sort(
+          (a, b) =>
+            (a.rombel || '').localeCompare(b.rombel || '', 'id', { numeric: true }) ||
+            a.studentName.localeCompare(b.studentName, 'id')
+        );
+
+        const classesWithData = new Set<string>();
+        let withRapor = 0;
+        let invalidCount = 0;
+        for (const r of rows) {
+          if (r.validationStatus === 'INVALID' || r.isUnmatched) {
+            invalidCount++;
+          }
+          if (r.rapor && (r.rapor.subjects.length > 0 || (r.rapor.extracurricularScores?.length || 0) > 0)) {
+            withRapor++;
+            if (r.rombel) classesWithData.add(r.rombel);
+          }
+        }
 
         res.json({
           rows,
@@ -10792,9 +10878,240 @@ async function startServer() {
           selectedRombel: targetRombel,
           academicYear,
           semester,
+          availableAcademicYears: academicStore.listAvailableAcademicYears(
+            settings.identity.academicYear || academicYear
+          ),
+          summary: {
+            totalStudents: rows.length,
+            withRapor,
+            withoutRapor: Math.max(0, rows.length - withRapor),
+            invalidCount,
+            classesWithData: classesWithData.size,
+            totalClasses: req.authUser!.role === 'GURU' ? 1 : allRombels.length,
+          },
         });
       } catch {
-        res.status(500).json({ error: 'Gagal memuat data e-Rapor.' });
+        res.status(500).json({ error: 'Gagal memuat data leger nilai rapor.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/rapor/leger-export',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const settings = readSettings();
+        const academicYear =
+          typeof req.query.academicYear === 'string' && req.query.academicYear.trim()
+            ? req.query.academicYear.trim()
+            : settings.identity.academicYear || '2026/2027';
+        const semester: 'Ganjil' | 'Genap' =
+          req.query.semester === 'Genap'
+            ? 'Genap'
+            : req.query.semester === 'Ganjil'
+              ? 'Ganjil'
+              : settings.identity.semester === 'Genap'
+                ? 'Genap'
+                : 'Ganjil';
+
+        const activeStudents = buildDeduplicatedStudentPool(
+          studentStore.getActiveRaw()
+        ).map(({ student }) => student);
+
+        let targetRombel =
+          typeof req.query.rombel === 'string' ? req.query.rombel.trim() : 'ALL';
+        const wantAll =
+          targetRombel.toUpperCase() === 'ALL' ||
+          targetRombel.toUpperCase() === 'SEMUA' ||
+          !targetRombel;
+
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned) {
+            res.status(403).json({
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
+            });
+            return;
+          }
+          targetRombel = assigned;
+        } else if (wantAll) {
+          targetRombel = 'ALL';
+        }
+
+        const studentsInScope = activeStudents
+          .filter(
+            (s) =>
+              targetRombel === 'ALL' ||
+              normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(targetRombel)
+          )
+          .sort(
+            (a, b) =>
+              a.rombelSaatIni.localeCompare(b.rombelSaatIni, 'id', { numeric: true }) ||
+              a.nama.localeCompare(b.nama, 'id')
+          );
+
+        const allEkskuls = extracurricularStore.getAllRaw();
+        const periodEntriesExp = academicStore.listRaporEntries({ academicYear, semester });
+        const raporMap = new Map(periodEntriesExp.map((r) => [r.studentId, r]));
+
+        const groupMap = new Map<
+          string,
+          Array<{
+            studentName: string;
+            nisn: string;
+            nipd: string;
+            rombel: string;
+            rapor: ReturnType<typeof academicStore.listRaporEntries>[number] | null;
+            attendanceSummary: { sakit: number; izin: number; alpa: number };
+          }>
+        >();
+        for (const s of studentsInScope) {
+          const key = s.rombelSaatIni.trim() || 'Tanpa Kelas';
+          const att = attendanceStore.getStudentAttendanceSummary(s.id, allEkskuls);
+          const list = groupMap.get(key) || [];
+          list.push({
+            studentName: s.nama,
+            nisn: s.nisn,
+            nipd: s.nipd,
+            rombel: key,
+            rapor: raporMap.get(s.id) || null,
+            attendanceSummary: {
+              sakit: att.totals.S,
+              izin: att.totals.I,
+              alpa: att.totals.A,
+            },
+          });
+          groupMap.set(key, list);
+        }
+        // Append unmatched/INVALID rows to exported workbook too
+        for (const entry of periodEntriesExp) {
+          if (!isUnlinkedStudentId(entry.studentId)) continue;
+          const entryRombel = (entry.unmatchedStudent?.rombel || entry.rombel || 'Tanpa Kelas').trim();
+          if (
+            targetRombel !== 'ALL' &&
+            normalizeClassKey(entryRombel) !== normalizeClassKey(targetRombel)
+          ) {
+            continue;
+          }
+          const nama = entry.unmatchedStudent?.namaSiswa || 'Siswa Tidak Dikenal';
+          const list = groupMap.get(entryRombel) || [];
+          list.push({
+            studentName: `${nama} [INVALID - UPDATE DB]`,
+            nisn: entry.unmatchedStudent?.nisn || '',
+            nipd: entry.unmatchedStudent?.nis || '',
+            rombel: entryRombel,
+            rapor: entry,
+            attendanceSummary: {
+              sakit: entry.attendanceSnapshot?.sakit ?? 0,
+              izin: entry.attendanceSnapshot?.izin ?? 0,
+              alpa: entry.attendanceSnapshot?.alpa ?? 0,
+            },
+          });
+          groupMap.set(entryRombel, list);
+        }
+
+        const groups = Array.from(groupMap.entries())
+          .sort((a, b) => a[0].localeCompare(b[0], 'id', { numeric: true }))
+          .map(([rombel, rows]) => ({ rombel, rows }));
+
+        const buf = await buildLegerExportWorkbook({
+          schoolName: settings.identity.schoolName || 'SD NEGERI',
+          academicYear,
+          semester,
+          rombelLabel: targetRombel === 'ALL' ? 'SEMUA KELAS' : targetRombel,
+          config: academicStore.getLegerConfig(),
+          groups,
+        });
+
+        const safeRombel = (targetRombel === 'ALL' ? 'Semua_Kelas' : targetRombel).replace(
+          /[^a-zA-Z0-9_-]+/g,
+          '_'
+        );
+        const safeAy = academicYear.replace(/[^a-zA-Z0-9]+/g, '-');
+        const fileName = `Leger_Nilai_${safeRombel}_${safeAy}_${semester}.xlsx`;
+
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+        res.send(buf);
+      } catch {
+        res.status(500).json({ error: 'Gagal mengekspor Excel Leger Nilai.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/rapor',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const settings = readSettings();
+        const academicYear =
+          typeof req.query.academicYear === 'string' && req.query.academicYear.trim()
+            ? req.query.academicYear.trim()
+            : settings.identity.academicYear || '2026/2027';
+        const semester: 'Ganjil' | 'Genap' =
+          req.query.semester === 'Genap' ? 'Genap' : 'Ganjil';
+        let rombel =
+          typeof req.query.rombel === 'string' && req.query.rombel.trim()
+            ? req.query.rombel.trim()
+            : 'ALL';
+        const includeHistory = req.query.includeHistory !== '0';
+
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned) {
+            res.status(403).json({
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
+            });
+            return;
+          }
+          if (rombel.toUpperCase() === 'ALL' || normalizeClassKey(rombel) !== normalizeClassKey(assigned)) {
+            res.status(403).json({
+              error: `Anda hanya dapat menghapus leger kelas ${assigned}.`,
+            });
+            return;
+          }
+          rombel = assigned;
+        }
+
+        const result = academicStore.deleteRaporEntriesBulk({
+          academicYear,
+          semester,
+          rombel,
+          includeHistory,
+        });
+
+        const actorName = req.authUser?.fullName || req.authUser?.username || 'Operator';
+        attendanceStore.appendAuditLog({
+          actorName,
+          actorRole: req.authUser?.role === 'GURU' ? 'GURU' : 'OPERATOR',
+          targetType: 'CLASS',
+          targetId: rombel,
+          targetName: rombel.toUpperCase() === 'ALL' ? 'SEMUA KELAS' : rombel,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'HAPUS_LEGER_RAPOR',
+          details: `Hapus leger ${rombel.toUpperCase() === 'ALL' ? 'SEMUA KELAS' : `Kelas ${rombel}`} (${academicYear} ${semester}): ${result.deletedEntriesCount} nilai siswa dihapus, ${result.deletedHistoryCount} riwayat import dihapus.`,
+          affectedCount: result.deletedEntriesCount,
+        });
+
+        firestoreBridge.schedulePush();
+        res.json({
+          ok: true,
+          ...result,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus data leger nilai.' });
       }
     }
   );
@@ -10802,13 +11119,118 @@ async function startServer() {
   app.put(
     '/api/academic/rapor/:studentId',
     requireAuth,
-    requireStaffPermission('e-rapor', 'canEditAcademic'),
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
     express.json({ limit: '1mb' }),
     (req: AuthedRequest, res) => {
       try {
-        const student = studentStore
-          .getAllRaw()
-          .find((s) => s.id === req.params.studentId);
+        const paramId = req.params.studentId;
+        const isUnlinked = isUnlinkedStudentId(paramId);
+        const student = isUnlinked
+          ? null
+          : studentStore.getAllRaw().find((s) => s.id === paramId);
+        if (!isUnlinked && !student) {
+          res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
+          return;
+        }
+        const settings = readSettings();
+        const body = req.body || {};
+        const effectiveRombel = String(
+          body.rombel ?? student?.rombelSaatIni ?? ''
+        );
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (
+            !assigned ||
+            normalizeClassKey(student?.rombelSaatIni || effectiveRombel) !==
+              normalizeClassKey(assigned)
+          ) {
+            res.status(403).json({
+              error: `Anda hanya dapat mengisi nilai rapor siswa kelas ${assigned || '-'}.`,
+            });
+            return;
+          }
+        }
+        const record = academicStore.upsertRaporEntry({
+          studentId: isUnlinked ? paramId : student!.id,
+          academicYear: String(
+            body.academicYear ?? settings.identity.academicYear ?? '2026/2027'
+          ),
+          semester:
+            body.semester === 'Genap'
+              ? 'Genap'
+              : body.semester === 'Ganjil'
+                ? 'Ganjil'
+                : settings.identity.semester === 'Genap'
+                  ? 'Genap'
+                  : 'Ganjil',
+          rombel: effectiveRombel,
+          subjects: Array.isArray(body.subjects) ? body.subjects : [],
+          attendanceSnapshot:
+            body.attendanceSnapshot && typeof body.attendanceSnapshot === 'object'
+              ? body.attendanceSnapshot
+              : undefined,
+          extracurricularScores: Array.isArray(body.extracurricularScores)
+            ? body.extracurricularScores
+            : undefined,
+          kokurikulerNote: body.kokurikulerNote,
+          homeroomNote: body.homeroomNote,
+          promotionStatus: body.promotionStatus,
+          updatedBy: req.authUser?.fullName || req.authUser?.username || 'Wali Kelas',
+        });
+        firestoreBridge.schedulePush();
+        res.json({ record });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan data nilai rapor siswa.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/rapor/:studentId',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const paramId = req.params.studentId;
+        const settings = readSettings();
+        const academicYear =
+          typeof req.query.academicYear === 'string' && req.query.academicYear.trim()
+            ? req.query.academicYear.trim()
+            : settings.identity.academicYear || '2026/2027';
+        const semester: 'Ganjil' | 'Genap' =
+          req.query.semester === 'Genap' ? 'Genap' : 'Ganjil';
+        const ok = academicStore.deleteRaporEntry({
+          studentId: paramId,
+          academicYear,
+          semester,
+        });
+        if (!ok) {
+          res.status(404).json({ error: 'Data leger siswa tidak ditemukan.' });
+          return;
+        }
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus data leger siswa.' });
+      }
+    }
+  );
+
+  // --- Import Nilai Rapor / Leger Rapor Siswa ---
+  app.get(
+    '/api/academic/rapor/student/:studentId',
+    requireAuth,
+    requireStaffPermission('siswa'),
+    (req: AuthedRequest, res) => {
+      try {
+        const studentId = String(req.params.studentId || '').trim();
+        const student = studentStore.getAllRaw().find((s) => s.id === studentId);
         if (!student) {
           res.status(404).json({ error: 'Data siswa tidak ditemukan.' });
           return;
@@ -10822,41 +11244,607 @@ async function startServer() {
             normalizeClassKey(student.rombelSaatIni) !== normalizeClassKey(assigned)
           ) {
             res.status(403).json({
-              error: `Anda hanya dapat mengisi nilai e-Rapor siswa kelas ${assigned || '-'}.`,
+              error: `Anda hanya dapat melihat nilai rapor siswa kelas ${assigned || '-'}.`,
             });
             return;
           }
         }
-        const settings = readSettings();
-        const body = req.body || {};
-        const record = academicStore.upsertRaporEntry({
-          studentId: student.id,
-          academicYear: String(
-            body.academicYear ?? settings.identity.academicYear ?? '2026/2027'
-          ),
-          semester:
-            body.semester === 'Genap'
-              ? 'Genap'
-              : body.semester === 'Ganjil'
-                ? 'Ganjil'
-                : settings.identity.semester === 'Genap'
-                  ? 'Genap'
-                  : 'Ganjil',
-          rombel: String(body.rombel ?? student.rombelSaatIni),
-          subjects: Array.isArray(body.subjects) ? body.subjects : [],
-          kokurikulerNote: body.kokurikulerNote,
-          homeroomNote: body.homeroomNote,
-          promotionStatus: body.promotionStatus,
-          updatedBy: req.authUser?.fullName || req.authUser?.username || 'Wali Kelas',
+        const entries = academicStore
+          .listRaporEntries({ studentId: student.id })
+          .sort(
+            (a, b) =>
+              b.academicYear.localeCompare(a.academicYear) ||
+              (b.semester === 'Genap' ? 1 : -1) - (a.semester === 'Genap' ? 1 : -1)
+          );
+        res.json({ entries, config: academicStore.getLegerConfig() });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat nilai rapor siswa.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/rapor/leger-config',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor'),
+    (_req, res) => {
+      try {
+        res.json({ config: academicStore.getLegerConfig() });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat pengaturan mata pelajaran leger.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/academic/rapor/leger-config',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
+    express.json({ limit: '500kb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const actor = req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const config = academicStore.saveLegerConfig(req.body || {}, actor);
+        attendanceStore.appendAuditLog({
+          actorName: actor,
+          actorRole: req.authUser?.role === 'GURU' ? 'GURU' : 'OPERATOR',
+          targetType: 'CLASS',
+          targetId: 'LEGER_CONFIG',
+          targetName: 'Pengaturan Leger Rapor',
+          date: new Date().toISOString().slice(0, 10),
+          action: 'UPDATE_LEGER_CONFIG',
+          details: `Memperbarui konfigurasi leger (${config.subjects.length} mapel, ${config.extracurriculars.length} ekskul, rentang ${config.minScore}-${config.maxScore}).`,
+          affectedCount: config.subjects.length + config.extracurriculars.length,
         });
         firestoreBridge.schedulePush();
-        res.json({ record });
+        res.json({ config });
       } catch (err) {
         if (err instanceof AcademicStoreError) {
           res.status(err.statusCode).json({ error: err.message });
           return;
         }
-        res.status(500).json({ error: 'Gagal menyimpan data e-Rapor siswa.' });
+        res.status(500).json({ error: 'Gagal menyimpan pengaturan mata pelajaran leger.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/rapor/import/template',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const settings = readSettings();
+        const academicYear =
+          typeof req.query.academicYear === 'string' && req.query.academicYear.trim()
+            ? req.query.academicYear.trim().slice(0, 40)
+            : settings.identity.academicYear || '2026/2027';
+        const semester =
+          req.query.semester === 'Genap'
+            ? 'Genap'
+            : req.query.semester === 'Ganjil'
+              ? 'Ganjil'
+              : settings.identity.semester === 'Genap'
+                ? 'Genap'
+                : 'Ganjil';
+        let rombel = typeof req.query.rombel === 'string' ? req.query.rombel.trim().slice(0, 80) : '';
+        const includeExamples = req.query.examples !== '0' && req.query.examples !== 'false';
+
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (assigned) rombel = assigned;
+        }
+
+        const sampleStudents = includeExamples && rombel
+          ? buildDeduplicatedStudentPool(studentStore.getActiveRaw())
+              .map(({ student }) => student)
+              .filter(
+                (s) => normalizeClassKey(s.rombelSaatIni) === normalizeClassKey(rombel)
+              )
+              .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+              .slice(0, 2)
+              .map((s) => ({ nama: s.nama, nisn: s.nisn, nipd: s.nipd }))
+          : [];
+
+        const buf = await buildLegerTemplateWorkbook({
+          schoolName: settings.identity.schoolName || 'SD NEGERI',
+          rombel: rombel || 'VI B',
+          academicYear,
+          semester,
+          config: academicStore.getLegerConfig(),
+          includeExamples,
+          sampleStudents,
+        });
+
+        const safeRombel = (rombel || 'Semua-Kelas').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const safeAy = academicYear.replace(/[^a-zA-Z0-9]+/g, '-');
+        const kind = includeExamples ? 'Contoh' : 'Kosong';
+        const fileName = `Template_Leger_Rapor_${safeRombel}_${safeAy}_${semester}_${kind}.xlsx`;
+
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+        res.send(buf);
+      } catch {
+        res.status(500).json({ error: 'Gagal membuat template Excel Leger Nilai Rapor.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/rapor/import/preview',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
+    express.json({ limit: '16mb' }),
+    async (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const fileName = String(body.fileName || '').trim().slice(0, 180);
+        const fileBase64 = String(body.fileBase64 || '').trim();
+        if (!fileName || !fileBase64) {
+          res.status(400).json({ error: 'File Excel (.xlsx, .xls, atau .csv) wajib diunggah.' });
+          return;
+        }
+        const ext = fileName.toLowerCase().split('.').pop() || '';
+        if (!['xlsx', 'xls', 'csv'].includes(ext)) {
+          res.status(400).json({
+            error: 'Format file tidak didukung. Gunakan file .xlsx, .xls, atau .csv.',
+          });
+          return;
+        }
+        const cleanBase64 = fileBase64.includes(',')
+          ? fileBase64.slice(fileBase64.indexOf(',') + 1)
+          : fileBase64;
+        const buffer = Buffer.from(cleanBase64, 'base64');
+        if (!buffer.length || buffer.length > 10 * 1024 * 1024) {
+          res.status(400).json({
+            error: 'Ukuran file tidak valid (maksimal 10 MB).',
+          });
+          return;
+        }
+
+        const settings = readSettings();
+        const config = academicStore.getLegerConfig();
+        const parsed = await parseLegerSpreadsheetBuffer({
+          buffer,
+          fileName,
+          config,
+        });
+
+        const academicYear =
+          typeof body.academicYear === 'string' && body.academicYear.trim()
+            ? body.academicYear.trim().slice(0, 40)
+            : parsed.detectedAcademicYear || settings.identity.academicYear || '2026/2027';
+        const semester: 'Ganjil' | 'Genap' =
+          body.semester === 'Genap'
+            ? 'Genap'
+            : body.semester === 'Ganjil'
+              ? 'Ganjil'
+              : parsed.detectedSemester === 'Genap'
+                ? 'Genap'
+                : settings.identity.semester === 'Genap'
+                  ? 'Genap'
+                  : 'Ganjil';
+        let rombel =
+          typeof body.rombel === 'string' ? body.rombel.trim().slice(0, 80) : '';
+
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned) {
+            res.status(403).json({
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
+            });
+            return;
+          }
+          if (rombel && normalizeClassKey(rombel) !== normalizeClassKey(assigned)) {
+            res.status(403).json({
+              error: `Akses ditolak. Anda hanya dapat mengimpor nilai kelas ${assigned}.`,
+            });
+            return;
+          }
+          rombel = assigned;
+        }
+
+        const activeStudents = buildDeduplicatedStudentPool(
+          studentStore.getActiveRaw()
+        ).map(({ student }) => student);
+        const existingEntries = academicStore.listRaporEntries({
+          academicYear,
+          semester,
+        });
+
+        const validated = validateAndMatchLegerRows({
+          parsedRows: parsed.rows,
+          students: activeStudents,
+          existingRaporEntries: existingEntries,
+          targetAcademicYear: academicYear,
+          targetSemester: semester,
+          targetRombel: rombel,
+          config,
+        });
+
+        res.json({
+          fileName,
+          detectedTitle: parsed.detectedTitle,
+          detectedSchool: parsed.detectedSchool,
+          detectedRombel: parsed.detectedRombel,
+          detectedAcademicYear: parsed.detectedAcademicYear,
+          detectedSemester: parsed.detectedSemester,
+          sheetName: parsed.sheetName,
+          headerRowCount: parsed.headerRowCount,
+          unmappedColumns: parsed.unmappedColumns,
+          subjectColumns: config.subjects.filter((s) => s.enabled),
+          ekskulColumns: config.extracurriculars.filter((e) => e.enabled),
+          rows: validated.rows,
+          summary: validated.summary,
+          warnings: parsed.warnings,
+        });
+      } catch (err) {
+        res.status(500).json({
+          error:
+            err instanceof Error
+              ? `Gagal membaca file Excel: ${err.message}`
+              : 'Gagal membaca file Excel. Pastikan format file benar.',
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/rapor/import/commit',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
+    express.json({ limit: '10mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const rawRows = Array.isArray(body.rows) ? body.rows : [];
+        if (rawRows.length === 0) {
+          res.status(400).json({ error: 'Tidak ada baris nilai yang dikirim untuk diimpor.' });
+          return;
+        }
+        const settings = readSettings();
+        const config = academicStore.getLegerConfig();
+        const academicYear =
+          typeof body.academicYear === 'string' && body.academicYear.trim()
+            ? body.academicYear.trim().slice(0, 40)
+            : settings.identity.academicYear || '2026/2027';
+        const semester: 'Ganjil' | 'Genap' =
+          body.semester === 'Genap' ? 'Genap' : 'Ganjil';
+        let rombel =
+          typeof body.rombel === 'string' ? body.rombel.trim().slice(0, 80) : '';
+        const conflictMode =
+          body.conflictMode === 'UPDATE_EXISTING' || body.conflictMode === 'SKIP_EXISTING'
+            ? body.conflictMode
+            : 'ADD_NEW';
+
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (!assigned) {
+            res.status(403).json({
+              error: 'Anda belum ditugaskan sebagai Wali Kelas untuk rombel manapun.',
+            });
+            return;
+          }
+          if (rombel && normalizeClassKey(rombel) !== normalizeClassKey(assigned)) {
+            res.status(403).json({
+              error: `Akses ditolak. Anda hanya dapat mengimpor nilai kelas ${assigned}.`,
+            });
+            return;
+          }
+          rombel = assigned;
+        }
+
+        const activeStudents = buildDeduplicatedStudentPool(
+          studentStore.getActiveRaw()
+        ).map(({ student }) => student);
+        const existingEntries = academicStore.listRaporEntries({
+          academicYear,
+          semester,
+        });
+
+        // Re-validate authoritatively on the server before committing!
+        const parsedLike = rawRows.map((r: Record<string, unknown>, idx: number) => {
+          const rawScores: Record<string, string> = {};
+          const scoresObj =
+            r.scores && typeof r.scores === 'object'
+              ? (r.scores as Record<string, unknown>)
+              : {};
+          for (const [k, v] of Object.entries(scoresObj)) {
+            rawScores[k] = v === null || v === undefined ? '' : String(v);
+          }
+          const attObj =
+            r.attendance && typeof r.attendance === 'object'
+              ? (r.attendance as Record<string, unknown>)
+              : {};
+          const rawEkskuls: Record<string, string> = {};
+          const eksObj =
+            r.extracurriculars && typeof r.extracurriculars === 'object'
+              ? (r.extracurriculars as Record<string, unknown>)
+              : {};
+          for (const [k, v] of Object.entries(eksObj)) {
+            rawEkskuls[k] = v === null || v === undefined ? '' : String(v);
+          }
+          return {
+            rowIndex: Number(r.rowIndex) || idx + 1,
+            excelRowNumber: Number(r.excelRowNumber) || idx + 1,
+            namaSiswa: String(r.namaSiswa ?? '').trim(),
+            nisn: String(r.nisn ?? '').trim(),
+            nis: String(r.nis ?? '').trim(),
+            rawScores,
+            rawAttendance: {
+              sakit: attObj.sakit === null || attObj.sakit === undefined ? '' : String(attObj.sakit),
+              izin: attObj.izin === null || attObj.izin === undefined ? '' : String(attObj.izin),
+              alpa: attObj.alpa === null || attObj.alpa === undefined ? '' : String(attObj.alpa),
+            },
+            rawEkskuls,
+          };
+        });
+
+        const revalidated = validateAndMatchLegerRows({
+          parsedRows: parsedLike,
+          students: activeStudents,
+          existingRaporEntries: existingEntries,
+          targetAcademicYear: academicYear,
+          targetSemester: semester,
+          targetRombel: rombel,
+          config,
+        });
+
+        const guruAssigned =
+          req.authUser!.role === 'GURU'
+            ? classAssignment.getEffectiveAssignedClassForAccount(req.authUser!)
+            : null;
+
+        const commitItems = revalidated.rows.map((row) => {
+          const fatalErrors = row.issues.filter((i) => i.severity === 'ERROR');
+          let errorReason = fatalErrors.length > 0 ? fatalErrors.map((e) => e.message).join(' | ') : undefined;
+          if (
+            !errorReason &&
+            guruAssigned &&
+            row.matchedStudentRombel &&
+            normalizeClassKey(row.matchedStudentRombel) !== normalizeClassKey(guruAssigned)
+          ) {
+            errorReason = `Siswa berada di kelas ${row.matchedStudentRombel}, bukan kelas binaan ${guruAssigned}.`;
+          }
+          return {
+            rowIndex: row.rowIndex,
+            excelRowNumber: row.excelRowNumber,
+            studentId: row.matchedStudentId,
+            namaSiswa: row.matchedStudentName || row.namaSiswa,
+            nisn: row.matchedStudentNisn || row.nisn,
+            nis: row.matchedStudentNipd || row.nis,
+            rombel: row.matchedStudentRombel || rombel,
+            scores: row.scores,
+            attendance: row.attendance,
+            extracurriculars: row.extracurriculars,
+            errorReason,
+          };
+        });
+
+        const actorName = req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const actorUsername = req.authUser?.username || 'operator';
+
+        const batch = academicStore.commitRaporImportBatch({
+          fileName: String(body.fileName || 'leger-nilai.xlsx').slice(0, 180),
+          academicYear,
+          semester,
+          rombel: rombel || 'Multi-Kelas',
+          conflictMode,
+          actorName,
+          actorUsername,
+          items: commitItems,
+        });
+
+        attendanceStore.appendAuditLog({
+          actorName,
+          actorRole: req.authUser?.role === 'GURU' ? 'GURU' : 'OPERATOR',
+          targetType: 'CLASS',
+          targetId: batch.id,
+          targetName: batch.rombel,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'IMPORT_NILAI_RAPOR',
+          details: `Import Leger "${batch.fileName}" (${academicYear} ${semester}, mode ${conflictMode}): ${batch.addedCount} ditambah, ${batch.updatedCount} diperbarui, ${batch.skippedCount} dilewati, ${batch.failedCount} gagal.`,
+          affectedCount: batch.successCount,
+        });
+
+        firestoreBridge.schedulePush();
+
+        res.json({
+          batch,
+          message: `Import selesai: ${batch.addedCount} ditambah, ${batch.updatedCount} diperbarui, ${batch.skippedCount} dilewati, ${batch.failedCount} gagal.`,
+        });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menyimpan hasil import nilai rapor.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/rapor/import/history',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor'),
+    (req: AuthedRequest, res) => {
+      try {
+        const academicYear = typeof req.query.academicYear === 'string' ? req.query.academicYear.trim() : '';
+        const semester = typeof req.query.semester === 'string' ? req.query.semester.trim() : '';
+        let rombel = typeof req.query.rombel === 'string' ? req.query.rombel.trim() : '';
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (assigned) rombel = assigned;
+        }
+        // Return lightweight list (omit full previousSnapshots to keep payload fast)
+        const history = academicStore
+          .listRaporImportBatches({
+            academicYear: academicYear || undefined,
+            semester: semester || undefined,
+            rombel: rombel || undefined,
+          })
+          .map(({ previousSnapshots: _omit, ...rest }) => rest);
+        res.json({ history });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat riwayat import nilai rapor.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/rapor/import/history/:id',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor'),
+    (req: AuthedRequest, res) => {
+      try {
+        const batch = academicStore.getRaporImportBatchById(String(req.params.id || ''));
+        if (!batch) {
+          res.status(404).json({ error: 'Riwayat import tidak ditemukan.' });
+          return;
+        }
+        const { previousSnapshots: _omit, ...safeBatch } = batch;
+        res.json({ batch: safeBatch, config: academicStore.getLegerConfig() });
+      } catch {
+        res.status(500).json({ error: 'Gagal memuat detail hasil import.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/academic/rapor/import/history/:id',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const batchId = String(req.params.id || '');
+        const existing = academicStore.getRaporImportBatchById(batchId);
+        if (!existing) {
+          res.status(404).json({ error: 'Riwayat import tidak ditemukan.' });
+          return;
+        }
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (
+            !assigned ||
+            normalizeClassKey(existing.rombel) !== normalizeClassKey(assigned)
+          ) {
+            res.status(403).json({
+              error: `Anda hanya dapat menghapus riwayat import kelas ${assigned || '-'}.`,
+            });
+            return;
+          }
+        }
+        academicStore.deleteRaporImportBatch(batchId);
+        firestoreBridge.schedulePush();
+        res.json({ ok: true });
+      } catch {
+        res.status(500).json({ error: 'Gagal menghapus riwayat import.' });
+      }
+    }
+  );
+
+  app.get(
+    '/api/academic/rapor/import/history/:id/report',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor'),
+    async (req: AuthedRequest, res) => {
+      try {
+        const batch = academicStore.getRaporImportBatchById(String(req.params.id || ''));
+        if (!batch) {
+          res.status(404).json({ error: 'Riwayat import tidak ditemukan.' });
+          return;
+        }
+        const buf = await buildLegerImportReportWorkbook(
+          batch,
+          academicStore.getLegerConfig()
+        );
+        const safeId = batch.id.replace(/[^a-zA-Z0-9_-]+/g, '');
+        const fileName = `Laporan_Import_Rapor_${safeId}.xlsx`;
+        res.setHeader(
+          'Content-Type',
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        );
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+        res.send(buf);
+      } catch {
+        res.status(500).json({ error: 'Gagal mengunduh laporan hasil import.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/academic/rapor/import/history/:id/rollback',
+    requireAuth,
+    requireStaffPermission('import-nilai-rapor', 'canEditAcademic'),
+    (req: AuthedRequest, res) => {
+      try {
+        const batchId = String(req.params.id || '').trim();
+        const existing = academicStore.getRaporImportBatchById(batchId);
+        if (!existing) {
+          res.status(404).json({ error: 'Riwayat import tidak ditemukan.' });
+          return;
+        }
+        if (req.authUser!.role === 'GURU') {
+          const assigned = classAssignment.getEffectiveAssignedClassForAccount(
+            req.authUser!
+          );
+          if (
+            !assigned ||
+            normalizeClassKey(existing.rombel) !== normalizeClassKey(assigned)
+          ) {
+            res.status(403).json({
+              error: `Anda hanya dapat membatalkan import kelas ${assigned || '-'}.`,
+            });
+            return;
+          }
+        }
+        const actorName = req.authUser?.fullName || req.authUser?.username || 'Operator';
+        const result = academicStore.rollbackRaporImportBatch(batchId, actorName);
+        attendanceStore.appendAuditLog({
+          actorName,
+          actorRole: req.authUser?.role === 'GURU' ? 'GURU' : 'OPERATOR',
+          targetType: 'CLASS',
+          targetId: batchId,
+          targetName: result.batch.rombel,
+          date: new Date().toISOString().slice(0, 10),
+          action: 'ROLLBACK_IMPORT_RAPOR',
+          details: `Membatalkan import "${result.batch.fileName}": ${result.restoredCount} dipulihkan, ${result.removedCount} dihapus, ${result.skippedDueToLaterEdit} dilewati (sudah diedit ulang).`,
+          affectedCount: result.restoredCount + result.removedCount,
+        });
+        firestoreBridge.schedulePush();
+        const { previousSnapshots: _omit, ...safeBatch } = result.batch;
+        res.json({
+          batch: safeBatch,
+          restoredCount: result.restoredCount,
+          removedCount: result.removedCount,
+          skippedDueToLaterEdit: result.skippedDueToLaterEdit,
+          message: `Import dibatalkan: ${result.restoredCount} data dipulihkan, ${result.removedCount} data baru dihapus${
+            result.skippedDueToLaterEdit > 0
+              ? `, ${result.skippedDueToLaterEdit} data dilewati karena telah diperbarui kemudian.`
+              : '.'
+          }`,
+        });
+      } catch (err) {
+        if (err instanceof AcademicStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal membatalkan hasil import.' });
       }
     }
   );

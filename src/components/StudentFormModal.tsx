@@ -303,19 +303,21 @@ export const StudentFormModal: React.FC<StudentFormModalProps> = ({
       onSubmit={handleSubmit}
       noValidate
       subHeader={
-        <div className="px-4 sm:px-5 py-2 overflow-x-auto bg-white">
-          <div className="flex items-center gap-1.5 min-w-max">
+        <div className="px-4 sm:px-5 py-2 overflow-x-auto no-scrollbar bg-[#F3F5EF]">
+          <div role="tablist" aria-label="Bagian Formulir Siswa" className="flex items-center gap-1.5 min-w-max">
             {SECTIONS.map((sec) => {
               const active = activeSection === sec.id;
               return (
                 <button
                   key={sec.id}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setActiveSection(sec.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-[#1D63D8] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'bg-[#1F6347] text-white shadow-xs'
+                      : 'bg-white text-[#52635A] border border-[#D4DCD0] hover:text-[#1B3429]'
                   }`}
                 >
                   {sec.label}

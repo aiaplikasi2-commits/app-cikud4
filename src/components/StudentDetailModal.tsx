@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { FileText, Loader2, Pencil, User } from 'lucide-react';
 import type { StudentRecord } from '../types/student';
 import type { StudentAttendanceFullSummary } from '../types/attendance';
+import type { StudentRaporRecord } from '../types/academic';
 import type { UserRole } from '../types/auth';
 import { getStudentAttendanceSummary } from '../lib/attendanceApi';
+import { fetchStudentRaporDetail } from '../lib/academicApi';
 import { ModalShell } from './ModalShell';
 
 interface StudentDetailModalProps {
@@ -14,7 +16,7 @@ interface StudentDetailModalProps {
   onCreateLetter?: () => void;
 }
 
-type DetailTabId = 'ringkasan' | 'identitas' | 'keluarga' | 'akademik' | 'absensi';
+type DetailTabId = 'ringkasan' | 'identitas' | 'keluarga' | 'akademik' | 'absensi' | 'rapor';
 
 const TABS: Array<{ id: DetailTabId; label: string }> = [
   { id: 'ringkasan', label: 'Ringkasan' },
@@ -22,6 +24,7 @@ const TABS: Array<{ id: DetailTabId; label: string }> = [
   { id: 'keluarga', label: 'Orang Tua & Wali' },
   { id: 'akademik', label: 'Akademik & KIP' },
   { id: 'absensi', label: 'Kehadiran & Ekskul' },
+  { id: 'rapor', label: 'Nilai Rapor' },
 ];
 
 function formatDateId(value: string): string {
@@ -106,6 +109,8 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
   const [attendanceSummary, setAttendanceSummary] =
     useState<StudentAttendanceFullSummary | null>(null);
   const [loadingAttendance, setLoadingAttendance] = useState(true);
+  const [raporEntries, setRaporEntries] = useState<StudentRaporRecord[]>([]);
+  const [loadingRapor, setLoadingRapor] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -117,6 +122,15 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
       .catch(() => undefined)
       .finally(() => {
         if (mounted) setLoadingAttendance(false);
+      });
+    setLoadingRapor(true);
+    fetchStudentRaporDetail(student.id)
+      .then((res) => {
+        if (mounted) setRaporEntries(res.entries || []);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (mounted) setLoadingRapor(false);
       });
     return () => {
       mounted = false;
@@ -143,18 +157,24 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
     .join(', ');
 
   const subHeaderTabs = (
-    <div className="flex items-center gap-1.5 overflow-x-auto px-4 sm:px-5 py-2 bg-slate-50/80">
+    <div
+      role="tablist"
+      aria-label="Detail Siswa"
+      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-4 sm:px-5 py-2 bg-[#F3F5EF]"
+    >
       {TABS.map((tab) => {
         const active = activeTab === tab.id;
         return (
           <button
             key={tab.id}
             type="button"
+            role="tab"
+            aria-selected={active}
             onClick={() => setActiveTab(tab.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               active
-                ? 'bg-[#1D63D8] text-white shadow-xs'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                ? 'bg-[#1F6347] text-white shadow-xs'
+                : 'bg-white text-[#52635A] border border-[#D4DCD0] hover:text-[#1B3429]'
             }`}
           >
             {tab.label}
@@ -574,6 +594,105 @@ export const StudentDetailModal: React.FC<StudentDetailModalProps> = ({
             <p className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500 text-center">
               Ringkasan kehadiran tidak tersedia.
             </p>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'rapor' && (
+        <div className="space-y-3">
+          {loadingRapor ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-6 flex items-center justify-center gap-2 text-xs text-slate-500">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Memuat nilai rapor siswa...</span>
+            </div>
+          ) : raporEntries.length === 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-500">
+              Belum ada nilai rapor yang tersimpan atau diimpor untuk siswa ini.
+            </div>
+          ) : (
+            raporEntries.map((entry) => {
+              const scored = entry.subjects.filter((s) => s.finalScore !== null);
+              const avg =
+                scored.length > 0
+                  ? (
+                      scored.reduce((a, b) => a + (b.finalScore || 0), 0) /
+                      scored.length
+                    ).toFixed(1)
+                  : '-';
+              return (
+                <section
+                  key={entry.id}
+                  className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+                >
+                  <div className="px-3.5 py-2.5 bg-[#F3F5EF] border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="font-extrabold text-[#1B3429]">
+                      TA {entry.academicYear} · Semester {entry.semester} · Kelas{' '}
+                      {entry.rombel || student.rombelSaatIni}
+                    </div>
+                    <div className="text-[11px] font-bold text-[#1F6347] tabular-nums">
+                      Rata-rata: {avg}
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
+                          <th className="py-2 px-3">Mata Pelajaran</th>
+                          <th className="py-2 px-2 w-20 text-center">Kode</th>
+                          <th className="py-2 px-2 w-20 text-center">Nilai</th>
+                          <th className="py-2 px-2 w-20 text-center">Predikat</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {entry.subjects.map((s, idx) => (
+                          <tr key={`${s.subjectKey || s.subjectName}-${idx}`}>
+                            <td className="py-1.5 px-3 font-semibold text-slate-800">
+                              {s.subjectName}
+                            </td>
+                            <td className="py-1.5 px-2 text-center text-slate-500">
+                              {s.subjectCode || '-'}
+                            </td>
+                            <td className="py-1.5 px-2 text-center font-bold tabular-nums text-[#1B3429]">
+                              {s.finalScore ?? '-'}
+                            </td>
+                            <td className="py-1.5 px-2 text-center font-bold text-[#1F6347]">
+                              {s.predicate || '-'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {(entry.attendanceSnapshot ||
+                    (entry.extracurricularScores &&
+                      entry.extracurricularScores.length > 0)) && (
+                    <div className="px-3.5 py-2.5 border-t border-slate-200 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      {entry.attendanceSnapshot && (
+                        <div>
+                          <span className="font-bold text-slate-700">Ketidakhadiran: </span>
+                          <span className="tabular-nums">
+                            Sakit {entry.attendanceSnapshot.sakit ?? '-'} · Izin{' '}
+                            {entry.attendanceSnapshot.izin ?? '-'} · Alpa{' '}
+                            {entry.attendanceSnapshot.alpa ?? '-'}
+                          </span>
+                        </div>
+                      )}
+                      {entry.extracurricularScores &&
+                        entry.extracurricularScores.length > 0 && (
+                          <div>
+                            <span className="font-bold text-slate-700">Ekskul: </span>
+                            <span>
+                              {entry.extracurricularScores
+                                .map((e) => `${e.name} (${e.predicate})`)
+                                .join(', ')}
+                            </span>
+                          </div>
+                        )}
+                    </div>
+                  )}
+                </section>
+              );
+            })
           )}
         </div>
       )}

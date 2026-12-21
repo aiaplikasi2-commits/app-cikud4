@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowDownLeft,
   ArrowLeft,
-  ArrowRightLeft,
   ArrowUpRight,
   CheckCircle2,
   Pencil,
@@ -46,6 +45,8 @@ import {
 } from '../lib/letterHelpers';
 import { resolveAssetUrl } from '../lib/authApi';
 import { ModalShell } from './ModalShell';
+import { MutasiSiswaIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 
 interface StudentMutationPageProps {
   userRole: UserRole;
@@ -479,34 +480,35 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
   return (
     <div className="space-y-4">
       {/* Header Utama */}
-      <div className="print-hidden relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#0F766E] via-[#0D5C75] to-[#0B3B60] border border-teal-300/40 px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_10px_24px_-6px_rgba(11,59,96,0.42)] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="relative z-10 flex items-center gap-3 min-w-0">
+      <div className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center justify-center w-11 h-11 rounded-xl bg-white/92 hover:bg-white text-[#0B3B60] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] active:scale-95 transition-all cursor-pointer shrink-0"
             aria-label="Kembali ke Beranda"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div className="w-11 h-11 rounded-xl bg-white/15 border border-white/25 text-white flex items-center justify-center shrink-0">
-            <ArrowRightLeft className="w-5 h-5" />
-          </div>
+          <MutasiSiswaIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-extrabold text-white leading-tight truncate">
+            <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-tight truncate">
               Rekap Siswa Keluar Masuk
             </h1>
+            <p className="text-xs text-[#52635A] mt-0.5 truncate">
+              Pencatatan mutasi peserta didik masuk, keluar, dan penomoran NIPD standar
+            </p>
           </div>
         </div>
 
         {isOperator && activeTab !== 'NIPD' && (
-          <div className="relative z-10 flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() =>
                 handleOpenAddModal(activeTab === 'KELUAR' ? 'KELUAR' : 'MASUK')
               }
-              className="h-10 min-w-[112px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white hover:bg-teal-50 px-3.5 text-xs sm:text-sm font-bold text-[#0B3B60] shadow-xs cursor-pointer whitespace-nowrap"
+              className="h-10 min-w-[130px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               Tambah Mutasi
@@ -592,38 +594,37 @@ export const StudentMutationPage: React.FC<StudentMutationPageProps> = ({
         </div>
       </div>
 
-      {/* Tab Navigasi & Tombol Ekspor */}
-      <div className="print-hidden flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1">
-          {(
-            [
-              { id: 'ALL', label: `Semua (${summary.totalAll})` },
-              { id: 'MASUK', label: `Siswa Masuk (${summary.totalMasuk})` },
-              { id: 'KELUAR', label: `Siswa Keluar (${summary.totalKeluar})` },
-              ...(isOperator
-                ? [{ id: 'NIPD' as const, label: 'Pengaturan NIPD' }]
-                : []),
-            ] as Array<{ id: MutationTab; label: string }>
-          ).map((t) => {
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-[#0B3B60] text-white shadow-xs'
-                    : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                {t.id === 'NIPD' && <SettingsIcon className="w-3.5 h-3.5" />}
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
-
+      {/* Tab Navigasi */}
+      <div className="print-hidden">
+        <SubmenuTabs
+          ariaLabel="Submenu Mutasi Siswa"
+          activeId={activeTab}
+          onChange={setActiveTab}
+          items={[
+            { id: 'ALL' as MutationTab, label: 'Semua', count: summary.totalAll },
+            {
+              id: 'MASUK' as MutationTab,
+              label: 'Siswa Masuk',
+              count: summary.totalMasuk,
+              icon: <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />,
+            },
+            {
+              id: 'KELUAR' as MutationTab,
+              label: 'Siswa Keluar',
+              count: summary.totalKeluar,
+              icon: <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />,
+            },
+            ...(isOperator
+              ? [
+                  {
+                    id: 'NIPD' as MutationTab,
+                    label: 'Pengaturan NIPD',
+                    icon: <SettingsIcon className="w-3.5 h-3.5 shrink-0" />,
+                  },
+                ]
+              : []),
+          ]}
+        />
       </div>
 
       {activeTab === 'NIPD' && isOperator ? (

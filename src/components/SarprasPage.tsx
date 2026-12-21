@@ -44,6 +44,8 @@ import {
   updateLibraryBook,
   updateLibraryLoanStatus,
 } from '../lib/sarprasApi';
+import { SarprasIcon } from './MenuIcons';
+import { SubmenuTabs } from './SubmenuTabs';
 import { listStudents } from '../lib/studentApi';
 import { listTeachers } from '../lib/teacherApi';
 import { createDinasReport } from '../lib/dashboardInfoApi';
@@ -599,50 +601,43 @@ export const SarprasPage: React.FC<SarprasPageProps> = ({
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center shadow-xs transition-colors cursor-pointer shrink-0"
-            aria-label="Kembali ke Menu Utama"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#17325C]">
-              Sarpras &amp; Perpustakaan
-            </h1>
-          </div>
+      <header className="print-hidden rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] px-4 py-3.5 sm:px-5 sm:py-4 shadow-[0_2px_10px_rgba(24,39,31,0.04)] flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onBack}
+          className="min-w-[40px] min-h-[40px] rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] inline-flex items-center justify-center active:scale-95 transition-colors cursor-pointer shrink-0"
+          aria-label="Kembali ke Menu Utama"
+        >
+          <ArrowLeft className="w-4 h-4" />
+        </button>
+        <SarprasIcon className="w-10 h-10 shrink-0 hidden sm:block" />
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
+            Sarpras &amp; Perpustakaan
+          </h1>
+          <p className="text-xs text-[#52635A] truncate">
+            Inventaris barang sekolah, kondisi aset, katalog buku, dan sirkulasi peminjaman pustaka.
+          </p>
         </div>
+      </header>
 
-        <div className="flex flex-wrap sm:inline-flex max-w-full rounded-xl border border-slate-200 bg-white p-1 shadow-xs shrink-0 gap-1">
-          <button
-            type="button"
-            onClick={() => setActiveTab('INVENTARIS')}
-            className={`h-9 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'INVENTARIS'
-                ? 'bg-[#1D63D8] text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            <span>Inventaris Sarpras</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('PERPUSTAKAAN')}
-            className={`h-9 min-w-[120px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap ${
-              activeTab === 'PERPUSTAKAAN'
-                ? 'bg-[#1D63D8] text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>Perpustakaan &amp; Buku</span>
-          </button>
-        </div>
-      </div>
+      <SubmenuTabs
+        ariaLabel="Submenu Sarpras dan Perpustakaan"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            id: 'INVENTARIS',
+            label: 'Inventaris Sarpras',
+            icon: <Package className="w-3.5 h-3.5" />,
+          },
+          {
+            id: 'PERPUSTAKAAN',
+            label: 'Perpustakaan & Buku',
+            icon: <BookOpen className="w-3.5 h-3.5" />,
+          },
+        ]}
+      />
 
       {/* Feedback */}
       {successMsg && (

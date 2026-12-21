@@ -139,18 +139,24 @@ export const TeacherDetailModal: React.FC<TeacherDetailModalProps> = ({
     .join(', ');
 
   const subHeaderTabs = (
-    <div className="flex items-center gap-1.5 overflow-x-auto px-4 sm:px-5 py-2 bg-slate-50/80">
+    <div
+      role="tablist"
+      aria-label="Detail Guru"
+      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-4 sm:px-5 py-2 bg-[#F3F5EF]"
+    >
       {TABS.map((tab) => {
         const active = activeTab === tab.id;
         return (
           <button
             key={tab.id}
             type="button"
+            role="tab"
+            aria-selected={active}
             onClick={() => setActiveTab(tab.id)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
               active
-                ? 'bg-[#1D63D8] text-white shadow-xs'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                ? 'bg-[#1F6347] text-white shadow-xs'
+                : 'bg-white text-[#52635A] border border-[#D4DCD0] hover:text-[#1B3429]'
             }`}
           >
             {tab.label}

@@ -45,6 +45,7 @@ import {
 } from '../lib/agendaApi';
 import { AgendaHarianIcon } from './MenuIcons';
 import { ModalShell } from './ModalShell';
+import { SubmenuTabs } from './SubmenuTabs';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import {
   AGENDA_STATUS_META,
@@ -675,24 +676,24 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
   return (
     <div className="space-y-4 sm:space-y-5 pb-4">
       {/* Sticky/Clean Top Bar */}
-      <header className="rounded-2xl bg-white/95 backdrop-blur-md border border-white/90 shadow-[0_6px_24px_rgba(15,35,66,0.06)] p-3.5 sm:p-5 space-y-3.5">
+      <header className="rounded-2xl bg-[#FAFBF8] border border-[#D4DCD0] shadow-xs p-3.5 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={onBack}
               aria-label="Kembali ke Beranda"
-              className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center w-11 h-11 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] transition-colors cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             <AgendaHarianIcon className="w-11 h-11 shrink-0 hidden sm:block" />
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-extrabold text-[#17325C] tracking-tight truncate">
+              <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
                 Agenda Harian
               </h1>
               {schoolName && (
-                <p className="text-xs text-slate-500 truncate">{schoolName}</p>
+                <p className="text-xs text-[#52635A] truncate">{schoolName}</p>
               )}
             </div>
           </div>
@@ -703,14 +704,14 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               onClick={toggleReminders}
               className={`h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                 remindersEnabled
-                  ? 'border-teal-200 bg-teal-50 text-teal-800 hover:bg-teal-100'
-                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+                  ? 'border-[#1F6347]/30 bg-[#1F6347]/10 text-[#1F6347] hover:bg-[#1F6347]/15'
+                  : 'border-[#D4DCD0] bg-white text-[#52635A] hover:bg-[#F3F5EF]'
               }`}
             >
               {remindersEnabled ? (
-                <Bell className="w-4 h-4 text-teal-700" />
+                <Bell className="w-4 h-4 text-[#1F6347]" />
               ) : (
-                <BellOff className="w-4 h-4 text-slate-500" />
+                <BellOff className="w-4 h-4 text-[#52635A]" />
               )}
               <span className="hidden sm:inline">
                 {remindersEnabled ? 'Pengingat Aktif' : 'Pengingat Mati'}
@@ -722,7 +723,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               onClick={loadData}
               disabled={loading}
               aria-label="Muat ulang agenda"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 disabled:opacity-50 transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] disabled:opacity-50 transition-colors cursor-pointer shrink-0"
             >
               <RefreshCw
                 className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
@@ -733,9 +734,9 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               <button
                 type="button"
                 onClick={openOperatorSettings}
-                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] px-3 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Settings2 className="w-4 h-4 text-slate-600" />
+                <Settings2 className="w-4 h-4 text-[#52635A]" />
                 <span>Pengaturan</span>
               </button>
             )}
@@ -744,7 +745,7 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
               <button
                 type="button"
                 onClick={() => openCreateModal()}
-                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-b from-teal-500 to-teal-700 hover:brightness-105 text-white px-3.5 text-xs sm:text-sm font-bold shadow-sm transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
+                className="h-10 min-w-[126px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] text-white px-4 text-xs sm:text-sm font-bold shadow-xs transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 <span>Tambah Agenda</span>
@@ -1133,115 +1134,91 @@ export const AgendaHarianPage: React.FC<AgendaHarianPageProps> = ({
         className="rounded-2xl bg-white/95 border border-slate-200/90 shadow-xs p-4 sm:p-5 space-y-3.5"
       >
         {/* Mode Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div
-            role="tablist"
-            aria-label="Mode Tampilan Agenda"
-            className="flex flex-wrap items-center gap-1.5"
-          >
-            {viewModeTabs.map((t) => {
-              const active = viewMode === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setViewMode(t.id)}
-                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap min-h-[40px] ${
-                    active
-                      ? 'bg-[#17325C] text-white shadow-xs'
-                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80'
-                  }`}
+        <SubmenuTabs
+          variant="subtle"
+          ariaLabel="Mode Tampilan Agenda"
+          activeId={viewMode}
+          onChange={setViewMode}
+          items={viewModeTabs.map((t) => ({ id: t.id, label: t.label }))}
+          rightSlot={
+            viewMode === 'PER_TANGGAL' ? (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="agenda-date-filter"
+                  className="text-xs font-semibold text-[#52635A]"
                 >
-                  {t.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Contextual Date / Week / Month Range Controls */}
-          {viewMode === 'PER_TANGGAL' && (
-            <div className="flex items-center gap-2">
-              <label
-                htmlFor="agenda-date-filter"
-                className="text-xs font-semibold text-slate-600"
-              >
-                Tanggal:
-              </label>
-              <input
-                id="agenda-date-filter"
-                type="date"
-                value={selectedDate}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val) {
-                    setSelectedDate(val);
-                    setCalendarMonth(val.slice(0, 7));
+                  Tanggal:
+                </label>
+                <input
+                  id="agenda-date-filter"
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val) {
+                      setSelectedDate(val);
+                      setCalendarMonth(val.slice(0, 7));
+                    }
+                  }}
+                  className="rounded-xl border border-[#D4DCD0] bg-white px-3 py-1.5 text-xs font-semibold text-[#1B3429] focus:outline-none focus:ring-2 focus:ring-[#1F6347] min-h-[38px]"
+                />
+              </div>
+            ) : viewMode === 'MINGGUAN' ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWeekAnchorDate((prev) => shiftIsoDate(prev, -7))
                   }
-                }}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-teal-500 min-h-[38px]"
-              />
-            </div>
-          )}
-
-          {viewMode === 'MINGGUAN' && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  setWeekAnchorDate((prev) => shiftIsoDate(prev, -7))
-                }
-                aria-label="Minggu sebelumnya"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 tabular-nums whitespace-nowrap">
-                {formatAgendaDateShort(weekBounds.start)} –{' '}
-                {formatAgendaDateShort(weekBounds.end)}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setWeekAnchorDate((prev) => shiftIsoDate(prev, 7))
-                }
-                aria-label="Minggu berikutnya"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {viewMode === 'BULANAN' && (
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  setCalendarMonth((prev) => shiftYearMonth(prev, -1))
-                }
-                aria-label="Bulan sebelumnya"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 whitespace-nowrap">
-                {getMonthLabel(calendarMonth)}
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  setCalendarMonth((prev) => shiftYearMonth(prev, 1))
-                }
-                aria-label="Bulan berikutnya"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </div>
+                  aria-label="Minggu sebelumnya"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="rounded-lg border border-[#D4DCD0] bg-white px-3 py-1.5 text-xs font-bold text-[#1B3429] tabular-nums whitespace-nowrap">
+                  {formatAgendaDateShort(weekBounds.start)} –{' '}
+                  {formatAgendaDateShort(weekBounds.end)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setWeekAnchorDate((prev) => shiftIsoDate(prev, 7))
+                  }
+                  aria-label="Minggu berikutnya"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            ) : viewMode === 'BULANAN' ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCalendarMonth((prev) => shiftYearMonth(prev, -1))
+                  }
+                  aria-label="Bulan sebelumnya"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="rounded-lg border border-[#D4DCD0] bg-white px-3 py-1.5 text-xs font-bold text-[#1B3429] whitespace-nowrap">
+                  {getMonthLabel(calendarMonth)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCalendarMonth((prev) => shiftYearMonth(prev, 1))
+                  }
+                  aria-label="Bulan berikutnya"
+                  className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[#D4DCD0] bg-white hover:bg-[#F3F5EF] text-[#1B3429] cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            ) : undefined
+          }
+        />
 
         {/* Search + Attribute Filters */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Eye,
   FileText,
@@ -47,6 +48,7 @@ import {
 import { syncStandardLetterNumberDate } from '../lib/letterHelpers';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { NotulenPreview } from './NotulenPreview';
+import { MeetingAttendanceSheetModal } from './MeetingAttendanceSheetModal';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { NotulenIcon } from './MenuIcons';
 import { SubmenuTabs } from './SubmenuTabs';
@@ -125,6 +127,9 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
 
   const [deleteTarget, setDeleteTarget] = useState<NotulenRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [attendanceModalOpen, setAttendanceModalOpen] = useState(false);
+  const [attendancePrefill, setAttendancePrefill] = useState<NotulenRecord | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -611,14 +616,27 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCreateForm}
-          className="h-10 min-w-[144px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4 shrink-0" />
-          <span>Tambah Notulen</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setAttendancePrefill(null);
+              setAttendanceModalOpen(true);
+            }}
+            className="h-10 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1F6347]/40 bg-[#EAF3EC] hover:bg-[#DCEBDD] px-3.5 text-xs sm:text-sm font-bold text-[#1B3429] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ClipboardCheck className="w-4 h-4 text-[#1F6347] shrink-0" />
+            <span>Daftar Hadir Rapat</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenCreateForm}
+            className="h-10 min-w-[144px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1F6347] hover:bg-[#184E38] px-4 text-xs sm:text-sm font-bold text-white shadow-xs active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-4 h-4 shrink-0" />
+            <span>Tambah Notulen</span>
+          </button>
+        </div>
       </div>
 
       {/* Submenu Notulen */}
@@ -1561,7 +1579,7 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
               </h2>
             </div>
 
-            <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
+            <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setViewMode('archive')}
@@ -1569,6 +1587,17 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
               >
                 <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                 <span>Arsip</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAttendancePrefill(selectedRecord);
+                  setAttendanceModalOpen(true);
+                }}
+                className="h-10 min-w-[116px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#1F6347]/40 bg-[#EAF3EC] hover:bg-[#DCEBDD] px-3 text-xs font-bold text-[#1B3429] cursor-pointer whitespace-nowrap"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5 text-[#1F6347] shrink-0" />
+                <span>Daftar Hadir</span>
               </button>
               <button
                 type="button"
@@ -1609,6 +1638,13 @@ export const NotulenPage: React.FC<NotulenPageProps> = ({
         onCancel={() => {
           if (!deleting) setDeleteTarget(null);
         }}
+      />
+
+      <MeetingAttendanceSheetModal
+        isOpen={attendanceModalOpen}
+        onClose={() => setAttendanceModalOpen(false)}
+        settings={settings}
+        prefillNotulen={attendancePrefill}
       />
     </div>
   );

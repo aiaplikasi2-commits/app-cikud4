@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardCheck,
   Download,
   Edit3,
   Eye,
@@ -33,6 +34,7 @@ import {
 } from '../lib/academicApi';
 import { subscribeAppDataUpdated } from '../lib/liveSync';
 import { ModalShell } from './ModalShell';
+import { RaporAttendanceSheetModal } from './RaporAttendanceSheetModal';
 
 interface LegerSemuaKelasPanelProps {
   academicYear: string;
@@ -178,6 +180,7 @@ export const LegerSemuaKelasPanel: React.FC<LegerSemuaKelasPanelProps> = ({
   const [rombels, setRombels] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [attendanceModalOpen, setAttendanceModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -200,10 +203,30 @@ export const LegerSemuaKelasPanel: React.FC<LegerSemuaKelasPanelProps> = ({
     () => config.subjects.filter((s) => s.enabled),
     [config]
   );
-  const enabledEkskuls = useMemo(
-    () => config.extracurriculars.filter((e) => e.enabled),
-    [config]
-  );
+  const enabledEkskuls = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; enabled: boolean }>();
+    for (const e of config.extracurriculars.filter((item) => item.enabled)) {
+      map.set(e.key.toUpperCase(), e);
+    }
+    for (const r of rows) {
+      for (const ex of r.rapor?.extracurricularScores || []) {
+        if (!ex.predicate || !String(ex.predicate).trim()) continue;
+        const k = (ex.key || ex.name || '').trim().toUpperCase();
+        if (!k || map.has(k)) continue;
+        const existsByLabel = Array.from(map.values()).some(
+          (item) => item.label.trim().toLowerCase() === (ex.name || ex.key || '').trim().toLowerCase()
+        );
+        if (!existsByLabel) {
+          map.set(k, {
+            key: ex.key || k,
+            label: ex.name || ex.key || k,
+            enabled: true,
+          });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [config, rows]);
 
   const loadLeger = useCallback(async () => {
     setLoading(true);
@@ -1090,6 +1113,16 @@ export const LegerSemuaKelasPanel: React.FC<LegerSemuaKelasPanelProps> = ({
               <Printer className="w-4 h-4" />
               <span>Cetak Leger</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setAttendanceModalOpen(true)}
+              disabled={rows.length === 0}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[#1F6347]/40 bg-[#EAF3EC] hover:bg-[#DCEBDD] text-[#1B3429] text-xs font-bold cursor-pointer disabled:opacity-50"
+              title="Buat daftar hadir pengambilan rapor siap cetak dengan kolom tanda tangan rapi"
+            >
+              <ClipboardCheck className="w-4 h-4 text-[#1F6347]" />
+              <span>Daftar Hadir Rapor</span>
+            </button>
             {canEdit && (
               <button
                 type="button"
@@ -1517,6 +1550,19 @@ export const LegerSemuaKelasPanel: React.FC<LegerSemuaKelasPanelProps> = ({
           </div>
         )}
       </ModalShell>
+
+      <RaporAttendanceSheetModal
+        isOpen={attendanceModalOpen}
+        onClose={() => setAttendanceModalOpen(false)}
+        academicYear={academicYear}
+        semester={semester}
+        schoolName={schoolName}
+        defaultRombel={isGuru && assignedClass ? assignedClass : selectedRombel || 'ALL'}
+        rombels={rombels}
+        rows={rows}
+        isGuru={isGuru}
+        assignedClass={assignedClass}
+      />
     </div>
   );
 };

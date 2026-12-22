@@ -37,55 +37,54 @@ export const SchoolHeader: React.FC<SchoolHeaderProps> = ({
       : 'Kota/Kabupaten · Dinas Pendidikan';
 
   return (
-    <header className="w-full pb-1 sm:pb-2">
-      <div className="flex items-center justify-between gap-3 sm:gap-6">
-        {/* Logo Pemerintah Daerah / Kota (Kiri) */}
-        <div className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center rounded-2xl">
+    <header className="w-full rounded-2xl bg-white border border-[#E5EAE7] shadow-[0_1px_3px_rgba(38,50,56,0.04)] px-3.5 py-3 sm:px-5 sm:py-3.5">
+      <div className="flex items-center justify-between gap-3 sm:gap-5">
+        {/* Identitas Utama: Logo Sekolah (Kiri) + Nama Sekolah & Subjudul */}
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+          <div className="w-11 h-11 sm:w-[52px] sm:h-[52px] shrink-0 flex items-center justify-center rounded-xl bg-[#F5F7F5] border border-[#E5EAE7] p-1.5">
+            {!schoolLogoError ? (
+              <img
+                src={effectiveLogoSrc}
+                alt="Logo Sekolah"
+                referrerPolicy="no-referrer"
+                onError={() => setSchoolLogoError(true)}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <Building2
+                className="w-6 h-6 text-[#176B50]"
+                strokeWidth={1.8}
+                aria-label="Logo Sekolah"
+              />
+            )}
+          </div>
+
+          <div className="min-w-0 flex-1">
+            <h1 className="text-[15px] sm:text-lg md:text-[20px] font-bold tracking-tight text-[#263238] leading-snug line-clamp-2 sm:truncate">
+              {schoolTitle}
+            </h1>
+            <p className="mt-0.5 text-[11px] sm:text-[13px] font-normal text-[#718096] leading-tight truncate">
+              {subtitle}
+            </p>
+          </div>
+        </div>
+
+        {/* Logo Instansi / Pemerintah Daerah (Kanan) */}
+        <div className="w-10 h-10 sm:w-12 sm:h-12 shrink-0 flex items-center justify-center rounded-xl bg-[#F5F7F5] border border-[#E5EAE7] p-1.5">
           {!regionLogoError ? (
             <img
               src={effectivePemdaSrc}
               alt="Logo Pemerintah Daerah"
               referrerPolicy="no-referrer"
               onError={() => setRegionLogoError(true)}
-              className="w-full h-full object-contain drop-shadow-[0_3px_8px_rgba(15,23,42,0.12)]"
+              className="w-full h-full object-contain"
             />
           ) : (
-            <div
-              className="w-full h-full rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700"
+            <Landmark
+              className="w-5 h-5 sm:w-6 sm:h-6 text-[#24476B]"
+              strokeWidth={1.8}
               aria-label="Logo Pemerintah Daerah"
-            >
-              <Landmark className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
-          )}
-        </div>
-
-        {/* Identitas Sekolah (Tengah) */}
-        <div className="flex-1 min-w-0 text-center px-1">
-          <h1 className="text-base sm:text-xl md:text-2xl font-extrabold tracking-tight text-[#1B3429] leading-snug line-clamp-2 sm:truncate">
-            {schoolTitle}
-          </h1>
-          <p className="mt-0.5 text-[11px] sm:text-sm font-medium text-[#52635A] tracking-wide truncate">
-            {subtitle}
-          </p>
-        </div>
-
-        {/* Logo Sekolah (Kanan) */}
-        <div className="w-12 h-12 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center rounded-2xl">
-          {!schoolLogoError ? (
-            <img
-              src={effectiveLogoSrc}
-              alt="Logo Sekolah"
-              referrerPolicy="no-referrer"
-              onError={() => setSchoolLogoError(true)}
-              className="w-full h-full object-contain drop-shadow-[0_3px_8px_rgba(20,40,30,0.12)]"
             />
-          ) : (
-            <div
-              className="w-full h-full rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#1F6347]"
-              aria-label="Logo Sekolah"
-            >
-              <Building2 className="w-6 h-6 sm:w-7 sm:h-7" />
-            </div>
           )}
         </div>
       </div>

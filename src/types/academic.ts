@@ -378,6 +378,7 @@ export interface RaporImportPreviewResponse {
   unmappedColumns: string[];
   subjectColumns: LegerSubjectConfigItem[];
   ekskulColumns: LegerEkskulConfigItem[];
+  newEkskulColumns?: LegerEkskulConfigItem[];
   rows: RaporImportPreviewRow[];
   summary: RaporImportPreviewSummary;
   warnings: string[];
@@ -439,6 +440,7 @@ export interface RaporImportCommitRequest {
   semester: SchoolSemester;
   rombel: string;
   conflictMode: RaporImportConflictMode;
+  ekskulColumns?: LegerEkskulConfigItem[];
   rows: Array<{
     rowIndex: number;
     excelRowNumber: number;
@@ -457,6 +459,8 @@ export interface RaporImportCommitRequest {
 
 export interface RaporImportCommitResponse {
   batch: RaporImportBatchRecord;
+  config?: LegerConfig;
+  addedEkskuls?: string[];
   message: string;
 }
 

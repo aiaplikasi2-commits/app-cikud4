@@ -251,7 +251,7 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
           <LinkTerkaitIcon className="w-11 h-11 shrink-0 hidden sm:block" />
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight truncate">
-              Link Terkait
+              Tautan Terkait
             </h1>
             <p className="text-xs text-[#52635A] mt-0.5 truncate">
               Direktori tautan portal dinas, aplikasi kemendikdasmen, dan layanan kerja sekolah
@@ -261,7 +261,7 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="rounded-xl border border-[#D4DCD0] bg-white px-3 py-2 text-xs font-bold text-[#1B3429] tabular-nums whitespace-nowrap">
-            {totalCount} Link Tersimpan
+            {totalCount} Tautan Tersimpan
           </div>
 
           {isOperator && (
@@ -568,8 +568,8 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
         onClose={() => {
           if (!saving) setFormOpen(false);
         }}
-        title={editingItem ? 'Edit Link Terkait' : 'Tambah Link Terkait'}
-        subtitle="Simpan alamat situs pekerjaan sekolah agar langsung bisa diklik"
+        title={editingItem ? 'Edit Tautan Terkait' : 'Tambah Tautan Terkait'}
+        subtitle="Simpan alamat situs resmi dan layanan kerja sekolah"
         maxWidthClass="max-w-lg"
         disableClose={saving}
         onSubmit={handleSubmitForm}
@@ -702,8 +702,8 @@ export const WorkLinksPage: React.FC<WorkLinksPageProps> = ({
         onClose={() => {
           if (!deleting) setDeleteTarget(null);
         }}
-        title="Hapus Link Terkait"
-        subtitle="Link ini akan dihapus dari daftar pekerjaan"
+        title="Hapus Tautan Terkait"
+        subtitle="Tautan ini akan dihapus dari daftar"
         maxWidthClass="max-w-md"
         disableClose={deleting}
         footer={

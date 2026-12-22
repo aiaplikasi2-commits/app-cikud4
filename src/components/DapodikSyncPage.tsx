@@ -519,7 +519,7 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
           <TarikDapodikIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] truncate">
-              Tarik Data Dapodik
+              Sinkronisasi Dapodik
             </h1>
             <p className="text-xs text-[#52635A] truncate">
               Sinkronisasi Web Service Dapodik langsung maupun melalui Agen Bridge PC (Cara 2).
@@ -561,7 +561,7 @@ export const DapodikSyncPage: React.FC<DapodikSyncPageProps> = ({
 
       {/* Tabs */}
       <SubmenuTabs
-        ariaLabel="Submenu Tarik Data Dapodik"
+        ariaLabel="Submenu Sinkronisasi Dapodik"
         activeId={activeTab}
         onChange={setActiveTab}
         items={[

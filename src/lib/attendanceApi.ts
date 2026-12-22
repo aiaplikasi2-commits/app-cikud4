@@ -12,6 +12,9 @@ import type {
   ExtracurricularActivity,
   ExtracurricularOverviewResponse,
   ExtracurricularUpsertPayload,
+  EkskulFromLegerPreviewResponse,
+  EkskulFromLegerSyncPayload,
+  EkskulFromLegerSyncResponse,
   MonthlyAttendanceResponse,
   MonthlySchoolDaysMode,
   PeriodAttendanceRecapResponse,
@@ -439,6 +442,48 @@ export async function deleteExtracurricular(id: string): Promise<void> {
   for (const sid of data.removedSheetIds || []) {
     await deleteAttendanceFromCloud(sid).catch(() => undefined);
   }
+}
+
+export async function previewExtracurricularsFromLeger(params?: {
+  academicYear?: string;
+  semester?: 'Ganjil' | 'Genap';
+}): Promise<EkskulFromLegerPreviewResponse> {
+  const qs = new URLSearchParams();
+  if (params?.academicYear?.trim()) qs.set('academicYear', params.academicYear.trim());
+  if (params?.semester) qs.set('semester', params.semester);
+  const query = qs.toString();
+  const response = await apiFetch(
+    `/api/extracurriculars/from-leger/preview${query ? `?${query}` : ''}`,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    }
+  );
+  return readJsonSafe<EkskulFromLegerPreviewResponse>(
+    response,
+    'Gagal membaca data ekstrakurikuler dari leger.'
+  );
+}
+
+export async function syncExtracurricularsFromLeger(
+  payload: EkskulFromLegerSyncPayload
+): Promise<EkskulFromLegerSyncResponse> {
+  const response = await apiFetch('/api/extracurriculars/from-leger/sync', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(),
+    },
+    body: JSON.stringify(payload),
+  });
+  const data = await readJsonSafe<EkskulFromLegerSyncResponse>(
+    response,
+    'Gagal menarik data ekstrakurikuler dari leger.'
+  );
+  await syncServerSnapshotIfOperator(buildAuthHeaders()).catch(() => false);
+  return data;
 }
 
 export async function getExtracurricularMonthlyAttendance(params: {

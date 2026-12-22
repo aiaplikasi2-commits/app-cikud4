@@ -44,6 +44,7 @@ import {
   rollbackRaporImport,
   saveLegerConfig,
 } from '../lib/academicApi';
+import { getExtracurricularOverview } from '../lib/attendanceApi';
 import { loadSchoolSettings } from '../lib/settingsStorage';
 import { SubmenuTabs } from './SubmenuTabs';
 import { ModalShell } from './ModalShell';
@@ -819,6 +820,8 @@ export const ImportNilaiRaporPage: React.FC<ImportNilaiRaporPageProps> = ({
             ? item.preview?.detectedRombel || ''
             : selectedRombel || item.preview?.detectedRombel || '';
 
+      const ekskulsToSend =
+        item.preview?.ekskulColumns || config.extracurriculars.filter((e) => e.enabled);
       try {
         const res = await commitLegerImport({
           fileName: item.file.name,
@@ -826,8 +829,13 @@ export const ImportNilaiRaporPage: React.FC<ImportNilaiRaporPageProps> = ({
           semester,
           rombel: targetRombelForFile,
           conflictMode,
+          ekskulColumns: ekskulsToSend,
           rows: payloadRows,
         });
+        if (res.config) {
+          setConfig(res.config);
+          setConfigDraft(res.config);
+        }
         totalAdded += res.batch.addedCount;
         totalUpdated += res.batch.updatedCount;
         totalSkipped += res.batch.skippedCount;
@@ -939,10 +947,10 @@ export const ImportNilaiRaporPage: React.FC<ImportNilaiRaporPageProps> = ({
           </button>
           <div className="min-w-0">
             <h1 className="text-base sm:text-lg font-extrabold text-[#1B3429] tracking-tight truncate">
-              LEGER NILAI & IMPORT RAPOR
+              Leger Nilai &amp; e-Rapor
             </h1>
             <p className="text-xs text-[#52635A] truncate">
-              Lihat leger semua kelas, import banyak file Excel sekaligus, dan sinkron otomatis ke database siswa
+              Rekap nilai seluruh kelas, impor leger Excel, dan sinkronisasi otomatis ke data induk siswa
             </p>
           </div>
         </div>
@@ -961,7 +969,7 @@ export const ImportNilaiRaporPage: React.FC<ImportNilaiRaporPageProps> = ({
       {/* Submenu Tabs */}
       <div className="print:hidden">
         <SubmenuTabs<ImportTabId>
-          ariaLabel="Navigasi Leger Nilai dan Import Rapor"
+          ariaLabel="Navigasi Leger Nilai dan e-Rapor"
           activeId={activeTab}
           onChange={setActiveTab}
           items={[
@@ -972,19 +980,19 @@ export const ImportNilaiRaporPage: React.FC<ImportNilaiRaporPageProps> = ({
             },
             {
               id: 'import',
-              label: 'Import Leger (Multi-File)',
+              label: 'Impor Leger Excel',
               count: queue.length > 0 ? queue.length : undefined,
               icon: <Upload className="w-3.5 h-3.5" />,
             },
             {
               id: 'riwayat',
-              label: 'Riwayat Import',
+              label: 'Riwayat Impor',
               count: history.length,
               icon: <History className="w-3.5 h-3.5" />,
             },
             {
               id: 'pengaturan',
-              label: 'Pengaturan Mapel',
+              label: 'Pengaturan Mapel & Ekskul',
               icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
             },
           ]}
@@ -1524,6 +1532,18 @@ export const ImportNilaiRaporPage: React.FC<ImportNilaiRaporPageProps> = ({
                   </select>
                 </div>
               </div>
+
+              {activeItem.preview.newEkskulColumns &&
+                activeItem.preview.newEkskulColumns.length > 0 && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-900 flex items-start gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#1D63D8]" />
+                    <span>
+                      <strong>Jenis ekstrakurikuler baru terdeteksi:</strong>{' '}
+                      {activeItem.preview.newEkskulColumns.map((e) => e.label).join(', ')}.
+                      Akan otomatis ditambahkan ke Pengaturan Ekstrakurikuler, Template Excel, Leger, dan menu terkait saat import disimpan.
+                    </span>
+                  </div>
+                )}
 
               {activeItem.preview.warnings.length > 0 && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
@@ -2151,26 +2171,87 @@ export const ImportNilaiRaporPage: React.FC<ImportNilaiRaporPageProps> = ({
                 Daftar Ekstrakurikuler ({configDraft.extracurriculars.length})
               </h3>
               {canEdit && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setConfigDraft((prev) => ({
-                      ...prev,
-                      extracurriculars: [
-                        ...prev.extracurriculars,
-                        {
-                          key: `EKSKUL_${Date.now().toString().slice(-4)}`,
-                          label: 'Ekskul Baru',
-                          enabled: true,
-                        },
-                      ],
-                    }))
-                  }
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#1F6347]/40 bg-white font-bold text-[#1F6347] hover:bg-[#EAF1E8] cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Tambah Ekskul</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setError(null);
+                      try {
+                        const ov = await getExtracurricularOverview();
+                        const activities = ov.activities || [];
+                        if (activities.length === 0) {
+                          setNotice('Belum ada kegiatan terdaftar di menu Ekstrakurikuler.');
+                          return;
+                        }
+                        let added = 0;
+                        setConfigDraft((prev) => {
+                          const existingNorm = new Set(
+                            prev.extracurriculars.map((e) => e.label.trim().toLowerCase())
+                          );
+                          const takenKeys = new Set(
+                            prev.extracurriculars.map((e) => e.key.toUpperCase())
+                          );
+                          const next = [...prev.extracurriculars];
+                          for (const act of activities) {
+                            const label = act.name.trim();
+                            if (!label || existingNorm.has(label.toLowerCase())) continue;
+                            let base =
+                              label
+                                .toUpperCase()
+                                .replace(/[^A-Z0-9]+/g, '_')
+                                .replace(/^_+|_+$/g, '')
+                                .slice(0, 40) || 'EKSKUL';
+                            let key = base;
+                            let idx = 2;
+                            while (takenKeys.has(key)) {
+                              key = `${base.slice(0, 36)}_${idx++}`;
+                            }
+                            takenKeys.add(key);
+                            existingNorm.add(label.toLowerCase());
+                            next.push({ key, label, enabled: true });
+                            added++;
+                          }
+                          return { ...prev, extracurriculars: next };
+                        });
+                        setNotice(
+                          added > 0
+                            ? `${added} jenis ekstrakurikuler baru ditambahkan dari menu Ekstrakurikuler. Klik "Simpan Pengaturan" untuk menyimpan.`
+                            : 'Semua jenis ekstrakurikuler dari menu Ekstrakurikuler sudah ada di daftar ini.'
+                        );
+                      } catch (err) {
+                        setError(
+                          err instanceof Error
+                            ? err.message
+                            : 'Gagal membaca daftar dari menu Ekstrakurikuler.'
+                        );
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 font-bold text-[#1D63D8] hover:bg-blue-100 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Sinkron dari Menu Ekskul</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfigDraft((prev) => ({
+                        ...prev,
+                        extracurriculars: [
+                          ...prev.extracurriculars,
+                          {
+                            key: `EKSKUL_${Date.now().toString().slice(-4)}`,
+                            label: 'Ekskul Baru',
+                            enabled: true,
+                          },
+                        ],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#1F6347]/40 bg-white font-bold text-[#1F6347] hover:bg-[#EAF1E8] cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Ekskul</span>
+                  </button>
+                </div>
               )}
             </div>
             <div className="overflow-x-auto rounded-xl border border-[#D4DCD0] bg-white">

@@ -881,8 +881,8 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] leading-tight truncate">
               {activeTab === 'TANPA_NIPD'
-                ? 'Menu Tanpa NIPD & Penertiban NIPD'
-                : 'NIPD & Validasi Data Siswa'}
+                ? 'Penertiban Siswa Tanpa NIPD'
+                : 'Validasi & Penomoran NIPD'}
             </h1>
             <p className="text-xs text-[#52635A] mt-0.5 font-medium truncate">
               {activeTab === 'TANPA_NIPD'
@@ -1048,7 +1048,7 @@ export const NipdValidationPage: React.FC<NipdValidationPageProps> = ({
           },
           {
             id: 'TANPA_NIPD',
-            label: 'Tanpa NIPD',
+            label: 'Siswa Tanpa NIPD',
             count: allWithoutNipd.length,
             tone: allWithoutNipd.length > 0 ? 'warning' : 'default',
             icon: <UserX className="w-3.5 h-3.5" />,

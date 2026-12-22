@@ -5636,6 +5636,383 @@ async function startServer() {
     }
   );
 
+  function inferEkskulCategoryFromName(name: string): string {
+    const lower = name.toLowerCase();
+    if (/pramuka|paskibra|pmr|uks|dokter kecil/.test(lower)) return 'Kepanduan';
+    if (
+      /silat|karate|taekwondo|badminton|bulu\s*tangkis|voll?y|voli|futsal|bola|basket|renang|atletik|catur|tenis|panah/.test(
+        lower
+      )
+    ) {
+      return 'Olahraga';
+    }
+    if (/hadroh|marawis|qasidah|btq|tahfi[dz]|rohis|mtq|tilawah|kaligrafi|agama/.test(lower)) {
+      return 'Keagamaan';
+    }
+    if (/degung|tari|musik|marching|drum|angklung|paduan\s*suara|lukis|teater|seni|karawitan/.test(lower)) {
+      return 'Seni';
+    }
+    if (/english|inggris|sains|matematika|komputer|coding|robotik|karya\s*ilmiah|jurnalistik/.test(lower)) {
+      return 'Akademik';
+    }
+    return 'Ekstrakurikuler';
+  }
+
+  function normalizeEkskulNameKey(val: unknown): string {
+    return String(val ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  }
+
+  function buildEkskulFromLegerData(requestedYear?: string, requestedSemester?: string) {
+    const settings = readSettings();
+    const fallbackYear = settings.identity.academicYear || '2026/2027';
+    const allRapor = academicStore.listRaporEntries();
+    const periodMap = new Map<string, { academicYear: string; semester: 'Ganjil' | 'Genap'; entryCount: number }>();
+    for (const r of allRapor) {
+      const sem: 'Ganjil' | 'Genap' = r.semester === 'Genap' ? 'Genap' : 'Ganjil';
+      const pKey = `${r.academicYear}|${sem}`;
+      const existing = periodMap.get(pKey);
+      if (existing) {
+        existing.entryCount += 1;
+      } else {
+        periodMap.set(pKey, { academicYear: r.academicYear, semester: sem, entryCount: 1 });
+      }
+    }
+    const availablePeriods = Array.from(periodMap.values()).sort((a, b) => {
+      const cmpYear = b.academicYear.localeCompare(a.academicYear, 'id', { numeric: true });
+      if (cmpYear !== 0) return cmpYear;
+      return a.semester === 'Genap' && b.semester === 'Ganjil' ? -1 : a.semester === 'Ganjil' && b.semester === 'Genap' ? 1 : 0;
+    });
+    const yearSet = new Set<string>(academicStore.listAvailableAcademicYears(fallbackYear));
+    for (const p of availablePeriods) yearSet.add(p.academicYear);
+    const availableAcademicYears = Array.from(yearSet).sort((a, b) =>
+      b.localeCompare(a, 'id', { numeric: true })
+    );
+
+    let academicYear = requestedYear && requestedYear.trim() ? requestedYear.trim() : '';
+    let semester: 'Ganjil' | 'Genap' =
+      requestedSemester === 'Genap'
+        ? 'Genap'
+        : requestedSemester === 'Ganjil'
+          ? 'Ganjil'
+          : 'Ganjil';
+
+    if (!academicYear) {
+      if (availablePeriods.length > 0) {
+        academicYear = availablePeriods[0].academicYear;
+        semester = availablePeriods[0].semester;
+      } else {
+        academicYear = fallbackYear;
+      }
+    }
+
+    const entries = allRapor.filter(
+      (r) => r.academicYear === academicYear && r.semester === semester
+    );
+
+    const activePool = buildDeduplicatedStudentPool(
+      studentStore.getAllRaw().filter(isStudentActive)
+    );
+    const activeById = new Map<string, { id: string; nama: string; rombel: string }>();
+    for (const { student } of activePool) {
+      activeById.set(student.id, {
+        id: student.id,
+        nama: student.nama,
+        rombel: student.rombelSaatIni || '',
+      });
+    }
+
+    const legerConfig = academicStore.getLegerConfig();
+    const configByKey = new Map<string, string>();
+    const configByNormName = new Map<string, { key: string; label: string }>();
+    for (const cfg of legerConfig.extracurriculars || []) {
+      const label = String(cfg.label || '').trim();
+      const key = String(cfg.key || '').trim();
+      if (key && label) {
+        configByKey.set(key.toUpperCase(), label);
+        configByNormName.set(normalizeEkskulNameKey(label), { key: key.toUpperCase(), label });
+      }
+    }
+
+    const existingActivities = extracurricularStore.getAllRaw();
+    const existingByNormName = new Map(
+      existingActivities.map((act) => [normalizeEkskulNameKey(act.name), act])
+    );
+
+    interface AggEkskul {
+      key: string;
+      name: string;
+      studentPredMap: Map<string, string>;
+      unlinkedIds: Set<string>;
+      predicateCounts: Record<string, number>;
+    }
+    const aggMap = new Map<string, AggEkskul>();
+
+    for (const r of entries) {
+      const scores = r.extracurricularScores || [];
+      if (!scores.length) continue;
+      const activeStudent = activeById.get(r.studentId);
+
+      for (const ex of scores) {
+        const pred = String(ex.predicate || '').trim().toUpperCase();
+        if (!pred) continue;
+        const rawKey = String(ex.key || '').trim().toUpperCase();
+        const rawName = String(ex.name || '').trim();
+        const resolvedName =
+          (rawKey && configByKey.get(rawKey)) ||
+          (rawName && configByNormName.get(normalizeEkskulNameKey(rawName))?.label) ||
+          rawName ||
+          rawKey;
+        if (!resolvedName) continue;
+        const resolvedNorm = normalizeEkskulNameKey(resolvedName);
+        const resolvedKey =
+          (rawKey && configByKey.has(rawKey) ? rawKey : '') ||
+          configByNormName.get(resolvedNorm)?.key ||
+          resolvedName
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, '_')
+            .replace(/^_+|_+$/g, '');
+
+        let agg = aggMap.get(resolvedNorm);
+        if (!agg) {
+          agg = {
+            key: resolvedKey,
+            name: resolvedName,
+            studentPredMap: new Map(),
+            unlinkedIds: new Set(),
+            predicateCounts: {},
+          };
+          aggMap.set(resolvedNorm, agg);
+        }
+
+        if (activeStudent) {
+          if (!agg.studentPredMap.has(activeStudent.id)) {
+            agg.studentPredMap.set(activeStudent.id, pred);
+            agg.predicateCounts[pred] = (agg.predicateCounts[pred] || 0) + 1;
+          }
+        } else {
+          agg.unlinkedIds.add(r.studentId);
+        }
+      }
+    }
+
+    const items = Array.from(aggMap.values())
+      .map((agg) => {
+        const legerStudentIds = Array.from(agg.studentPredMap.keys());
+        const existingAct = existingByNormName.get(normalizeEkskulNameKey(agg.name)) || null;
+        const existingIds = existingAct ? existingAct.memberStudentIds : [];
+        const existingActiveIds = existingIds.filter((id) => activeById.has(id));
+        const existingActiveSet = new Set(existingActiveIds);
+        const legerSet = new Set(legerStudentIds);
+        const newStudentsCount = legerStudentIds.filter((id) => !existingActiveSet.has(id)).length;
+        const removedStudentsCount = existingActiveIds.filter((id) => !legerSet.has(id)).length;
+        const mergedSet = new Set([...existingActiveIds, ...legerStudentIds]);
+
+        const sampleStudents = legerStudentIds
+          .map((id) => {
+            const st = activeById.get(id)!;
+            return {
+              id,
+              nama: st.nama,
+              rombel: st.rombel,
+              predicate: agg.studentPredMap.get(id) || '',
+            };
+          })
+          .sort((a, b) => a.nama.localeCompare(b.nama, 'id'))
+          .slice(0, 6);
+
+        return {
+          key: agg.key,
+          name: agg.name,
+          suggestedCategory: inferEkskulCategoryFromName(agg.name),
+          legerStudentIds,
+          legerStudentCount: legerStudentIds.length,
+          unlinkedCount: agg.unlinkedIds.size,
+          predicateCounts: agg.predicateCounts,
+          existingActivity: existingAct,
+          existingActivityId: existingAct?.id || null,
+          existingActivityName: existingAct?.name || null,
+          existingMemberCount: existingActiveIds.length,
+          newStudentsCount,
+          removedStudentsCount,
+          mergedMemberCount: mergedSet.size,
+          sampleStudents,
+          activeIdSet: activeById,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+
+    return {
+      academicYear,
+      semester,
+      availableAcademicYears,
+      availablePeriods,
+      totalRaporEntries: entries.length,
+      items,
+    };
+  }
+
+  app.get(
+    '/api/extracurriculars/from-leger/preview',
+    requireAuth,
+    requireStaffPermission('absensi-ekskul', 'canEditStudents'),
+    (req: AuthedRequest, res) => {
+      try {
+        const reqYear = typeof req.query.academicYear === 'string' ? req.query.academicYear : '';
+        const reqSem = typeof req.query.semester === 'string' ? req.query.semester : '';
+        const data = buildEkskulFromLegerData(reqYear, reqSem);
+        res.json({
+          academicYear: data.academicYear,
+          semester: data.semester,
+          availableAcademicYears: data.availableAcademicYears,
+          availablePeriods: data.availablePeriods,
+          totalRaporEntries: data.totalRaporEntries,
+          items: data.items.map(
+            ({
+              legerStudentIds: _omitIds,
+              existingActivity: _omitAct,
+              activeIdSet: _omitActive,
+              ...pub
+            }) => pub
+          ),
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal membaca data ekstrakurikuler dari leger.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/extracurriculars/from-leger/sync',
+    requireAuth,
+    requireStaffPermission('absensi-ekskul', 'canEditStudents'),
+    express.json({ limit: '1mb' }),
+    (req: AuthedRequest, res) => {
+      try {
+        const body = req.body || {};
+        const reqYear = typeof body.academicYear === 'string' ? body.academicYear.trim() : '';
+        const reqSem = body.semester === 'Genap' ? 'Genap' : 'Ganjil';
+        const mode: 'MERGE' | 'REPLACE' = body.mode === 'REPLACE' ? 'REPLACE' : 'MERGE';
+        const selectedKeys = new Set(
+          Array.isArray(body.selectedKeys)
+            ? body.selectedKeys.map((k: unknown) => String(k || '').trim().toUpperCase()).filter(Boolean)
+            : []
+        );
+
+        if (selectedKeys.size === 0) {
+          res.status(400).json({ error: 'Pilih minimal satu kegiatan ekstrakurikuler untuk ditarik.' });
+          return;
+        }
+
+        const preview = buildEkskulFromLegerData(reqYear, reqSem);
+        let createdCount = 0;
+        let updatedCount = 0;
+        let totalMembersSynced = 0;
+        const results: Array<{
+          key: string;
+          name: string;
+          action: 'CREATED' | 'UPDATED' | 'SKIPPED';
+          memberCount: number;
+          addedCount: number;
+        }> = [];
+
+        for (const item of preview.items) {
+          if (!selectedKeys.has(item.key.toUpperCase())) continue;
+
+          if (item.existingActivity) {
+            const prevIds = (item.existingActivity.memberStudentIds || []).filter((id) =>
+              item.activeIdSet.has(id)
+            );
+            const prevSet = new Set(prevIds);
+            const nextIds =
+              mode === 'REPLACE'
+                ? item.legerStudentIds
+                : Array.from(new Set([...prevIds, ...item.legerStudentIds]));
+            const addedCount = nextIds.filter((id) => !prevSet.has(id)).length;
+
+            const updated = extracurricularStore.updateActivity(item.existingActivity.id, {
+              name: item.existingActivity.name,
+              category: item.existingActivity.category || item.suggestedCategory,
+              schedule: item.existingActivity.schedule || '',
+              location: item.existingActivity.location || '',
+              description: item.existingActivity.description || '',
+              pembinaTeacherId: item.existingActivity.pembinaTeacherId || null,
+              pembinaName: item.existingActivity.pembinaName || '',
+              pembinaNip: item.existingActivity.pembinaNip || '',
+              memberStudentIds: nextIds,
+              active: item.existingActivity.active !== false,
+            });
+            updatedCount += 1;
+            totalMembersSynced += updated.memberStudentIds.length;
+            results.push({
+              key: item.key,
+              name: updated.name,
+              action: 'UPDATED',
+              memberCount: updated.memberStudentIds.length,
+              addedCount,
+            });
+          } else {
+            const created = extracurricularStore.createActivity({
+              name: item.name,
+              category: item.suggestedCategory,
+              schedule: '',
+              location: '',
+              description: `Ditarik otomatis dari Leger Nilai ${preview.academicYear} ${preview.semester}`,
+              pembinaTeacherId: null,
+              pembinaName: '',
+              pembinaNip: '',
+              memberStudentIds: item.legerStudentIds,
+              active: true,
+            });
+            createdCount += 1;
+            totalMembersSynced += created.memberStudentIds.length;
+            results.push({
+              key: item.key,
+              name: created.name,
+              action: 'CREATED',
+              memberCount: created.memberStudentIds.length,
+              addedCount: created.memberStudentIds.length,
+            });
+          }
+        }
+
+        if (createdCount === 0 && updatedCount === 0) {
+          res.status(400).json({ error: 'Tidak ada data ekstrakurikuler yang cocok untuk ditarik.' });
+          return;
+        }
+
+        attendanceStore.appendAuditLog({
+          actorName: req.authUser?.fullName || 'Operator',
+          actorRole: 'OPERATOR',
+          targetType: 'EXTRACURRICULAR',
+          targetId: 'LEGER_SYNC',
+          targetName: 'Tarik Ekskul dari Leger',
+          date: new Date().toISOString().slice(0, 10),
+          action: 'MANAGE_EKSKUL',
+          details: `Tarik ekstrakurikuler dari Leger ${preview.academicYear} ${preview.semester} (${mode}): ${createdCount} baru, ${updatedCount} diperbarui (${results.map((r) => `${r.name}: ${r.memberCount}`).join(', ')})`,
+          affectedCount: totalMembersSynced,
+        });
+        firestoreBridge.schedulePush();
+
+        res.json({
+          ok: true,
+          createdCount,
+          updatedCount,
+          totalMembersSynced,
+          results,
+        });
+      } catch (err) {
+        if (err instanceof ExtracurricularStoreError) {
+          res.status(err.statusCode).json({ error: err.message });
+          return;
+        }
+        res.status(500).json({ error: 'Gagal menarik data ekstrakurikuler dari leger.' });
+      }
+    }
+  );
+
   app.post(
     '/api/extracurriculars',
     requireAuth,
@@ -11410,10 +11787,15 @@ async function startServer() {
 
         const settings = readSettings();
         const config = academicStore.getLegerConfig();
+        const extraKnownEkskulNames = extracurricularStore
+          .getAllRaw()
+          .map((a) => a.name)
+          .filter(Boolean);
         const parsed = await parseLegerSpreadsheetBuffer({
           buffer,
           fileName,
           config,
+          extraKnownEkskulNames,
         });
 
         const academicYear =
@@ -11460,6 +11842,11 @@ async function startServer() {
           semester,
         });
 
+        const previewEkskulColumns =
+          parsed.hasEkskulBanner || parsed.detectedEkskulColumns.length > 0
+            ? parsed.detectedEkskulColumns
+            : config.extracurriculars.filter((e) => e.enabled);
+
         const validated = validateAndMatchLegerRows({
           parsedRows: parsed.rows,
           students: activeStudents,
@@ -11468,6 +11855,7 @@ async function startServer() {
           targetSemester: semester,
           targetRombel: rombel,
           config,
+          ekskulColumns: previewEkskulColumns,
         });
 
         res.json({
@@ -11481,7 +11869,8 @@ async function startServer() {
           headerRowCount: parsed.headerRowCount,
           unmappedColumns: parsed.unmappedColumns,
           subjectColumns: config.subjects.filter((s) => s.enabled),
-          ekskulColumns: config.extracurriculars.filter((e) => e.enabled),
+          ekskulColumns: previewEkskulColumns,
+          newEkskulColumns: parsed.newEkskulColumns,
           rows: validated.rows,
           summary: validated.summary,
           warnings: parsed.warnings,
@@ -11590,6 +11979,55 @@ async function startServer() {
           };
         });
 
+        // Auto-register any NEW extracurricular columns detected in the imported Excel into legerConfig
+        const incomingEkskulCols = Array.isArray(body.ekskulColumns)
+          ? (body.ekskulColumns as Array<Record<string, unknown>>)
+              .map((e) => ({
+                key: String(e?.key || '').trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').slice(0, 48),
+                label: String(e?.label || '').trim().slice(0, 80),
+                enabled: true,
+              }))
+              .filter((e) => Boolean(e.key && e.label))
+          : [];
+
+        let effectiveConfig = config;
+        const addedEkskuls: string[] = [];
+        if (incomingEkskulCols.length > 0) {
+          const nextEkskuls = effectiveConfig.extracurriculars.map((e) => ({ ...e }));
+          let changed = false;
+          for (const col of incomingEkskulCols) {
+            const idx = nextEkskuls.findIndex(
+              (e) =>
+                e.key.toUpperCase() === col.key ||
+                e.label.trim().toLowerCase() === col.label.trim().toLowerCase()
+            );
+            if (idx === -1) {
+              nextEkskuls.push({
+                key: col.key,
+                label: col.label,
+                enabled: true,
+              });
+              addedEkskuls.push(col.label);
+              changed = true;
+            }
+          }
+          if (changed) {
+            const cfgActorName = req.authUser?.fullName || req.authUser?.username || 'Operator';
+            effectiveConfig = academicStore.saveLegerConfig(
+              {
+                ...effectiveConfig,
+                extracurriculars: nextEkskuls,
+              },
+              cfgActorName
+            );
+          }
+        }
+
+        const commitEkskulColumns =
+          incomingEkskulCols.length > 0
+            ? incomingEkskulCols
+            : effectiveConfig.extracurriculars.filter((e) => e.enabled);
+
         const revalidated = validateAndMatchLegerRows({
           parsedRows: parsedLike,
           students: activeStudents,
@@ -11597,7 +12035,8 @@ async function startServer() {
           targetAcademicYear: academicYear,
           targetSemester: semester,
           targetRombel: rombel,
-          config,
+          config: effectiveConfig,
+          ekskulColumns: commitEkskulColumns,
         });
 
         const guruAssigned =
@@ -11661,7 +12100,13 @@ async function startServer() {
 
         res.json({
           batch,
-          message: `Import selesai: ${batch.addedCount} ditambah, ${batch.updatedCount} diperbarui, ${batch.skippedCount} dilewati, ${batch.failedCount} gagal.`,
+          config: effectiveConfig,
+          addedEkskuls,
+          message: `Import selesai: ${batch.addedCount} ditambah, ${batch.updatedCount} diperbarui, ${batch.skippedCount} dilewati, ${batch.failedCount} gagal.${
+            addedEkskuls.length > 0
+              ? ` Ekstrakurikuler baru ditambahkan otomatis: ${addedEkskuls.join(', ')}.`
+              : ''
+          }`,
         });
       } catch (err) {
         if (err instanceof AcademicStoreError) {

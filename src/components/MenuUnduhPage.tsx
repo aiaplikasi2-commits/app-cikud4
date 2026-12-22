@@ -2518,10 +2518,10 @@ th { background: #f1f5f9; }
           <MenuUnduhIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] truncate">
-              Menu Unduh, Cetak &amp; Bagikan WA
+              Pusat Unduhan, Cetak &amp; Berbagi
             </h1>
             <p className="text-xs text-[#52635A] truncate">
-              Pusat ekspor Excel, PDF, Word, cetak dokumen, dan kirim ringkasan WhatsApp.
+              Pusat ekspor Excel, PDF, Word, cetak dokumen, dan kirim ringkasan resmi.
             </p>
           </div>
         </div>
@@ -2551,7 +2551,7 @@ th { background: #f1f5f9; }
         </div>
 
         <SubmenuTabs
-          ariaLabel="Kategori Menu Unduh"
+          ariaLabel="Kategori Pusat Unduhan"
           variant="subtle"
           activeId={activeTab}
           onChange={setActiveTab}
@@ -2638,7 +2638,7 @@ th { background: #f1f5f9; }
                       <FileCheck2 className="w-4 h-4" />
                     </div>
                     <div>
-                      <h2 className="text-sm font-extrabold text-[#1B3429]">Validasi &amp; Tanpa NIPD</h2>
+                      <h2 className="text-sm font-extrabold text-[#1B3429]">Validasi &amp; Penertiban NIPD</h2>
                       <p className="text-xs text-[#52635A]">Laporan NIPD/NISN ganda dan siswa belum bernomor induk.</p>
                     </div>
                   </div>
@@ -3251,8 +3251,8 @@ th { background: #f1f5f9; }
                   <Link2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-extrabold text-[#1B3429]">Link Terkait Sekolah</h2>
-                  <p className="text-xs text-[#52635A]">Ekspor tautan kerja resmi atau bagikan daftar link ke WA.</p>
+                  <h2 className="text-sm font-extrabold text-[#1B3429]">Tautan Terkait Sekolah</h2>
+                  <p className="text-xs text-[#52635A]">Ekspor direktori tautan resmi atau bagikan ringkasan.</p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -3269,8 +3269,8 @@ th { background: #f1f5f9; }
                   <Landmark className="w-4 h-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-extrabold text-[#1B3429]">Info Pendidikan Resmi</h2>
-                  <p className="text-xs text-[#52635A]">Bagikan rangkuman info PIP, BOS, dan Dapodik terbaru ke WA.</p>
+                  <h2 className="text-sm font-extrabold text-[#1B3429]">Informasi Pendidikan Resmi</h2>
+                  <p className="text-xs text-[#52635A]">Bagikan ringkasan informasi PIP, BOS, dan Dapodik terbaru.</p>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">

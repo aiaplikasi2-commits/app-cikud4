@@ -43,8 +43,8 @@ const SUBMENU_ITEMS: Array<{
   label: string;
   icon: React.FC<{ className?: string }>;
 }> = [
-  { id: 'KELAS', label: 'Absensi Kelas / Rombel', icon: ClipboardList },
-  { id: 'EKSTRAKURIKULER', label: 'Absensi Ekstrakurikuler', icon: Trophy },
+  { id: 'KELAS', label: 'Presensi Kelas', icon: ClipboardList },
+  { id: 'EKSTRAKURIKULER', label: 'Ekstrakurikuler', icon: Trophy },
   { id: 'REKAP_BULANAN', label: 'Rekap Bulanan', icon: CalendarDays },
   { id: 'REKAP_SEMESTER', label: 'Rekap Semester', icon: CalendarRange },
   { id: 'REKAP_TAHUNAN', label: 'Rekap Tahunan', icon: FileSpreadsheet },
@@ -201,7 +201,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
           <AbsenSiswaIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
-              Absensi Siswa &amp; Ekstrakurikuler
+              Presensi Siswa &amp; Ekstrakurikuler
             </h1>
             <p className="text-xs text-[#52635A] truncate">
               Format Daftar Hadir Dapodik · TA {defaultAcademicYear} · Semester{' '}
@@ -213,7 +213,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({
 
       {/* 5 Submenu Navigation */}
       <SubmenuTabs
-        ariaLabel="Submenu Absensi Siswa"
+        ariaLabel="Submenu Presensi Siswa"
         activeId={activeSubmenu}
         onChange={setActiveSubmenu}
         items={SUBMENU_ITEMS.map((item) => {

@@ -755,8 +755,37 @@ export interface ParsedLegerResult {
   detectedSemester: SchoolSemester | '';
   headerRowCount: number;
   unmappedColumns: string[];
+  detectedEkskulColumns: LegerEkskulConfigItem[];
+  newEkskulColumns: LegerEkskulConfigItem[];
+  hasEkskulBanner: boolean;
   rows: ParsedLegerRowRaw[];
   warnings: string[];
+}
+
+function makeDynamicEkskulKey(label: string, taken: Set<string>): string {
+  const base =
+    label
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40) || 'EKSKUL';
+  let key = base;
+  let i = 2;
+  while (taken.has(key)) {
+    key = `${base.slice(0, 36)}_${i++}`;
+  }
+  taken.add(key);
+  return key;
+}
+
+function cleanDynamicEkskulLabel(raw: string): string {
+  return raw
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 80);
 }
 
 function readGridFromSpreadsheetBuffer(
@@ -873,10 +902,12 @@ export async function parseLegerSpreadsheetBuffer(params: {
   buffer: Buffer;
   fileName: string;
   config?: LegerConfig;
+  extraKnownEkskulNames?: string[];
 }): Promise<ParsedLegerResult> {
   const config = params.config || DEFAULT_LEGER_CONFIG;
   const enabledSubjects = config.subjects.filter((s) => s.enabled);
-  const enabledEkskuls = config.extracurriculars.filter((e) => e.enabled);
+  const allConfiguredEkskuls = config.extracurriculars || [];
+  const enabledEkskuls = allConfiguredEkskuls.filter((e) => e.enabled);
   const warnings: string[] = [];
 
   const { sheetName, grid } = await readGridFromSpreadsheetBuffer(
@@ -893,6 +924,9 @@ export async function parseLegerSpreadsheetBuffer(params: {
       detectedSemester: '',
       headerRowCount: 0,
       unmappedColumns: [],
+      detectedEkskulColumns: [],
+      newEkskulColumns: [],
+      hasEkskulBanner: false,
       rows: [],
       warnings: ['File Excel/CSV kosong atau tidak memiliki lembar kerja yang terbaca.'],
     };
@@ -962,6 +996,9 @@ export async function parseLegerSpreadsheetBuffer(params: {
       detectedSemester,
       headerRowCount: 0,
       unmappedColumns: [],
+      detectedEkskulColumns: [],
+      newEkskulColumns: [],
+      hasEkskulBanner: false,
       rows: [],
       warnings: [
         'Header tabel tidak ditemukan. Pastikan terdapat kolom NAMA SISWA, NISN, dan NIS sesuai template Leger.',
@@ -1097,10 +1134,36 @@ export async function parseLegerSpreadsheetBuffer(params: {
     aliases: buildSubjectAliases(s),
     codeNorm: stripForMatch(s.code),
   }));
-  const ekskulAliasList = enabledEkskuls.map((e) => ({
-    item: e,
-    aliases: buildEkskulAliases(e),
+  const takenEkskulKeys = new Set(allConfiguredEkskuls.map((e) => e.key.toUpperCase()));
+  const knownEkskulPool: Array<{ item: LegerEkskulConfigItem; isConfigured: boolean }> = [
+    ...allConfiguredEkskuls.map((e) => ({ item: e, isConfigured: true })),
+  ];
+  const configuredNormLabels = new Set(
+    allConfiguredEkskuls.map((e) => stripForMatch(e.label))
+  );
+  for (const extraName of params.extraKnownEkskulNames || []) {
+    const clean = cleanDynamicEkskulLabel(extraName);
+    const norm = stripForMatch(clean);
+    if (!clean || !norm || configuredNormLabels.has(norm)) continue;
+    configuredNormLabels.add(norm);
+    knownEkskulPool.push({
+      item: {
+        key: makeDynamicEkskulKey(clean, takenEkskulKeys),
+        label: clean,
+        enabled: true,
+      },
+      isConfigured: false,
+    });
+  }
+  const ekskulAliasList = knownEkskulPool.map(({ item, isConfigured }) => ({
+    item,
+    isConfigured,
+    aliases: buildEkskulAliases(item),
   }));
+  const detectedEkskulColumns: LegerEkskulConfigItem[] = [];
+  const newEkskulColumns: LegerEkskulConfigItem[] = [];
+  const configuredKeySet = new Set(allConfiguredEkskuls.map((e) => e.key.toUpperCase()));
+  let hasEkskulBanner = false;
 
   const isInAttendanceBanner = (col: number): boolean =>
     stripForMatch(groupRowStr(col)).includes('KETIDAKHADIRAN') ||
@@ -1190,6 +1253,7 @@ export async function parseLegerSpreadsheetBuffer(params: {
 
     // Ekskul columns (under Ekstra Kurikuler banner OR matching ekskul alias)
     const inEkskul = isInEkskulBanner(c);
+    if (inEkskul) hasEkskulBanner = true;
     let ekskulMatch = ekskulAliasList.find(
       (ea) => !assignedEkskulKeys.has(ea.item.key) && ea.aliases.includes(leafNorm)
     );
@@ -1203,17 +1267,55 @@ export async function parseLegerSpreadsheetBuffer(params: {
         if ((k.includes('VOLLY') || k.includes('VOLI')) && (leafNorm.includes('VOLL') || leafNorm.includes('VOLI') || leafNorm.includes('VOLLEY'))) return true;
         if (k.includes('FUTSAL') && leafNorm.includes('FUTS')) return true;
         if (k.includes('PRAMUKA') && leafNorm.includes('PRAM')) return true;
+        if (k.length >= 4 && leafNorm.length >= 4 && (leafNorm.includes(k) || k.includes(leafNorm))) return true;
         return false;
       });
     }
     if (ekskulMatch && (inEkskul || !contextNorm.includes('MATAPELAJARAN'))) {
       assignedEkskulKeys.add(ekskulMatch.item.key);
+      const colItem: LegerEkskulConfigItem = {
+        key: ekskulMatch.item.key,
+        label: ekskulMatch.item.label,
+        enabled: true,
+      };
+      detectedEkskulColumns.push(colItem);
+      if (!configuredKeySet.has(ekskulMatch.item.key.toUpperCase())) {
+        newEkskulColumns.push(colItem);
+      }
       colMap[c] = {
         kind: 'EKSKUL',
         key: ekskulMatch.item.key,
         label: ekskulMatch.item.label,
       };
       continue;
+    }
+
+    // Dynamic NEW extracurricular column under the Ekstra Kurikuler banner!
+    if (
+      inEkskul &&
+      rawLeaf &&
+      !/^(EKSTRAKURIKULER|EKSTRA|EXKUL|EXTRACURRICULAR|RATARATA|RATA|JUMLAH|TOTAL|KET|KETERANGAN|RANK|PERINGKAT)$/i.test(
+        leafNorm
+      )
+    ) {
+      const cleanLabel = cleanDynamicEkskulLabel(rawLeaf);
+      if (cleanLabel) {
+        const dynamicKey = makeDynamicEkskulKey(cleanLabel, takenEkskulKeys);
+        assignedEkskulKeys.add(dynamicKey);
+        const colItem: LegerEkskulConfigItem = {
+          key: dynamicKey,
+          label: cleanLabel,
+          enabled: true,
+        };
+        detectedEkskulColumns.push(colItem);
+        newEkskulColumns.push(colItem);
+        colMap[c] = {
+          kind: 'EKSKUL',
+          key: dynamicKey,
+          label: cleanLabel,
+        };
+        continue;
+      }
     }
 
     // Subject columns (handles duplicate 'BI' code in left-to-right order!)
@@ -1344,6 +1446,26 @@ export async function parseLegerSpreadsheetBuffer(params: {
     });
   }
 
+  if (newEkskulColumns.length > 0) {
+    warnings.push(
+      `Terdeteksi jenis ekstrakurikuler baru di file: ${newEkskulColumns
+        .map((e) => e.label)
+        .join(', ')}. Jenis ini akan otomatis disimpan & disesuaikan ke seluruh menu saat import diproses.`
+    );
+  }
+  if (hasEkskulBanner && detectedEkskulColumns.length > 0) {
+    const missingFromFile = enabledEkskuls.filter(
+      (cfg) => !detectedEkskulColumns.some((d) => d.key.toUpperCase() === cfg.key.toUpperCase())
+    );
+    if (missingFromFile.length > 0) {
+      warnings.push(
+        `Kolom ekstrakurikuler tidak ada di file ini (dilewati, nilai lama tidak berubah): ${missingFromFile
+          .map((e) => e.label)
+          .join(', ')}.`
+      );
+    }
+  }
+
   return {
     sheetName,
     detectedTitle,
@@ -1353,6 +1475,9 @@ export async function parseLegerSpreadsheetBuffer(params: {
     detectedSemester,
     headerRowCount,
     unmappedColumns,
+    detectedEkskulColumns,
+    newEkskulColumns,
+    hasEkskulBanner,
     rows,
     warnings,
   };
@@ -1380,10 +1505,14 @@ export function validateAndMatchLegerRows(params: {
   targetSemester: SchoolSemester;
   targetRombel: string;
   config?: LegerConfig;
+  ekskulColumns?: LegerEkskulConfigItem[];
 }): { rows: RaporImportPreviewRow[]; summary: RaporImportPreviewSummary } {
   const config = params.config || DEFAULT_LEGER_CONFIG;
   const enabledSubjects = config.subjects.filter((s) => s.enabled);
-  const enabledEkskuls = config.extracurriculars.filter((e) => e.enabled);
+  const enabledEkskuls =
+    Array.isArray(params.ekskulColumns) && params.ekskulColumns.length > 0
+      ? params.ekskulColumns
+      : config.extracurriculars.filter((e) => e.enabled);
   const targetRombelNorm = normalizeRombel(params.targetRombel);
 
   // Build active student lookup maps
@@ -1779,7 +1908,30 @@ export async function buildLegerExportWorkbook(params: {
 }): Promise<Buffer> {
   const config = params.config || DEFAULT_LEGER_CONFIG;
   const enabledSubjects = config.subjects.filter((s) => s.enabled);
-  const enabledEkskuls = config.extracurriculars.filter((e) => e.enabled);
+  const enabledEkskulsMap = new Map<string, LegerEkskulConfigItem>();
+  for (const e of config.extracurriculars.filter((x) => x.enabled)) {
+    enabledEkskulsMap.set(e.key.toUpperCase(), e);
+  }
+  for (const g of params.groups) {
+    for (const row of g.rows) {
+      for (const ex of row.rapor?.extracurricularScores || []) {
+        if (!ex.predicate || !String(ex.predicate).trim()) continue;
+        const k = (ex.key || ex.name || '').trim().toUpperCase();
+        if (!k || enabledEkskulsMap.has(k)) continue;
+        const existsByLabel = Array.from(enabledEkskulsMap.values()).some(
+          (item) => item.label.trim().toLowerCase() === (ex.name || ex.key || '').trim().toLowerCase()
+        );
+        if (!existsByLabel) {
+          enabledEkskulsMap.set(k, {
+            key: ex.key || k,
+            label: ex.name || ex.key || k,
+            enabled: true,
+          });
+        }
+      }
+    }
+  }
+  const enabledEkskuls = Array.from(enabledEkskulsMap.values());
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Sistem Administrasi Sekolah';
   wb.created = new Date();

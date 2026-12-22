@@ -227,7 +227,30 @@ export const ERaporPage: React.FC<ERaporPageProps> = ({
   };
 
   const enabledLegerSubjects = legerConfig.subjects.filter((s) => s.enabled);
-  const enabledLegerEkskuls = legerConfig.extracurriculars.filter((e) => e.enabled);
+  const enabledLegerEkskuls = (() => {
+    const map = new Map<string, { key: string; label: string; enabled: boolean }>();
+    for (const e of legerConfig.extracurriculars.filter((item) => item.enabled)) {
+      map.set(e.key.toUpperCase(), e);
+    }
+    for (const r of rows) {
+      for (const ex of r.rapor?.extracurricularScores || []) {
+        if (!ex.predicate || !String(ex.predicate).trim()) continue;
+        const k = (ex.key || ex.name || '').trim().toUpperCase();
+        if (!k || map.has(k)) continue;
+        const existsByLabel = Array.from(map.values()).some(
+          (item) => item.label.trim().toLowerCase() === (ex.name || ex.key || '').trim().toLowerCase()
+        );
+        if (!existsByLabel) {
+          map.set(k, {
+            key: ex.key || k,
+            label: ex.name || ex.key || k,
+            enabled: true,
+          });
+        }
+      }
+    }
+    return Array.from(map.values());
+  })();
 
   return (
     <div className="space-y-4">

@@ -672,7 +672,7 @@ export const PusatInfoPendidikanPage: React.FC<PusatInfoPendidikanPageProps> = (
             <InfoPendidikanIcon className="w-10 h-10 shrink-0 hidden sm:block" />
             <div className="min-w-0">
               <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] tracking-tight leading-snug truncate">
-                Pusat Informasi Pendidikan Resmi
+                Informasi Pendidikan Resmi
               </h1>
               <p className="text-xs text-[#52635A] leading-snug mt-0.5 truncate">
                 PIP, BOS/BOSP, ARKAS, Dapodik, Kurikulum &amp; Regulasi resmi pemerintah (.go.id &amp; BAN-PDM).

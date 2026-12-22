@@ -577,7 +577,7 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
         <PiketArsipIcon className="w-10 h-10 shrink-0 hidden sm:block" />
         <div className="min-w-0">
           <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#1B3429] truncate">
-            Piket, Tamu &amp; Arsip
+            Piket &amp; Layanan Umum
           </h1>
           <p className="text-xs text-[#52635A] truncate">
             Pencatatan kehadiran PTK &amp; piket harian, buku tamu, UKS, serta brankas arsip digital.
@@ -586,13 +586,13 @@ export const SchoolOpsPage: React.FC<SchoolOpsPageProps> = ({
       </header>
 
       <SubmenuTabs
-        ariaLabel="Submenu Piket, Tamu dan Arsip"
+        ariaLabel="Submenu Piket dan Layanan Umum"
         activeId={activeTab}
         onChange={setActiveTab}
         items={[
           {
             id: 'PIKET_PTK',
-            label: 'Absen PTK & Piket',
+            label: 'Presensi PTK & Piket',
             icon: <UserCheck className="w-3.5 h-3.5" />,
           },
           {

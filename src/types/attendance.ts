@@ -278,6 +278,65 @@ export interface ExtracurricularUpsertPayload {
   active: boolean;
 }
 
+export interface EkskulFromLegerSampleStudent {
+  id: string;
+  nama: string;
+  rombel: string;
+  predicate: string;
+}
+
+export interface EkskulFromLegerItem {
+  key: string;
+  name: string;
+  suggestedCategory: string;
+  legerStudentCount: number;
+  unlinkedCount: number;
+  predicateCounts: Record<string, number>;
+  existingActivityId: string | null;
+  existingActivityName: string | null;
+  existingMemberCount: number;
+  newStudentsCount: number;
+  removedStudentsCount: number;
+  mergedMemberCount: number;
+  sampleStudents: EkskulFromLegerSampleStudent[];
+}
+
+export interface EkskulFromLegerPeriodOption {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  entryCount: number;
+}
+
+export interface EkskulFromLegerPreviewResponse {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  availableAcademicYears: string[];
+  availablePeriods: EkskulFromLegerPeriodOption[];
+  totalRaporEntries: number;
+  items: EkskulFromLegerItem[];
+}
+
+export interface EkskulFromLegerSyncPayload {
+  academicYear: string;
+  semester: 'Ganjil' | 'Genap';
+  selectedKeys: string[];
+  mode: 'MERGE' | 'REPLACE';
+}
+
+export interface EkskulFromLegerSyncResponse {
+  ok: boolean;
+  createdCount: number;
+  updatedCount: number;
+  totalMembersSynced: number;
+  results: Array<{
+    key: string;
+    name: string;
+    action: 'CREATED' | 'UPDATED' | 'SKIPPED';
+    memberCount: number;
+    addedCount: number;
+  }>;
+}
+
 export interface RecapMonthCell {
   hadir: number;
   sakit: number;

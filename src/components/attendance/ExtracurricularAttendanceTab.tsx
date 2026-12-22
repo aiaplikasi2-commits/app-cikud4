@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  DownloadCloud,
   Loader2,
   Pencil,
   Plus,
@@ -11,6 +15,7 @@ import {
 } from 'lucide-react';
 import type {
   AttendanceStudentEntry,
+  EkskulFromLegerPreviewResponse,
   ExtracurricularActivity,
   ExtracurricularOverviewResponse,
   MonthlyAttendanceResponse,
@@ -22,7 +27,9 @@ import {
   downloadExtracurricularMonthlyExcel,
   getExtracurricularMonthlyAttendance,
   getExtracurricularOverview,
+  previewExtracurricularsFromLeger,
   saveExtracurricularMonthlyAttendance,
+  syncExtracurricularsFromLeger,
   updateExtracurricular,
 } from '../../lib/attendanceApi';
 import { ModalShell } from '../ModalShell';
@@ -73,6 +80,20 @@ export const ExtracurricularAttendanceTab: React.FC<
   const [deleteTarget, setDeleteTarget] =
     useState<ExtracurricularActivity | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Pull from Leger state
+  const [legerModalOpen, setLegerModalOpen] = useState(false);
+  const [legerLoading, setLegerLoading] = useState(false);
+  const [legerSyncing, setLegerSyncing] = useState(false);
+  const [legerError, setLegerError] = useState<string | null>(null);
+  const [legerPreview, setLegerPreview] =
+    useState<EkskulFromLegerPreviewResponse | null>(null);
+  const [legerYear, setLegerYear] = useState('');
+  const [legerSemester, setLegerSemester] = useState<'Ganjil' | 'Genap'>('Ganjil');
+  const [legerMode, setLegerMode] = useState<'MERGE' | 'REPLACE'>('MERGE');
+  const [legerSelectedKeys, setLegerSelectedKeys] = useState<string[]>([]);
+  const [legerExpandedKey, setLegerExpandedKey] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -237,6 +258,69 @@ export const ExtracurricularAttendanceTab: React.FC<
     }
   };
 
+  const fetchLegerPreview = useCallback(
+    async (opts?: { academicYear?: string; semester?: 'Ganjil' | 'Genap' }) => {
+      setLegerLoading(true);
+      setLegerError(null);
+      try {
+        const res = await previewExtracurricularsFromLeger(opts);
+        setLegerPreview(res);
+        setLegerYear(res.academicYear);
+        setLegerSemester(res.semester);
+        setLegerSelectedKeys(res.items.map((it) => it.key));
+        setLegerExpandedKey(null);
+      } catch (err) {
+        setLegerError(
+          err instanceof Error
+            ? err.message
+            : 'Gagal membaca data ekstrakurikuler dari leger.'
+        );
+      } finally {
+        setLegerLoading(false);
+      }
+    },
+    []
+  );
+
+  const openPullFromLegerModal = () => {
+    setSuccessMsg(null);
+    setLegerError(null);
+    setLegerMode('MERGE');
+    setLegerModalOpen(true);
+    void fetchLegerPreview();
+  };
+
+  const handleConfirmPullFromLeger = async () => {
+    if (!legerPreview || legerSelectedKeys.length === 0) return;
+    setLegerSyncing(true);
+    setLegerError(null);
+    try {
+      const res = await syncExtracurricularsFromLeger({
+        academicYear: legerYear || legerPreview.academicYear,
+        semester: legerSemester,
+        selectedKeys: legerSelectedKeys,
+        mode: legerMode,
+      });
+      setLegerModalOpen(false);
+      const summaryParts: string[] = [];
+      if (res.createdCount > 0) summaryParts.push(`${res.createdCount} ekskul baru dibuat`);
+      if (res.updatedCount > 0) summaryParts.push(`${res.updatedCount} ekskul diperbarui`);
+      setSuccessMsg(
+        `Berhasil menarik data ekstrakurikuler dari Leger ${legerYear || legerPreview.academicYear} ${legerSemester}: ${summaryParts.join(', ')} (${res.totalMembersSynced} total peserta).`
+      );
+      await loadOverview();
+      await loadSheet();
+    } catch (err) {
+      setLegerError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal menarik data ekstrakurikuler dari leger.'
+      );
+    } finally {
+      setLegerSyncing(false);
+    }
+  };
+
   if (loadingOverview && !overview) {
     return (
       <div className="rounded-2xl bg-white border border-slate-200 p-10 flex flex-col items-center justify-center gap-2 text-slate-500">
@@ -255,6 +339,25 @@ export const ExtracurricularAttendanceTab: React.FC<
         >
           <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {successMsg && (
+        <div
+          role="status"
+          className="flex items-start justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-800 font-medium"
+        >
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span>{successMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSuccessMsg(null)}
+            className="text-emerald-700 hover:text-emerald-900 font-bold text-xs cursor-pointer shrink-0"
+          >
+            Tutup
+          </button>
         </div>
       )}
 
@@ -301,6 +404,14 @@ export const ExtracurricularAttendanceTab: React.FC<
               )}
               <button
                 type="button"
+                onClick={openPullFromLegerModal}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#1D63D8]/30 bg-blue-50 hover:bg-blue-100 px-3.5 py-1.5 text-xs font-bold text-[#1D63D8] cursor-pointer"
+              >
+                <DownloadCloud className="w-3.5 h-3.5" />
+                Tarik dari Leger
+              </button>
+              <button
+                type="button"
                 onClick={openCreateModal}
                 className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-3.5 py-1.5 text-xs font-bold text-white cursor-pointer"
               >
@@ -329,14 +440,24 @@ export const ExtracurricularAttendanceTab: React.FC<
             </p>
           </div>
           {overview.canManageMaster && (
-            <button
-              type="button"
-              onClick={openCreateModal}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-4 py-2 text-xs font-bold text-white cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Tambah Ekstrakurikuler Pertama
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={openPullFromLegerModal}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#1D63D8]/30 bg-blue-50 hover:bg-blue-100 px-4 py-2 text-xs font-bold text-[#1D63D8] cursor-pointer"
+              >
+                <DownloadCloud className="w-4 h-4" />
+                Tarik dari Leger Nilai
+              </button>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Tambah Ekstrakurikuler Pertama
+              </button>
+            </div>
           )}
         </div>
       ) : (
@@ -649,6 +770,342 @@ export const ExtracurricularAttendanceTab: React.FC<
           Yakin ingin menghapus ekstrakurikuler{' '}
           <strong>{deleteTarget?.name}</strong>?
         </p>
+      </ModalShell>
+
+      {/* Pull Extracurriculars from Leger Modal */}
+      <ModalShell
+        isOpen={legerModalOpen}
+        onClose={() => !legerSyncing && setLegerModalOpen(false)}
+        title="Tarik Data Ekstrakurikuler dari Leger"
+        subtitle="Ambil nama kegiatan dan daftar peserta otomatis dari data nilai ekstrakurikuler pada Leger Nilai Rapor."
+        titleId="ekskul-pull-leger-modal"
+        maxWidthClass="max-w-3xl"
+        headerIcon={
+          <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 text-[#1D63D8] flex items-center justify-center">
+            <DownloadCloud className="w-4 h-4" />
+          </div>
+        }
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+            <span className="text-xs font-semibold text-slate-600">
+              {legerSelectedKeys.length} dari {legerPreview?.items.length || 0} ekstrakurikuler dipilih
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={legerSyncing}
+                onClick={() => setLegerModalOpen(false)}
+                className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-4 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={
+                  legerSyncing ||
+                  legerLoading ||
+                  legerSelectedKeys.length === 0 ||
+                  !legerPreview ||
+                  legerPreview.items.length === 0
+                }
+                onClick={() => void handleConfirmPullFromLeger()}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-[#1D63D8] hover:bg-[#1753B8] disabled:opacity-50 px-4 py-1.5 text-xs font-bold text-white cursor-pointer"
+              >
+                {legerSyncing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {legerSyncing ? 'Menarik Data...' : 'Tarik Data Ekskul'}
+              </button>
+            </div>
+          </div>
+        }
+      >
+        <div className="space-y-3.5">
+          {legerError && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 font-medium"
+            >
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{legerError}</span>
+            </div>
+          )}
+
+          {/* Period & Mode Selector */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                Tahun Pelajaran Leger
+              </label>
+              <select
+                value={legerYear}
+                disabled={legerLoading || legerSyncing}
+                onChange={(e) => {
+                  const nextY = e.target.value;
+                  setLegerYear(nextY);
+                  void fetchLegerPreview({ academicYear: nextY, semester: legerSemester });
+                }}
+                className="w-full min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+              >
+                {(legerPreview?.availableAcademicYears || [legerYear || '2026/2027']).map(
+                  (y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  )
+                )}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                Semester Leger
+              </label>
+              <select
+                value={legerSemester}
+                disabled={legerLoading || legerSyncing}
+                onChange={(e) => {
+                  const nextS: 'Ganjil' | 'Genap' =
+                    e.target.value === 'Genap' ? 'Genap' : 'Ganjil';
+                  setLegerSemester(nextS);
+                  void fetchLegerPreview({
+                    academicYear: legerYear || legerPreview?.academicYear,
+                    semester: nextS,
+                  });
+                }}
+                className="w-full min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+              >
+                <option value="Ganjil">Ganjil</option>
+                <option value="Genap">Genap</option>
+              </select>
+            </div>
+
+            <div className="sm:col-span-2 pt-1 border-t border-slate-200/80">
+              <span className="block text-[11px] font-bold text-slate-600 mb-1.5">
+                Cara Pembaruan Peserta (untuk ekskul yang sudah terdaftar)
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label
+                  className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 cursor-pointer text-xs ${
+                    legerMode === 'MERGE'
+                      ? 'border-[#1D63D8] bg-blue-50/70 text-[#17325C]'
+                      : 'border-slate-200 bg-white text-slate-700'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="leger-sync-mode"
+                    checked={legerMode === 'MERGE'}
+                    onChange={() => setLegerMode('MERGE')}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <p className="font-bold">Gabungkan Peserta (Disarankan)</p>
+                    <p className="text-[11px] text-slate-500">
+                      Tambah siswa baru dari leger tanpa menghapus peserta lama &amp; pembina.
+                    </p>
+                  </div>
+                </label>
+                <label
+                  className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 cursor-pointer text-xs ${
+                    legerMode === 'REPLACE'
+                      ? 'border-amber-500 bg-amber-50/70 text-amber-950'
+                      : 'border-slate-200 bg-white text-slate-700'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="leger-sync-mode"
+                    checked={legerMode === 'REPLACE'}
+                    onChange={() => setLegerMode('REPLACE')}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <p className="font-bold">Ganti Daftar Peserta</p>
+                    <p className="text-[11px] text-slate-500">
+                      Samakan persis daftar peserta dengan leger (pembina &amp; jadwal tetap aman).
+                    </p>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* Detected Ekskul List */}
+          {legerLoading ? (
+            <div className="py-10 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="w-5 h-5 animate-spin text-[#1D63D8]" />
+              <span className="text-xs font-medium">
+                Membaca data ekstrakurikuler dari Leger...
+              </span>
+            </div>
+          ) : !legerPreview || legerPreview.items.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center space-y-1">
+              <p className="text-sm font-bold text-slate-700">
+                Tidak ada data ekstrakurikuler pada periode ini
+              </p>
+              <p className="text-xs text-slate-500">
+                Pastikan Leger Nilai untuk {legerYear || 'tahun pelajaran ini'} Semester{' '}
+                {legerSemester} sudah diimpor dan memiliki predikat ekstrakurikuler (SB/B/C/K).
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs px-1">
+                <span className="font-bold text-[#17325C]">
+                  Ditemukan {legerPreview.items.length} Kegiatan Ekstrakurikuler
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLegerSelectedKeys(legerPreview.items.map((it) => it.key))
+                    }
+                    className="font-bold text-[#1D63D8] hover:underline cursor-pointer"
+                  >
+                    Pilih Semua
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegerSelectedKeys([])}
+                    className="font-bold text-slate-500 hover:underline cursor-pointer"
+                  >
+                    Kosongkan
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-200 overflow-hidden bg-white max-h-[340px] overflow-y-auto">
+                {legerPreview.items.map((item) => {
+                  const checked = legerSelectedKeys.includes(item.key);
+                  const expanded = legerExpandedKey === item.key;
+                  const predText = Object.entries(item.predicateCounts)
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([k, v]) => `${k}: ${v}`)
+                    .join(' · ');
+                  const targetCount = item.existingActivityId
+                    ? legerMode === 'REPLACE'
+                      ? item.legerStudentCount
+                      : item.mergedMemberCount
+                    : item.legerStudentCount;
+
+                  return (
+                    <div
+                      key={item.key}
+                      className={`p-3 transition-colors ${checked ? 'bg-blue-50/25' : 'bg-white'}`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <label className="flex items-start gap-2.5 cursor-pointer min-w-0 flex-1">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setLegerSelectedKeys((prev) =>
+                                  prev.includes(item.key) ? prev : [...prev, item.key]
+                                );
+                              } else {
+                                setLegerSelectedKeys((prev) =>
+                                  prev.filter((k) => k !== item.key)
+                                );
+                              }
+                            }}
+                            className="mt-0.5"
+                          />
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-extrabold text-[#17325C]">
+                                {item.name}
+                              </span>
+                              {item.existingActivityId ? (
+                                <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                                  Sudah ada ({item.existingMemberCount} peserta)
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center rounded-md bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                  Baru · {item.suggestedCategory}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-600">
+                              <span>
+                                Leger:{' '}
+                                <strong className="text-slate-900">
+                                  {item.legerStudentCount} siswa aktif
+                                </strong>
+                              </span>
+                              {predText && (
+                                <span className="text-[11px] font-semibold text-slate-500">
+                                  ({predText})
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+                              <span className="font-bold text-[#1D63D8]">
+                                Hasil akhir: {targetCount} peserta
+                                {item.existingActivityId && legerMode === 'MERGE' && item.newStudentsCount > 0
+                                  ? ` (+${item.newStudentsCount} baru)`
+                                  : ''}
+                                {item.existingActivityId && legerMode === 'REPLACE' && item.removedStudentsCount > 0
+                                  ? ` (-${item.removedStudentsCount} diganti)`
+                                  : ''}
+                              </span>
+                              {item.unlinkedCount > 0 && (
+                                <span className="text-amber-700 font-semibold">
+                                  {item.unlinkedCount} baris belum/tidak cocok Data Siswa (dilewati)
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </label>
+
+                        {item.sampleStudents.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLegerExpandedKey(expanded ? null : item.key)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-600 cursor-pointer shrink-0"
+                          >
+                            {expanded ? 'Tutup' : 'Lihat Contoh'}
+                            {expanded ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {expanded && (
+                        <div className="mt-2.5 ml-6 rounded-lg border border-slate-200 bg-slate-50/80 p-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500 mb-1.5">
+                            Contoh Peserta Terdeteksi (maks. 6 nama)
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                            {item.sampleStudents.map((st) => (
+                              <div
+                                key={st.id}
+                                className="flex items-center justify-between gap-2 rounded bg-white border border-slate-100 px-2 py-1 text-[11px]"
+                              >
+                                <span className="font-semibold text-slate-800 truncate">
+                                  {st.nama}
+                                </span>
+                                <span className="text-slate-500 shrink-0 font-semibold">
+                                  {st.rombel || '-'} ·{' '}
+                                  <span className="text-[#1D63D8]">{st.predicate}</span>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
       </ModalShell>
     </div>
   );

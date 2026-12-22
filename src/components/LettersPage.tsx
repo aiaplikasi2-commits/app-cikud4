@@ -828,7 +828,7 @@ export const LettersPage: React.FC<LettersPageProps> = ({
           <SuratIcon className="w-10 h-10 shrink-0 hidden sm:block" />
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-extrabold text-[#1B3429] leading-tight truncate">
-              Surat Sekolah
+              Persuratan Dinas
             </h1>
             <p className="text-xs text-[#52635A] truncate">
               Pembuatan surat resmi, nomor surat otomatis, arsip PDF, dan laporan dinas.
